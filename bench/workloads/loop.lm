@@ -1,0 +1,12 @@
+# 性能比較用の固定ワークロード: while・ローカル・任意精度の加算と剰余。内容を変えると基準との比較が無効になる。
+def main: Int
+  i = 0
+  total = 0
+
+  while i < 30000
+    total = total + i * i % 7
+    i = i + 1
+  end
+
+  total
+end

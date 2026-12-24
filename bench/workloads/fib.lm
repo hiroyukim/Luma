@@ -1,0 +1,12 @@
+# 性能比較用の固定ワークロード: 再帰呼出し(関数フレームとCALL/RET)。内容を変えると基準との比較が無効になる。
+def fib(n: Int): Int
+  if n < 2
+    n
+  else
+    fib(n - 1) + fib(n - 2)
+  end
+end
+
+def main: Int
+  fib(21)
+end

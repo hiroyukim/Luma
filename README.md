@@ -60,7 +60,12 @@ stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時tr
 ```sh
 ruby bench/run.rb                          # 現在のツリーを測定してJSONを出力
 ruby bench/run.rb --baseline-ref HEAD~1    # 指定refを基準に比べる(1.5倍超で終了コード1)
-ruby bench/run.rb --skip-tests --runs 5    # examplesだけ、5回測る
+ruby bench/run.rb --skip-tests --runs 5    # テストを省き、5回測る
+ruby bench/run.rb --baseline-ref HEAD~1 --gate-tests   # テストの所要時間も判定に含める
 ```
 
-測定対象は、テストスイート全体(`bundle exec` が必要)と、`examples/*.lm` の `luma run` の合計時間。しきい値は `--threshold` で変えられる。
+判定の対象は次の2つ。基準のrefにも、現在の同じ入力を与える。
+- `bench/workloads/*.lm`: 固定のCPUワークロード(再帰呼出し、while)。内容を変えると基準との比較が無効になる。
+- `examples/*.lm`: 基準と現在で共通のファイルだけを比べる。
+
+テストスイートの所要時間(1件あたり)は参考値として表示する。重いテストの追加で増えるため、既定では判定に含めない。しきい値は `--threshold` で変えられる。
