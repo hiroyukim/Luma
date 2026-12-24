@@ -15,6 +15,7 @@ module Luma
     def find_main(program)
       main = program.items.grep(AST::Def).find { |d| d.name == "main" }
       fail_with(program.span, "program has no 'def main: Int'") unless main
+      fail_with(main.span, "'main' must not be generic") unless main.type_params.empty?
       fail_with(main.span, "'main' must take no parameters") unless main.params.empty?
       return main if main.return_type.name == "Int"
 

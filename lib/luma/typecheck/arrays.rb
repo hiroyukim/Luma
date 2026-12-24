@@ -55,9 +55,20 @@ module Luma
       end
 
       def check_index(node)
+        reject_type_application_without_call(node)
         object = array_target(node.object, "index")
         index = expect_type(check_expr(node.index), :Int, "array index")
         TypedNode.new(node, Types.element(object.type), [object, index])
+      end
+
+      # `f[Int]` の後ろに `(` が無い。関数名に添字は付けられない(型適用は呼出しとして書く。ADR 0016 第1節)。
+      def reject_type_application_without_call(node)
+        object = node.object
+        return unless object.is_a?(AST::Var) && !@vars.key?(object.name)
+        return unless @generic_fns.key?(object.name)
+
+        fail_at("LUMA-T045", "'#{object.name}' is a generic function, not an array; type arguments are written as " \
+                             "#{object.name}[Type](...)", node.span)
       end
 
       def check_method_call(node)

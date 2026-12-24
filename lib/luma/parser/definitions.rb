@@ -11,13 +11,14 @@ module Luma
       def parse_def
         keyword = advance
         name = expect(:identifier, "function name")
+        type_params = @tokens[@pos].type == :lbracket ? parse_type_params : []
         params = peek.type == :lparen ? parse_params : []
         expect(:colon, "':' and a return type")
         return_type = parse_type
         require_separator("after the function header")
         body = in_body { parse_body }
         last = expect_end("'def'", keyword)
-        AST::Def.new(name: name.lexeme, params: params, return_type: return_type, body: body,
+        AST::Def.new(name: name.lexeme, type_params: type_params, params: params, return_type: return_type, body: body,
                      span: join(keyword.span, last.span))
       end
 

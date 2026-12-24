@@ -26,7 +26,7 @@ module Luma
       when AST::Binary then [node.left, node.right]
       when AST::Block then node.statements
       when AST::Defer then [node.body]
-      when AST::Call then [*node.arguments, node.block].compact
+      when AST::Call then [*node.type_args, *node.arguments, node.block].compact
       when AST::Interp then node.parts
       else struct_children(node)
       end
