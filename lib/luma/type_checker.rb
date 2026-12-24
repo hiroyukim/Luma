@@ -8,6 +8,8 @@ require_relative "typecheck/arrays"
 require_relative "typecheck/generics"
 require_relative "typecheck/instantiation"
 require_relative "typecheck/inference"
+require_relative "typecheck/specialization"
+require_relative "typecheck/generic_functions"
 require_relative "typecheck/enums"
 require_relative "typecheck/patterns"
 require_relative "typecheck/cases"
@@ -27,6 +29,7 @@ module Luma
     include Structs
     include Arrays
     include Enums
+    include GenericFunctions
     include Patterns
     include Cases
     include Try
@@ -52,10 +55,9 @@ module Luma
     def check(program)
       @warnings = []
       collect_declarations(program)
-      @functions = collect_signatures(program.items.grep(AST::Def))
+      plain = collect_functions(program)
       if Entry.definitions?(program)
-        children = program.items.grep(AST::Def).map { |d| check_def(d) }
-        TypedNode.new(program, :Unit, children, enum_table)
+        TypedNode.new(program, :Unit, check_definitions(plain), enum_table)
       else
         start_scope(nil)
         child = check_expr(program.expression)

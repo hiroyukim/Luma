@@ -75,18 +75,10 @@ module Luma
         return parse_struct_new if struct_new_ahead?
 
         name = advance
+        type_args = parse_type_application_if_any
         return AST::Var.new(name: name.lexeme, span: name.span) unless @tokens[@pos].type == :lparen
 
-        advance
-        @paren_depth += 1
-        args = []
-        unless peek.type == :rparen
-          args << parse_expression
-          args << parse_expression while accept?(:comma)
-        end
-        close = close_paren("call")
-        block = parse_trailing_block
-        AST::Call.new(name: name.lexeme, arguments: args, block: block, span: join(name.span, (block || close).span))
+        parse_call(name, type_args)
       end
 
       # `if`/`elsif` から `end` まで。elsifは else 側に入れた入れ子のIfとして表し、endは最も内側が消費する。

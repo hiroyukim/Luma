@@ -3,6 +3,7 @@
 require_relative "parser/cursor"
 require_relative "parser/expressions"
 require_relative "parser/primaries"
+require_relative "parser/type_applications"
 require_relative "parser/definitions"
 require_relative "parser/structs"
 require_relative "parser/arrays"
@@ -17,6 +18,7 @@ module Luma
   class Parser
     include Expressions
     include Primaries
+    include TypeApplications
     include Definitions
     include Structs
     include Arrays

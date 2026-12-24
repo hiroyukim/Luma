@@ -56,8 +56,13 @@ module Luma
       end
 
       def check_call(node)
+        return check_generic_call(node) if @generic_fns.key?(node.name)
+
         sig = @functions[node.name]
         fail_at("LUMA-T002", "undefined function '#{node.name}'", node.span) unless sig
+        unless node.type_args.empty?
+          fail_at("LUMA-T024", "function '#{node.name}' is not generic and takes no type arguments", node.span)
+        end
         args = check_arguments(node, explicit_params(node, sig), "function")
         args << check_do_block(node.block, sig.params.last) if node.block
         TypedNode.new(node, sig.return_type, args)

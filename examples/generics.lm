@@ -1,0 +1,19 @@
+# ジェネリックな関数と単相化(ADR 0022)。型引数は呼出しごとに明示する。
+def id[T](x: T): T
+  x
+end
+
+def unwrap_or[T](o: Option[T], fallback: T): T
+  case o
+  in Some(v)
+    v
+  in None
+    fallback
+  end
+end
+
+def main: Int
+  a = id[Int](40)
+  b = bytesize(id[String]("hi"))
+  a + b + unwrap_or[Int](None, 0)
+end

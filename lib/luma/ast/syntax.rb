@@ -41,13 +41,14 @@ module Luma
     end
 
     # 関数呼出し。括弧が必須なので、引数なしでも Call になる。blockは末尾の `do ... end`(DoBlock)かnil(ADR 0021)。
-    Call = Struct.new(:name, :arguments, :span, :block, keyword_init: true) do
-      def initialize(name:, arguments:, span:, block: nil)
-        super
+    # type_argsは型適用 `f[Int](x)` の型引数(TypeRefの列。通常は空。ADR 0022)。
+    Call = Struct.new(:name, :arguments, :span, :block, :type_args, keyword_init: true) do
+      def initialize(name:, arguments:, span:, block: nil, type_args: [])
+        super(name: name, arguments: arguments, span: span, block: block, type_args: type_args.freeze)
         freeze
       end
 
-      def to_s = "Call(#{[name, *arguments, block].compact.join(', ')})"
+      def to_s = "Call(#{[name, *type_args, *arguments, block].compact.join(', ')})"
     end
 
     # 型注釈。M4では名前だけ(Int/Bool/Unit)。名前が実在するかは型検査の責務。
@@ -128,13 +129,14 @@ module Luma
       def to_s = "Param(#{name}, #{type})"
     end
 
-    Def = Struct.new(:name, :params, :return_type, :body, :span, keyword_init: true) do
-      def initialize(**)
-        super
+    # type_paramsはジェネリックな関数 `def f[T, U]` の型パラメータ名(文字列の列。通常は空。ADR 0022)。
+    Def = Struct.new(:name, :params, :return_type, :body, :span, :type_params, keyword_init: true) do
+      def initialize(type_params: [], **fields)
+        super(type_params: type_params.freeze, **fields)
         freeze
       end
 
-      def to_s = "Def(#{name}, [#{params.join(', ')}], #{return_type}, #{body})"
+      def to_s = "Def(#{[name, *type_params].join(', ')}, [#{params.join(', ')}], #{return_type}, #{body})"
     end
   end
 end
