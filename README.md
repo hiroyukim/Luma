@@ -13,6 +13,7 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 | Verifier / trace / 型検査 | あり(M3・M4) |
 | 自作ヒープ / マーク&スイープGC | あり(M5、[ADR 0014](docs/adr/0014-m5-heap-gc.md))。`luma run --gc-stress --gc-stats` |
 | `.lbc`(JSON) / `luma build` / `exec` / `disasm` | あり(M7、[ADR 0015](docs/adr/0015-m7-lbc-format.md)、暫定)。`luma build x.lm -o x.lbc` → `luma exec x.lbc` |
+| 型付きHIR / MIR(CFG) / `luma hir` / `luma ir` | あり(M8の最初の縦の1単位、[ADR 0027](docs/adr/0027-m8-hir-mir.md)、暫定)。Int/Bool/Unit・ローカル・if/while・関数が対象。`luma run --via mir`(MIR→バイトコード→VM)と `--via mir-interp`(MIRインタプリタ)で実行。範囲外は `LUMA-H001`。SSA・最適化は未実装(#27) |
 | 最適化 / タスク など | 未実装 |
 
 ## 検証した環境
@@ -29,6 +30,9 @@ ruby -Ilib bin/luma tokens --json examples/arithmetic.lm
 ruby -Ilib bin/luma ast examples/arithmetic.lm
 ruby -Ilib bin/luma ast --json examples/arithmetic.lm
 ruby -Ilib bin/luma run examples/arithmetic.lm
+ruby -Ilib bin/luma hir examples/mir.lm
+ruby -Ilib bin/luma ir examples/mir.lm
+ruby -Ilib bin/luma run examples/mir.lm --via mir
 ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm   # gemなしスモーク
 ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
 

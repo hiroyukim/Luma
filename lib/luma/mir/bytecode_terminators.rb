@@ -1,0 +1,61 @@
+# frozen_string_literal: true
+
+module Luma
+  module MIR
+    class BytecodeGen
+      # 終端と低水準の出力。BytecodeGenが使う(状態はBytecodeGenが持つ)。
+      module Terminators
+        private
+
+        def generate_terminator(block, next_id)
+          terminator = block.terminator
+          span = terminator.span
+          case terminator
+          when Jump then jump_unless_next(terminator.target, next_id, span)
+          when Branch
+            emit(:LOAD_LOCAL, @slots.fetch(terminator.condition), span)
+            @patches << [emit(:JUMP_IF_FALSE, nil, span), terminator.else_target]
+            jump_unless_next(terminator.then_target, next_id, span)
+          when Return
+            emit(:LOAD_LOCAL, @slots.fetch(terminator.value), span)
+            emit(:RETURN, nil, span)
+          when Trap then generate_trap(terminator, block.id)
+          end
+        end
+
+        def jump_unless_next(target, next_id, span)
+          @patches << [emit(:JUMP, nil, span), target] unless target == next_id
+        end
+
+        # 必ずtrapする除算。VMが LUMA-R001 を、この終端のSpan・演算子で報告する。除算の後の POP と JUMP は、Verifierが
+        # 関数の終わりを越えないと確かめるための形で、実行されない。
+        def generate_trap(terminator, block_id)
+          span = terminator.span
+          emit(:CONST, add_constant(1), span)
+          emit(:CONST, add_constant(0), span)
+          emit(terminator.operator == "/" ? :DIV : :REM, nil, span)
+          emit(:POP, nil, span)
+          @patches << [emit(:JUMP, nil, span), block_id]
+        end
+
+        def add_constant(value)
+          found = @constants.index { |c| c.instance_of?(value.class) && c == value }
+          return found if found
+
+          @constants << value
+          @constants.length - 1
+        end
+
+        def emit(opcode, operand, span)
+          @instructions << Bytecode::Instruction.new(opcode: opcode, operand: operand)
+          @spans << span
+          @instructions.length - 1
+        end
+
+        def patch(at, target)
+          @instructions[at] = Bytecode::Instruction.new(opcode: @instructions[at].opcode, operand: target)
+        end
+      end
+    end
+  end
+end
