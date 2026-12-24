@@ -15,6 +15,7 @@ module Luma
         when AST::Return then emit_return(typed)
         when AST::Block then emit_block(typed)
         when AST::StructNew, AST::FieldGet then emit_struct(typed)
+        when AST::ArrayLit, AST::Index, AST::MethodCall then emit_array(typed)
         else raise ArgumentError, "unknown AST node: #{typed.node.class}"
         end
       end

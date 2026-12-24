@@ -1,0 +1,82 @@
+# frozen_string_literal: true
+
+module Luma
+  class TypeChecker
+    # 配列型・リテラル・添字・メソッド呼出しの検査(ADR 0016 第1節、ADR 0017)。
+    module Arrays
+      # メソッド名 => 引数の型の並び(:element は要素型)。どちらも結果は Unit。
+      METHODS = { "push" => %i[element], "set" => %i[Int element] }.freeze
+
+      private
+
+      def resolve_array_type(type_ref)
+        unless type_ref.name == "Array" && type_ref.args.length == 1
+          fail_at("LUMA-T024", "type '#{type_ref.name}' does not take #{type_ref.args.length} type argument(s); " \
+                               "only Array[T] takes exactly one", type_ref.span)
+        end
+        Types.array_of(resolve_type(type_ref.args.first))
+      end
+
+      def check_array_expr(node)
+        case node
+        when AST::ArrayLit then check_array_literal(node)
+        when AST::Index then check_index(node)
+        when AST::MethodCall then check_method_call(node)
+        else raise ArgumentError, "unknown AST node: #{node.class}"
+        end
+      end
+
+      # 明示的なローカル宣言の初期値だけは、宣言の型を使って空配列 `[]` の要素型を決められる(ADR 0017)。
+      def check_initial_value(node, declared)
+        return check_expr(node) unless node.is_a?(AST::ArrayLit) && node.elements.empty?
+        return TypedNode.new(node, declared) if Types.array?(declared)
+
+        fail_at("LUMA-T001", "an empty array cannot initialize a value of type #{declared}", node.span)
+      end
+
+      def check_array_literal(node)
+        if node.elements.empty?
+          fail_at("LUMA-T025", "cannot infer the element type of an empty array; " \
+                               "declare it, e.g. `xs: Array[Int] = []`", node.span)
+        end
+        first = check_expr(node.elements.first)
+        fail_at("LUMA-T001", "array element has no value", first.span) if first.type == :Never
+        rest = node.elements.drop(1).map { |element| expect_type(check_expr(element), first.type, "array element") }
+        TypedNode.new(node, Types.array_of(first.type), [first, *rest])
+      end
+
+      def array_target(node, what)
+        typed = check_expr(node)
+        return typed if Types.array?(typed.type)
+
+        fail_at("LUMA-T001", "#{what} needs an Array value, got #{typed.type}", node.span)
+      end
+
+      def check_index(node)
+        object = array_target(node.object, "index")
+        index = expect_type(check_expr(node.index), :Int, "array index")
+        TypedNode.new(node, Types.element(object.type), [object, index])
+      end
+
+      def check_method_call(node)
+        object = array_target(node.object, "method '#{node.name}'")
+        params = method_params(node, object.type)
+        args = node.arguments.zip(params).map do |arg, type|
+          expect_type(check_expr(arg), type, "argument of '#{node.name}'")
+        end
+        TypedNode.new(node, :Unit, [object, *args])
+      end
+
+      # メソッドの引数の型(:element は配列の要素型)。名前と個数の検査もここで行う。
+      def method_params(node, array_type)
+        params = METHODS[node.name]
+        fail_at("LUMA-T002", "undefined method '#{node.name}' for #{array_type}", node.span) unless params
+        if node.arguments.length != params.length
+          fail_at("LUMA-T009", "method '#{node.name}' takes #{params.length} argument(s), " \
+                               "got #{node.arguments.length}", node.span)
+        end
+        params.map { |type| type == :element ? Types.element(array_type) : type }
+      end
+    end
+  end
+end

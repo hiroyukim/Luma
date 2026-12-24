@@ -5,6 +5,7 @@ require_relative "entry"
 require_relative "compiler/statements"
 require_relative "compiler/text"
 require_relative "compiler/structs"
+require_relative "compiler/arrays"
 require_relative "compiler/operators"
 
 module Luma
@@ -15,6 +16,7 @@ module Luma
     include Statements
     include Text
     include Structs
+    include Arrays
     include Operators
 
     ARITHMETIC = {
@@ -28,6 +30,7 @@ module Luma
       @constants = []
       @spans = []
       @functions = []
+      @array_types = []
       @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
       if Entry.definitions?(typed.node)
         compile_definitions(typed)
@@ -40,7 +43,8 @@ module Luma
 
     def program(top_locals)
       Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
-                            functions: @functions, top_locals: top_locals, structs: @struct_types)
+                            functions: @functions, top_locals: top_locals, structs: @struct_types,
+                            array_types: @array_types)
     end
 
     def compile_expression(typed)
@@ -67,8 +71,8 @@ module Luma
       emit_node(definition.children.first)
       emit(:RETURN, nil, node.body.span)
       @functions << Bytecode::Function.new(
-        name: node.name, params: node.params.map { |p| TypeChecker.type_symbol(p.type.name) },
-        return_type: TypeChecker.type_symbol(node.return_type.name), locals: @slots.length, entry: entry
+        name: node.name, params: node.params.map { |p| TypeChecker.type_symbol(p.type) },
+        return_type: TypeChecker.type_symbol(node.return_type), locals: @slots.length, entry: entry
       )
     end
 

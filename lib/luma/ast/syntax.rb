@@ -51,13 +51,14 @@ module Luma
     end
 
     # 型注釈。M4では名前だけ(Int/Bool/Unit)。名前が実在するかは型検査の責務。
-    TypeRef = Struct.new(:name, :span, keyword_init: true) do
-      def initialize(**)
-        super
+    # `Array[Int]` のように型引数を持てる(argsはTypeRefの列、通常は空。ADR 0017)。
+    TypeRef = Struct.new(:name, :args, :span, keyword_init: true) do
+      def initialize(name:, span:, args: [])
+        super(name: name, args: args.freeze, span: span)
         freeze
       end
 
-      def to_s = name
+      def to_s = args.empty? ? name : "#{name}[#{args.join(', ')}]"
     end
 
     # 文の並び。最後の式がブロックの値になる(設計書3.3)。空ブロックはUnit。

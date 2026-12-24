@@ -2,6 +2,7 @@
 
 require_relative "operands"
 require_relative "struct_table"
+require_relative "array_table"
 
 module Luma
   module Bytecode
@@ -24,6 +25,7 @@ module Luma
         include Reporting
         include Operands
         include StructTable
+        include ArrayTable
 
         TYPES = %i[Int Bool Unit String Bytes].freeze
         # opcode => [オペランドの種別, 取り出す個数, 積む個数]。型は流れ検査で見る。CALLの個数は関数表で決まる。
@@ -34,6 +36,7 @@ module Luma
           TO_S: [nil, 1, 1], CONCAT: [:count, nil, 1],
           STR_BYTESIZE: [nil, 1, 1], STR_SCALARS: [nil, 1, 1], STR_TO_BYTES: [nil, 1, 1], BYTES_SIZE: [nil, 1, 1],
           NEW_STRUCT: [:struct, nil, 1], GET_FIELD: [:field, 1, 1],
+          NEW_ARRAY: [:array, nil, 1], INDEX_GET: [nil, 2, 1], ARRAY_PUSH: [nil, 2, 1], ARRAY_SET: [nil, 3, 1],
           LOAD_LOCAL: [:slot, 0, 1], STORE_LOCAL: [:slot, 1, 0], POP: [nil, 1, 0],
           JUMP: [:target, 0, 0], JUMP_IF_FALSE: [:target, 1, 0],
           CALL: [:call, nil, 1], RETURN: [nil, 1, 0], HALT: [nil, 0, 0]
@@ -49,6 +52,7 @@ module Luma
           end
           fail_at(-1, "LUMA-V005", "bytecode is empty") if @program.instructions.empty?
           check_struct_table
+          check_array_table
           check_function_table
           regions = build_regions
           regions.each { |region| check_region(region) }

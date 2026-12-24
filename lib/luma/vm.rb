@@ -5,6 +5,7 @@ require_relative "execution_result"
 require_relative "bytecode/verifier"
 require_relative "vm/value_ops"
 require_relative "vm/gc_roots"
+require_relative "vm/tracing"
 
 module Luma
   # スタックVM。実行前に必ずVerifierで検証し、不正なバイトコードはCompileError(LUMA-V0xx)で拒否する(trapとは区別する)。
@@ -14,6 +15,7 @@ module Luma
   class VM
     include ValueOps
     include GCRoots
+    include Tracing
 
     Frame = Struct.new(:function, :locals, :return_pc)
 
@@ -21,6 +23,8 @@ module Luma
     ARITHMETIC = {
       ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
+
+    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET].freeze
 
     CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN].freeze
 
@@ -58,19 +62,6 @@ module Luma
       end
     end
 
-    # 例: "0000 CONST 0  => [1]"。命令の実行後の値スタックを示す。関数を持つプログラムでは、
-    # 実行したフレームと(CALLでは)呼出し先を足す。
-    def trace_line(program, index, ins, frame)
-      return unless @trace
-
-      line = format("%04d %-10s => [%s]", index, ins, @stack.map { |v| @heap.materialize(v) }.join(", "))
-      unless program.functions.empty?
-        line += "  @#{frame.function ? frame.function.name : '<entry>'} depth=#{@frames.length - 1}"
-        line += " -> #{program.functions[ins.operand[0]].name}" if ins.opcode == :CALL
-      end
-      @trace.puts(line)
-    end
-
     def finish
       raise ArgumentError, "HALT expects exactly one value, got #{@stack.length}" unless @stack.length == 1
 
@@ -85,7 +76,7 @@ module Luma
       when :ADD, :SUB, :MUL, :EQ, :NE, :LT, :LE, :GT, :GE then binary(ARITHMETIC.fetch(ins.opcode))
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
       when :CONCAT then concat(ins.operand)
-      when :NEW_STRUCT, :GET_FIELD then struct_op(program, ins)
+      when *COMPOUND then compound_op(program, ins, index)
       when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE then builtin(ins.opcode)
       else local_or_pop(ins)
       end

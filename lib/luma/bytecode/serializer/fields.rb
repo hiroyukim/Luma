@@ -6,7 +6,7 @@ module Luma
       # JSONの各値の形を確かめる小さな部品。違反はLUMA-B004(形の不正)。意味(範囲・型)はVerifierが見る。
       module Fields
         INTEGER_FORMAT = /\A(?:0|-?[1-9][0-9]*)\z/
-        TYPE_NAME_FORMAT = /\A[A-Za-z_][A-Za-z0-9_]{0,63}\z/
+        TYPE_NAME_FORMAT = /\A[A-Za-z_][A-Za-z0-9_\[\]]{0,127}\z/
 
         private
 

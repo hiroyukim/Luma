@@ -18,6 +18,7 @@ module LbcHelpers
     structs: File.read(File.join(LumaTestHelper::ROOT, "examples/structs.lm")),
     functions: File.read(File.join(LumaTestHelper::ROOT, "examples/functions.lm")),
     loops: "def main: Int\n  i = 0\n  s = 0\n  while i < 10\n    s = s + i\n    i = i + 1\n  end\n  s\nend\n",
+    arrays: File.read(File.join(LumaTestHelper::ROOT, "examples/arrays.lm")),
     expression: "1 + 2 * 3 - 4 / 2",
     trap: "def main: Int\n  1 / 0\nend\n"
   }.freeze
@@ -63,7 +64,7 @@ module LbcHelpers
   # 構造・型まで含めて等しいか(1 と true、String と Bytes を区別する)。
   def same_program?(left, right)
     left.instructions == right.instructions && left.spans == right.spans &&
-      left.functions == right.functions && left.structs == right.structs &&
+      left.functions == right.functions && left.structs == right.structs && left.array_types == right.array_types &&
       left.top_locals == right.top_locals && same_constants?(left.constants, right.constants)
   end
 

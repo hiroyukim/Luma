@@ -31,6 +31,16 @@ module Luma
       end
     end
 
+    # 配列の要素や構造体のフィールドとして出す表示(ADR 0017)。文字列は引用符付き、配列は `[a, b]`。
+    def show(value)
+      case value
+      when String then value.inspect
+      when Array then "[#{value.map { |element| show(element) }.join(', ')}]"
+      when UNIT then "()"
+      else value.to_s
+      end
+    end
+
     def concat(values) = values.join.freeze
 
     # 引数1個の組込み命令を適用する。opcodeは固定表のもの。

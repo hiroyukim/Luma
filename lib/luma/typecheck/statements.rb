@@ -40,7 +40,7 @@ module Luma
       def check_declare(node)
         declared = resolve_type(node.type)
         fail_at("LUMA-T005", "'#{node.name}' is already declared in this scope", node.span) if @vars.key?(node.name)
-        value = expect_type(check_expr(node.value), declared, "initial value of '#{node.name}'")
+        value = expect_type(check_initial_value(node.value, declared), declared, "initial value of '#{node.name}'")
         bind(node.name, declared)
         TypedNode.new(node, :Unit, [value])
       end

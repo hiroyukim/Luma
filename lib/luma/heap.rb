@@ -2,6 +2,7 @@
 
 require_relative "obj_ref"
 require_relative "heap/stats"
+require_relative "heap/arrays"
 require_relative "host/clock"
 
 module Luma
@@ -9,10 +10,12 @@ module Luma
   # id → HeapObject の表で、IDは再利用しない。割当ては必ず #allocate を通る。
   # Rubyオブジェクトの実際の解放はRubyのGCが行い、ここで決めるのは対象言語上の寿命。
   class Heap
-    # kind は :string / :bytes / :struct。payload は文字列の内容か構造体名。fields はObjRefか即値の列。
+    include Arrays
+
+    # kind は :string / :bytes / :struct / :array。payload は文字列の内容か構造体名。fields はObjRefか即値の列。
     HeapObject = Struct.new(:id, :kind, :payload, :fields, :marked)
 
-    KINDS = %i[string bytes struct].freeze
+    KINDS = %i[string bytes struct array].freeze
     WORD = 8 # 構造体の論理バイト数: フィールド1個あたり(ADR 0014。Rubyの実メモリ量ではない)
     DEFAULT_THRESHOLD = 1024
 
@@ -43,7 +46,8 @@ module Luma
       collect if @stress || @objects.size >= @threshold
       ref = ObjRef.new(@next_id)
       @next_id += 1
-      @objects[ref.id] = HeapObject.new(ref.id, kind, payload, fields.dup.freeze, false)
+      # 配列だけは要素を書き換えるので凍結しない(ADR 0017)。他の種別は不変。
+      @objects[ref.id] = HeapObject.new(ref.id, kind, payload, kind == :array ? fields.dup : fields.dup.freeze, false)
       @stats.allocations += 1
       ref
     end
@@ -66,12 +70,6 @@ module Luma
 
     def size = @objects.size
 
-    # 構造体は不変なので言語からは使わない。循環のテストと将来の可変オブジェクト(Array)用の窓口。
-    def write_field(ref, index, value)
-      object = fetch(ref)
-      object.fields = object.fields.dup.tap { |f| f[index] = value }.freeze
-    end
-
     # Hostの処理がRubyのローカル変数にだけ持つObjRefを、ブロックの間だけルートにする(設計書7節)。
     def with_temp_roots(*values)
       @temp_roots.concat(values)
@@ -87,6 +85,7 @@ module Luma
       return value unless value.is_a?(ObjRef)
 
       object = fetch(value)
+      return object.fields.map { |f| materialize(f) } if object.kind == :array
       return object.payload if object.kind != :struct
 
       StructValue.new(object.payload, object.fields.map { |f| materialize(f) })
@@ -143,7 +142,7 @@ module Luma
 
     def logical_bytes
       @objects.each_value.sum do |object|
-        object.kind == :struct ? WORD * object.fields.length : object.payload.bytesize
+        %i[struct array].include?(object.kind) ? WORD * object.fields.length : object.payload.bytesize
       end
     end
   end

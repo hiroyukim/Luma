@@ -13,7 +13,7 @@ module Luma
     SYMBOLS = {
       "+" => :plus, "-" => :minus, "*" => :star, "/" => :slash, "%" => :percent,
       "(" => :lparen, ")" => :rparen, ";" => :semicolon, ":" => :colon, "," => :comma,
-      "=" => :assign, "<" => :lt, ">" => :gt, "." => :dot
+      "=" => :assign, "<" => :lt, ">" => :gt, "." => :dot, "[" => :lbracket, "]" => :rbracket
     }.freeze
 
     # 2文字の記号。1文字より先に最長一致で試す。単独の `!` `&` `|` は未導入なのでL002になる。

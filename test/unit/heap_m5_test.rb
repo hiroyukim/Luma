@@ -39,8 +39,9 @@ class HeapM5Test < Minitest::Test
     heap.allocate_string("s")
     heap.allocate_bytes("b".b)
     heap.allocate_struct("User", [1])
-    assert_equal %i[string bytes struct], seen
-    assert_raises(ArgumentError) { heap.allocate(:array) }
+    heap.allocate_array([1])
+    assert_equal %i[string bytes struct array], seen
+    assert_raises(ArgumentError) { heap.allocate(:bogus) }
   end
 
   # 7節: マークは明示的worklist。Ruby再帰なら溢れる深さの連鎖でも走査できる。

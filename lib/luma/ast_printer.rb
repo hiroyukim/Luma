@@ -38,6 +38,16 @@ module Luma
       when AST::StructNew then node.inits
       when AST::FieldDecl then [node.type]
       when AST::FieldGet then [node.object]
+      else array_children(node)
+      end
+    end
+
+    # 配列のリテラル・添字・メソッド呼出し(ADR 0017)。
+    def self.array_children(node)
+      case node
+      when AST::ArrayLit then node.elements
+      when AST::Index then [node.object, node.index]
+      when AST::MethodCall then [node.object, *node.arguments]
       else structural_children(node)
       end
     end
@@ -50,6 +60,7 @@ module Luma
       when AST::While then [node.condition, node.body]
       when AST::Return then [node.value].compact
       when AST::Param then [node.type]
+      when AST::TypeRef then node.args
       when AST::Def then [*node.params, node.return_type, node.body]
       else []
       end

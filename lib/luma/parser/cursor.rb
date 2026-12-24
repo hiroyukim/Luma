@@ -43,6 +43,16 @@ module Luma
         close
       end
 
+      # `[` の後に増やした深さを戻し、閉じ括弧 `]` を消費して返す(ADR 0017)。
+      def close_bracket(what)
+        close = peek
+        message = "expected ']' to close #{what} but found #{describe(close)}"
+        error("LUMA-P002", message, close) unless close.type == :rbracket
+        @paren_depth -= 1
+        advance
+        close
+      end
+
       def expect_end(what, keyword)
         token = peek
         unless token.type == :end
