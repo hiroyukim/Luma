@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "verifier_types"
+require_relative "verifier_ssa"
+require_relative "verifier_flow"
 
 module Luma
   module MIR
@@ -10,8 +12,13 @@ module Luma
     # またはentryが存在しない / M004 値を、全経路で定義済みでないまま使う / M005 同じValueIdを2回定義 /
     # M006 BlockIdの重複 / M007 存在しないローカル・関数、呼出しの引数個数の不一致 /
     # M008 型の不一致(branchの条件がBoolでない、returnの値が戻り型でない、代入先・引数の型違い)。
+    # SSA形式(Function#form == :ssa、#27・ADR 0028)では、M004の代わりに支配関係を検査する(verifier_ssa.rb):
+    # M009 形式に合わない命令(SSAにLoadLocal/StoreLocal、可変ローカル形式にPhi/Param) / M010 phiの入力が前任ブロックと
+    # 1対1でない / M011 phiがブロック先頭にない・entryにある / M012 値の使用が、その定義に支配されていない。
     class Verifier
       include TypeChecks
+      include SSAChecks
+      include FlowChecks
 
       TERMINATORS = [Jump, Branch, Return, Trap].freeze
 
@@ -32,7 +39,7 @@ module Luma
         index_blocks
         check_shape
         check_unique_definitions
-        check_flow
+        check_definitions_reach_uses
         function.blocks.each { |block| check_types(block) }
       end
 
@@ -90,34 +97,12 @@ module Luma
         end
       end
 
-      # 前向きの「必ず定義済み」解析。ブロックの入口の集合は、全ての前任の出口の積集合。
-      def check_flow
-        defined_in = { @function.entry => Set.new }
-        pending = [@function.entry]
-        until pending.empty?
-          block = @blocks.fetch(pending.shift)
-          defined_out = scan_uses(block, defined_in.fetch(block.id).dup)
-          block.terminator.successors.each do |target|
-            merged = defined_in.key?(target) ? defined_in[target] & defined_out : defined_out.dup
-            next if defined_in[target] == merged
+      def check_definitions_reach_uses
+        check_form
+        return check_flow unless @function.form == :ssa
 
-            defined_in[target] = merged
-            pending << target
-          end
-        end
-      end
-
-      def scan_uses(block, defined)
-        (block.instructions + [block.terminator]).each do |instruction|
-          instruction.used.each do |value|
-            next if defined.include?(value)
-
-            fail_block(block, "LUMA-M004", "#{value} is used in #{block.id} before it is defined on every path",
-                       instruction)
-          end
-          defined << instruction.dest if instruction.respond_to?(:dest) && instruction.dest
-        end
-        defined
+        check_phis
+        check_dominance
       end
 
       def fail_block(block, code, message, instruction = nil)

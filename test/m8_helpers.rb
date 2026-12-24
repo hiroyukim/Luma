@@ -18,6 +18,18 @@ module M8Helpers
 
   def run_mir_interp(text) = Luma::MIR::Interpreter.new.run(mir(text))
 
+  def ssa(text) = Luma::MIR::SSABuilder.new.build(mir(text))
+
+  def ssa_function(text, name = "main") = ssa(text).functions.find { |function| function.name == name }
+
+  def optimized(text) = Luma::MIR::Optimizer.new.optimize(ssa(text))
+
+  def opt_function(text, name = "main") = optimized(text).program.functions.find { |function| function.name == name }
+
+  def run_vm_of(program) = Luma::VM.new.run(Luma::MIR::BytecodeGen.new.generate(program))
+
+  def run_interp_of(program, fuel: nil) = Luma::MIR::Interpreter.new(fuel: fuel).run(program)
+
   def run_reference(text) = Luma::Evaluator.new.evaluate(parse(text))
 
   def run_ast_vm(text) = run_vm(text)

@@ -12,13 +12,22 @@ module Luma
         "#{lines.join("\n")}\n"
       end
 
+      # 1つの命令または終端の表示(最適化ログが使う)。locals・型の表示にfunctionとtypesが要る。
+      def describe(types, function, node)
+        @types = types
+        @locals = function.locals.to_h { |local| [local.symbol, local] }
+        node.respond_to?(:successors) ? terminator_text(node) : instruction_text(node)
+      end
+
       private
 
       def function_lines(function)
         @locals = function.locals.to_h { |local| [local.symbol, local] }
         params = function.params.map { |symbol| local_text(symbol, typed: true) }.join(", ")
         ret = @types.name_of(function.return_type)
-        ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}", locals_line(function),
+        ssa = function.form == :ssa
+        ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}#{' [ssa]' if ssa}",
+         *(ssa ? [] : [locals_line(function)]),
          *function.blocks.flat_map { |block| block_lines(block, block.id == function.entry) }]
       end
 
@@ -50,10 +59,17 @@ module Luma
         case instruction
         when Const then "const #{instruction.value == UNIT ? '()' : instruction.value}"
         when LoadLocal then "load #{local_text(instruction.local)}"
+        when Param, Phi then ssa_text(instruction)
         when Unary then "#{instruction.op} #{instruction.source}"
         when Binary then "#{instruction.op} #{instruction.left}, #{instruction.right}"
         when Call then "call #{instruction.name}##{instruction.callee}(#{instruction.arguments.join(', ')})"
         end
+      end
+
+      def ssa_text(instruction)
+        return "param #{local_text(instruction.local)}" if instruction.is_a?(Param)
+
+        "phi [#{instruction.sources.map { |pred, value| "#{pred}: #{value}" }.join(', ')}]"
       end
 
       def terminator_text(terminator)

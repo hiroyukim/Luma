@@ -2,10 +2,11 @@
 
 module Luma
   class CLI
-    # `luma hir` / `luma ir` と、`luma run --via mir|mir-interp`(Issue #26、ADR 0027)。CLIが使う。
-    # 経路: 型付きAST → HIR → MIR → (MIR検証器) → [バイトコード → VM | MIRインタプリタ]。
+    # `luma hir` / `luma ir [--ssa|--opt]` と、`luma run --via mir|mir-interp|ssa|ssa-interp|opt|opt-interp`
+    # (Issue #26・#27、ADR 0027・0028)。CLIが使う。
+    # 経路: 型付きAST → HIR → MIR → (MIR検証器) → [SSA構築 → [最適化]] → [バイトコード → VM | MIRインタプリタ]。
     module IrCommands
-      VIA = %w[ast mir mir-interp].freeze
+      VIA = %w[ast mir mir-interp ssa ssa-interp opt opt-interp].freeze
 
       private
 
@@ -17,7 +18,19 @@ module Luma
         arg == "--via" ? @argv.delete_at(index).to_s : arg.delete_prefix("--via=")
       end
 
-      def run_ir_command(command, source) = command == "hir" ? run_hir(source) : run_ir(source)
+      # `luma ir` だけが --ssa / --opt を取る(--opt はSSA構築を含む。両方なら --opt)。
+      def ir_command(command)
+        mode = command == "ir" ? take_ir_mode : :mir
+        with_source { |source, _json| command == "hir" ? run_hir(source) : run_ir(source, mode) }
+      end
+
+      def take_ir_mode
+        ssa = !@argv.delete("--ssa").nil?
+        opt = !@argv.delete("--opt").nil?
+        return :opt if opt
+
+        ssa ? :ssa : :mir
+      end
 
       def run_hir(source)
         @stdout.puts(HIR::Printer.new.print(lower_to_hir(source)).chomp)
@@ -27,8 +40,10 @@ module Luma
         2
       end
 
-      def run_ir(source)
-        @stdout.puts(MIR::Printer.new.print(lower_to_mir(source)).chomp)
+      def run_ir(source, mode)
+        result = optimize_mir(lower_to_mir(source, mode == :mir ? :mir : :ssa), mode)
+        @stdout.puts(MIR::Printer.new.print(result.program).chomp)
+        print_optimization_log(result.log) if mode == :opt
         0
       rescue CompileError => e
         @stderr.puts(e.diagnostic.format(source_for(e.diagnostic, source)))
@@ -37,16 +52,29 @@ module Luma
 
       def lower_to_hir(source) = HIR::Lowering.new.lower(typed_source(source))
 
-      # 構築したMIRは、使う前に必ず検証する(内部の誤りを実行前に止める)。
-      def lower_to_mir(source)
+      # 構築したMIRは、使う前に必ず検証する(内部の誤りを実行前に止める)。modeは :mir | :ssa | :opt。
+      def lower_to_mir(source, mode = :mir)
         mir = MIR::Lowering.new.lower(lower_to_hir(source))
         MIR::Verifier.new.verify(mir)
+        mode == :mir ? mir : MIR::SSABuilder.new.build(mir)
+      end
+
+      def optimize_mir(program, mode)
+        return MIR::Optimizer::Result.new(program: program, log: []) unless mode == :opt
+
+        MIR::Optimizer.new.optimize(program)
+      end
+
+      def print_optimization_log(log)
+        @stdout.puts("optimization log:")
+        @stdout.puts(log.empty? ? "  (no change)" : MIR::Optimizer::LogPrinter.new.print(log))
       end
 
       # 値・trap・終了コードの扱いは、既存の経路(ast)と同じ。違うのはコード生成までの道筋だけ。
       def run_via_mir(source, via, **)
-        mir = lower_to_mir(source)
-        return finish_mir_interp(source, mir) if via == "mir-interp"
+        mode = via.delete_suffix("-interp").to_sym
+        mir = optimize_mir(lower_to_mir(source, mode == :opt ? :ssa : mode), mode).program
+        return finish_mir_interp(source, mir) if via.end_with?("-interp")
 
         finish_run(source, MIR::BytecodeGen.new.generate(mir), **)
       rescue CompileError => e

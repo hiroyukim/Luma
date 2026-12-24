@@ -1,0 +1,17 @@
+# M8の例(SSAと基本最適化): luma ir examples/opt.lm --ssa / luma ir examples/opt.lm --opt
+# scaleは定数に畳まれ、unusedは削除され、if の偽の腕(除算)は到達不能として消える。ループは残る。
+def main: Int
+  scale = 2 + 3
+  unused = scale * 100
+  total = 0
+  i = 0
+  while i < 3
+    total = total + scale
+    i = i + 1
+  end
+  if scale > 4
+    total + 10 / 2
+  else
+    total / (scale - 5)
+  end
+end

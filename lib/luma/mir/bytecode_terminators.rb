@@ -11,7 +11,9 @@ module Luma
           terminator = block.terminator
           span = terminator.span
           case terminator
-          when Jump then jump_unless_next(terminator.target, next_id, span)
+          when Jump
+            emit_edge_copies(block.id, terminator.target, span)
+            jump_unless_next(terminator.target, next_id, span)
           when Branch
             emit(:LOAD_LOCAL, @slots.fetch(terminator.condition), span)
             @patches << [emit(:JUMP_IF_FALSE, nil, span), terminator.else_target]
@@ -21,6 +23,14 @@ module Luma
             emit(:RETURN, nil, span)
           when Trap then generate_trap(terminator, block.id)
           end
+        end
+
+        # phiの辺上のコピー。全ての入力を先に読んでから書く(並列コピー。phi同士が互いを参照しても壊れない)。
+        # スタックVMなので、全てLOADしてから逆順にSTOREすればよい。分岐の辺はcritical edge分割で必ずここへ来ない。
+        def emit_edge_copies(from, target, span)
+          phis = @blocks.fetch(target).instructions.take_while { |instruction| instruction.is_a?(Phi) }
+          phis.each { |phi| emit(:LOAD_LOCAL, @slots.fetch(phi.sources.fetch(from)), span) }
+          phis.reverse_each { |phi| emit(:STORE_LOCAL, @slots.fetch(phi.dest), span) }
         end
 
         def jump_unless_next(target, next_id, span)
