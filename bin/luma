@@ -1,0 +1,8 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# 開発gemやbundler/setupは読み込まない。`ruby -Ilib bin/luma` でも動くようlibを補う。
+$LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
+require "luma"
+
+exit Luma::CLI.new(ARGV).run

@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+require "minitest/autorun" unless defined?(Minitest::Test)
+require "test_helper"
+require "json"
+require "tmpdir"
+
+class CLITest < Minitest::Test
+  include LumaTestHelper
+
+  def test_tokens_prints_to_stdout_and_exits_zero
+    out, err, code = run_luma("tokens", "examples/arithmetic.lm")
+    assert_equal 0, code
+    assert_equal "", err
+    assert_includes out, "INTEGER   2:1 [18,19)"
+    assert_includes out, "EOF"
+  end
+
+  def test_tokens_json
+    out, _err, code = run_luma("tokens", "--json", "examples/arithmetic.lm")
+    assert_equal 0, code
+    list = JSON.parse(out)
+    assert_equal "eof", list.last["type"]
+    assert_equal %w[type lexeme span line column].sort, list.first.keys.sort
+  end
+
+  def test_lexical_error_goes_to_stderr_with_exit_code_two
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "bad.lm")
+      File.write(path, "1 @ 2")
+      out, err, code = run_luma("tokens", path)
+      assert_equal 2, code
+      assert_equal "", out
+      assert_match(/bad\.lm:1:3: error\[LUMA-L002\]/, err)
+    end
+  end
+
+  def test_ast_is_reported_as_not_implemented
+    out, err, code = run_luma("ast", "examples/arithmetic.lm")
+    assert_equal 2, code
+    assert_equal "", out
+    assert_includes err, "not implemented"
+  end
+
+  def test_missing_file_and_bad_usage
+    assert_equal 2, run_luma("tokens", "no/such.lm")[2]
+    assert_equal 2, run_luma[2]
+    assert_equal 2, run_luma("bogus")[2]
+  end
+end
