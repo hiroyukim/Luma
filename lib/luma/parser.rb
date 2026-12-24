@@ -4,6 +4,7 @@ require_relative "parser/cursor"
 require_relative "parser/expressions"
 require_relative "parser/primaries"
 require_relative "parser/definitions"
+require_relative "parser/structs"
 require_relative "parser/statements"
 
 module Luma
@@ -14,7 +15,10 @@ module Luma
     include Expressions
     include Primaries
     include Definitions
+    include Structs
     include Statements
+
+    TOP_LEVEL = %i[def struct].freeze
 
     def initialize(tokens)
       @tokens = tokens
@@ -25,7 +29,7 @@ module Luma
     # 先頭が def ならトップレベルは def の列(ADR 0009)。そうでなければ M1〜M3 と同じ単一の式。
     def parse
       skip_separators
-      items = peek.type == :def ? parse_defs : parse_single_expression
+      items = TOP_LEVEL.include?(peek.type) ? parse_definitions : parse_single_expression
       AST::Program.new(items: items, span: join(items.first.span, items.last.span))
     end
 
@@ -39,17 +43,19 @@ module Luma
       [expr]
     end
 
-    def parse_defs
+    # トップレベルは def と struct を任意の順に並べられる(ADR 0013)。
+    def parse_definitions
       items = []
-      while peek.type == :def
-        items << parse_def
+      while TOP_LEVEL.include?(peek.type)
+        items << (peek.type == :def ? parse_def : parse_struct)
         require_separator_or_eof("after 'end'")
         skip_separators
       end
       token = peek
       return items if token.type == :eof
 
-      error("LUMA-P006", "only 'def' is allowed at top level after a definition, found #{describe(token)}", token)
+      error("LUMA-P006", "only 'def' or 'struct' is allowed at top level after a definition, " \
+                         "found #{describe(token)}", token)
     end
   end
 end

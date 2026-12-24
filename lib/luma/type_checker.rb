@@ -3,6 +3,7 @@
 require_relative "typecheck/typed_node"
 require_relative "typecheck/statements"
 require_relative "typecheck/expressions"
+require_relative "typecheck/structs"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -13,12 +14,18 @@ module Luma
 
     TYPES = { "Int" => :Int, "Bool" => :Bool, "Unit" => :Unit, "String" => :String, "Bytes" => :Bytes }.freeze
 
+    include Structs
+
+    # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
+    def self.type_symbol(name) = TYPES.fetch(name) { name.to_sym }
+
     Signature = Struct.new(:params, :return_type)
 
     def check(program)
+      collect_structs(program.items.grep(AST::StructDef))
       @functions = collect_signatures(program.items.grep(AST::Def))
-      if program.items.all?(AST::Def)
-        TypedNode.new(program, :Unit, program.items.map { |d| check_def(d) })
+      if Entry.definitions?(program)
+        TypedNode.new(program, :Unit, program.items.grep(AST::Def).map { |d| check_def(d) })
       else
         start_scope(nil)
         child = check_expr(program.expression)
@@ -43,7 +50,10 @@ module Luma
     end
 
     def resolve_type(type_ref)
-      TYPES.fetch(type_ref.name) { fail_at("LUMA-T002", "undefined type '#{type_ref.name}'", type_ref.span) }
+      return TYPES.fetch(type_ref.name) if TYPES.key?(type_ref.name)
+      return type_ref.name.to_sym if @structs.key?(type_ref.name)
+
+      fail_at("LUMA-T002", "undefined type '#{type_ref.name}'", type_ref.span)
     end
 
     # 関数が新しいローカル領域を作る(3.1)。varsは名前->型(関数全体)、flowは事前代入済みの名前の集合。
@@ -82,7 +92,7 @@ module Luma
       when AST::While then check_while(node)
       when AST::Return then check_return(node)
       when AST::Block then check_block(node)
-      else raise ArgumentError, "unknown AST node: #{node.class}"
+      else check_struct_expr(node)
       end
     end
 

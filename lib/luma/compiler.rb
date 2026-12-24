@@ -4,6 +4,8 @@ require_relative "bytecode/program"
 require_relative "entry"
 require_relative "compiler/statements"
 require_relative "compiler/text"
+require_relative "compiler/structs"
+require_relative "compiler/operators"
 
 module Luma
   # 型付きAST(TypedNode)から直接バイトコードを出す初期コンパイラ(設計書4節)。後置順に出すので左→右の評価順が
@@ -12,6 +14,8 @@ module Luma
   class Compiler
     include Statements
     include Text
+    include Structs
+    include Operators
 
     ARITHMETIC = {
       AST::Add => :ADD, AST::Sub => :SUB, AST::Mul => :MUL, AST::Div => :DIV, AST::Rem => :REM,
@@ -24,6 +28,7 @@ module Luma
       @constants = []
       @spans = []
       @functions = []
+      @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
       if Entry.definitions?(typed.node)
         compile_definitions(typed)
       else
@@ -35,7 +40,7 @@ module Luma
 
     def program(top_locals)
       Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
-                            functions: @functions, top_locals: top_locals)
+                            functions: @functions, top_locals: top_locals, structs: @struct_types)
     end
 
     def compile_expression(typed)
@@ -62,8 +67,8 @@ module Luma
       emit_node(definition.children.first)
       emit(:RETURN, nil, node.body.span)
       @functions << Bytecode::Function.new(
-        name: node.name, params: node.params.map { |p| TypeChecker::TYPES.fetch(p.type.name) },
-        return_type: TypeChecker::TYPES.fetch(node.return_type.name), locals: @slots.length, entry: entry
+        name: node.name, params: node.params.map { |p| TypeChecker.type_symbol(p.type.name) },
+        return_type: TypeChecker.type_symbol(node.return_type.name), locals: @slots.length, entry: entry
       )
     end
 
@@ -87,24 +92,6 @@ module Luma
       when AST::Binary then emit_binary(typed)
       else emit_statement(typed)
       end
-    end
-
-    def emit_binary(typed)
-      emit_node(typed.children[0])
-      emit_node(typed.children[1])
-      emit(ARITHMETIC.fetch(typed.node.class), nil, typed.span)
-    end
-
-    # a && b: aがfalseなら右辺を評価せずfalse。a || b: aがtrueなら右辺を評価せずtrue。
-    def emit_logical(typed)
-      and_op = typed.node.is_a?(AST::And)
-      emit_node(typed.children[0])
-      to_other = emit(:JUMP_IF_FALSE, nil, typed.span)
-      and_op ? emit_node(typed.children[1]) : emit_bool(true, typed.span)
-      to_end = emit(:JUMP, nil, typed.span)
-      patch(to_other)
-      and_op ? emit_bool(false, typed.span) : emit_node(typed.children[1])
-      patch(to_end)
     end
 
     def emit_unit(span) = emit(:CONST, add_constant(UNIT), span)

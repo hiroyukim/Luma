@@ -1,17 +1,18 @@
 # frozen_string_literal: true
 
+require_relative "struct_effects"
+require_relative "text_effects"
+
 module Luma
   module Bytecode
     class Verifier
       # 各命令がスタックとローカルに与える作用と、そのときの型検査。Flowが使う。
       module Effects
+        include StructEffects
+        include TextEffects
+
         ORDERING = %i[LT LE GT GE].freeze
         EQUALITY = %i[EQ NE].freeze
-        TEXT_SHAPES = {
-          STR_BYTESIZE: %i[String Int], STR_SCALARS: %i[String Int],
-          STR_TO_BYTES: %i[String Bytes], BYTES_SIZE: %i[Bytes Int]
-        }.freeze
-        TEXT_OPCODES = (TEXT_SHAPES.keys + %i[TO_S CONCAT]).freeze
 
         private
 
@@ -54,41 +55,26 @@ module Luma
         end
 
         def operate(index, instruction, stack)
-          opcode = instruction.opcode
-          return text_op(index, instruction, stack) if TEXT_OPCODES.include?(opcode)
+          case instruction.opcode
+          when *TextEffects::OPCODES then text_op(index, instruction, stack)
+          when *StructEffects::OPCODES then struct_op(index, instruction, stack)
+          else arithmetic(index, instruction.opcode, stack)
+          end
+        end
 
+        def arithmetic(index, opcode, stack)
           right = pop(index, stack, opcode)
           return unary(index, right, stack) if opcode == :NEG
 
           left = pop(index, stack, opcode)
           if EQUALITY.include?(opcode)
-            same = left == right && left != :Unit
+            same = left == right && left != :Unit && !struct_type?(left) # 構造体は比較できない(ADR 0013)
             fail_at(index, "LUMA-V012", "#{opcode} compares #{left} with #{right}") unless same
           else
             expect(index, left, :Int, "left operand of #{opcode}")
             expect(index, right, :Int, "right operand of #{opcode}")
           end
           stack.push((ORDERING + EQUALITY).include?(opcode) ? :Bool : :Int)
-        end
-
-        # 文字列/Bytes命令。CONCAT以外は引数1個・結果1個。TO_SはBytes以外の値(Int/Bool/Unit/String)を文字列にする。
-        def text_op(index, instruction, stack)
-          opcode = instruction.opcode
-          return concat(index, instruction, stack) if opcode == :CONCAT
-
-          operand = pop(index, stack, opcode)
-          if opcode == :TO_S
-            fail_at(index, "LUMA-V012", "TO_S cannot display #{operand}") unless Builtins::DISPLAYABLE.include?(operand)
-            return stack.push(:String)
-          end
-          takes, gives = TEXT_SHAPES.fetch(opcode)
-          expect(index, operand, takes, "operand of #{opcode}")
-          stack.push(gives)
-        end
-
-        def concat(index, instruction, stack)
-          instruction.operand.times { expect(index, pop(index, stack, :CONCAT), :String, "part of CONCAT") }
-          stack.push(:String)
         end
 
         def unary(index, operand, stack)

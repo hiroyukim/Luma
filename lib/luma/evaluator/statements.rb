@@ -14,8 +14,23 @@ module Luma
         when AST::While then eval_while(node)
         when AST::Return then raise ReturnSignal, node.value ? eval_node(node.value) : UNIT
         when AST::Call then eval_call(node)
+        else eval_struct(node)
+        end
+      end
+
+      # 構造体の生成(フィールドは左から右)と参照(ADR 0013)。
+      def eval_struct(node)
+        case node
+        when AST::StructNew then StructValue.new(node.name, node.inits.map { |init| eval_node(init.value) })
+        when AST::FieldGet then eval_field(node)
         else raise ArgumentError, "unknown AST node: #{node.class}" # 実装バグ。trapにはしない
         end
+      end
+
+      # 型検査済みなので、値は構造体でフィールドも存在する。位置は宣言順の添字で引く。
+      def eval_field(node)
+        value = eval_node(node.object)
+        value.fields.fetch(@struct_fields.fetch(value.type_name).index(node.name))
       end
 
       # 末尾の文の値がブロックの値(falseも値)。空ブロックはUnit。

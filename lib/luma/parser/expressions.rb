@@ -56,10 +56,21 @@ module Luma
         error("LUMA-P007", "comparison operators do not chain; add parentheses", chained)
       end
 
+      # 後置のフィールド参照 `expr.name`。左結合で、単項より強く結びつく(ADR 0013)。
+      def parse_postfix
+        node = parse_primary
+        while peek.type == :dot
+          advance
+          name = expect(:identifier, "field name after '.'")
+          node = AST::FieldGet.new(object: node, name: name.lexeme, span: join(node.span, name.span))
+        end
+        node
+      end
+
       def parse_unary
         token = peek
         klass = UNARY[token.type]
-        return parse_primary unless klass
+        return parse_postfix unless klass
 
         advance
         operand = parse_unary

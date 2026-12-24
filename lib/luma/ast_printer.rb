@@ -27,13 +27,24 @@ module Luma
       when AST::Block then node.statements
       when AST::Call then node.arguments
       when AST::Interp then node.parts
+      else struct_children(node)
+      end
+    end
+
+    # 構造体の宣言・生成・参照(ADR 0013)。
+    def self.struct_children(node)
+      case node
+      when AST::StructDef then node.fields
+      when AST::StructNew then node.inits
+      when AST::FieldDecl then [node.type]
+      when AST::FieldGet then [node.object]
       else structural_children(node)
       end
     end
 
     def self.structural_children(node)
       case node
-      when AST::Assign then [node.value]
+      when AST::Assign, AST::FieldInit then [node.value]
       when AST::Declare then [node.type, node.value]
       when AST::If then [node.condition, node.then_branch, node.else_branch].compact
       when AST::While then [node.condition, node.body]

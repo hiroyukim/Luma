@@ -1,0 +1,19 @@
+# 構造体(ADR 0013)。公称型・不変フィールド。`User.new(name: ..., age: ...)` で生成し、`u.age` で読む。
+struct User
+  name: String
+  age: Int
+end
+
+struct Team
+  lead: User
+  size: Int
+end
+
+def older(u: User): User
+  User.new(name: u.name, age: u.age + 1)
+end
+
+def main: Int
+  team = Team.new(lead: older(User.new(name: "Ada", age: 30)), size: 2)
+  team.lead.age + team.size + bytesize(team.lead.name)
+end
