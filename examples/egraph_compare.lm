@@ -1,0 +1,20 @@
+# M9の比較例: ruby -Ilib bench/egraph_compare.rb examples/egraph_compare.lm
+# e-graphが基本最適化より小さくできる関数(folded_chain)と、できない関数(plain・known)がある。
+#   plain:        x + y は、これ以上小さくならない(e-graphは何も書き換えない)。
+#   known:        定数同士の式は、基本最適化がすでに畳んでいる(e-graphの出番が無い)。
+#   folded_chain: ((x + 1) + 2) + 3 は、基本最適化では畳めず、e-graphが x + 6 にする。
+def plain(x: Int, y: Int): Int
+  x + y
+end
+
+def known: Int
+  2 + 3 * 4
+end
+
+def folded_chain(x: Int): Int
+  ((x + 1) + 2) + 3
+end
+
+def main: Int
+  plain(1, 2) + known() + folded_chain(4)
+end
