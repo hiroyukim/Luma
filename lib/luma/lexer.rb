@@ -6,7 +6,19 @@ module Luma
   class Lexer
     SYMBOLS = {
       "+" => :plus, "-" => :minus, "*" => :star, "/" => :slash, "%" => :percent,
-      "(" => :lparen, ")" => :rparen, ";" => :semicolon
+      "(" => :lparen, ")" => :rparen, ";" => :semicolon, ":" => :colon, "," => :comma,
+      "=" => :assign, "<" => :lt, ">" => :gt
+    }.freeze
+
+    # 2文字の記号。1文字より先に最長一致で試す。単独の `!` `&` `|` は未導入なのでL002になる。
+    TWO_CHAR_SYMBOLS = {
+      "==" => :eq, "!=" => :ne, "<=" => :le, ">=" => :ge, "&&" => :and_and, "||" => :or_or
+    }.freeze
+
+    # 予約語。識別子としては使えない(ADR 0008)。
+    KEYWORDS = {
+      "def" => :def, "if" => :if, "elsif" => :elsif, "else" => :else, "while" => :while,
+      "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal
     }.freeze
 
     def initialize(source_file)
@@ -36,11 +48,30 @@ module Luma
         unexpected!(pos) # 単独のCRは改行として扱わない
       when 0x23 then skip_comment(bytes, pos)
       when 0x30..0x39 then scan_integer(bytes, pos, out)
-      else
-        type = SYMBOLS[byte.chr]
-        unexpected!(pos) unless type
-        emit(out, type, pos, pos + 1)
+      when 0x41..0x5A, 0x61..0x7A, 0x5F then scan_identifier(bytes, pos, out)
+      else scan_symbol(bytes, pos, out)
       end
+    end
+
+    def scan_symbol(bytes, pos, out)
+      two = bytes.byteslice(pos, 2)
+      return emit(out, TWO_CHAR_SYMBOLS[two], pos, pos + 2) if TWO_CHAR_SYMBOLS.key?(two)
+
+      type = SYMBOLS[bytes.getbyte(pos).chr]
+      unexpected!(pos) unless type
+      emit(out, type, pos, pos + 1)
+    end
+
+    # 識別子は ASCII の [A-Za-z_][A-Za-z0-9_]*(設計書3.1)。キーワードは完全一致のときだけ。
+    def scan_identifier(bytes, pos, out)
+      stop = pos + 1
+      stop += 1 while (b = bytes.getbyte(stop)) && identifier_byte?(b)
+      word = bytes.byteslice(pos, stop - pos)
+      emit(out, KEYWORDS.fetch(word, :identifier), pos, stop)
+    end
+
+    def identifier_byte?(byte)
+      byte.between?(0x30, 0x39) || byte.between?(0x41, 0x5A) || byte.between?(0x61, 0x7A) || byte == 0x5F
     end
 
     # コメントは行末まで。改行自体は残す。CRLFのCRで止めて改行トークンにする。

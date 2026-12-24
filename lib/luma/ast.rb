@@ -4,13 +4,17 @@ module Luma
   # 不変AST。各ノードはSpanを持ち、変換が必要なら新しいノードを返す。
   # ノード名は設計書3.5節の表記(Int/Add/Mul...)に合わせる。単項+のPosは暫定(ADR 0002)。
   module AST
-    Program = Struct.new(:expression, :span, keyword_init: true) do
+    # トップレベルの項目列。M1〜M3の単一式プログラムは項目1個の式、M4以降はDefの列(ADR 0009)。
+    Program = Struct.new(:items, :span, keyword_init: true) do
       def initialize(**)
         super
         freeze
       end
 
-      def to_s = "Program(#{expression})"
+      # 単一式プログラム向けの互換アクセサ(評価器・コンパイラが使う)。
+      def expression = items.first
+
+      def to_s = "Program(#{items.join(', ')})"
     end
 
     Int = Struct.new(:value, :span, keyword_init: true) do
@@ -52,3 +56,5 @@ module Luma
     class Rem < Binary; end
   end
 end
+
+require_relative "ast/syntax"
