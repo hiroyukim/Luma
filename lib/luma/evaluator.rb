@@ -2,13 +2,41 @@
 
 require_relative "int_math"
 require_relative "execution_result"
+require_relative "entry"
+require_relative "evaluator/statements"
 
 module Luma
   # 参照評価器。ASTを直接歩く。VMの結果を比較するための基準なので、最適化や共有状態を持たない。
-  # 評価順は左から右(左オペランドを先に評価し、左でtrapすれば右は評価しない)。
+  # 評価順は左から右(左オペランドを先に評価し、左でtrapすれば右は評価しない。引数も左から)。
+  # 型検査済みのASTを前提にする(型は見ない)。関数呼出しはローカル環境を新しく作り、深さ上限はVMと同じ。
   class Evaluator
+    include Statements
+
+    OPERATORS = {
+      AST::Add => :+, AST::Sub => :-, AST::Mul => :*,
+      AST::Eq => :==, AST::Ne => :!=, AST::Lt => :<, AST::Le => :<=, AST::Gt => :>, AST::Ge => :>=
+    }.freeze
+
+    # 明示的 `return` を呼出し境界まで運ぶ内部用の中断。利用者のエラーではない。
+    class ReturnSignal < StandardError
+      attr_reader :value
+
+      def initialize(value)
+        @value = value
+        super("return")
+      end
+    end
+
     def evaluate(program)
-      ExecutionResult.new(value: eval_node(program.expression))
+      @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
+      @depth = 0
+      @env = {}
+      value = if Entry.definitions?(program)
+                call_function(Entry.find_main(program), [], nil)
+              else
+                eval_node(program.expression)
+              end
+      ExecutionResult.new(value: value)
     rescue Trap => e
       ExecutionResult.new(trap: e.diagnostic)
     end
@@ -17,27 +45,34 @@ module Luma
 
     def eval_node(node)
       case node
-      when AST::Int then node.value
-      when AST::Neg then -eval_node(node.operand)
-      when AST::Pos then eval_node(node.operand)
+      when AST::Int, AST::Bool then node.value
+      when AST::Unit then UNIT
+      when AST::Var then @env.fetch(node.name)
+      when AST::Unary then eval_unary(node)
       when AST::Binary then eval_binary(node)
-      else raise ArgumentError, "unknown AST node: #{node.class}" # 実装バグ。trapにはしない
+      else eval_statement(node)
       end
+    end
+
+    def eval_unary(node)
+      value = eval_node(node.operand)
+      node.is_a?(AST::Neg) ? -value : value
     end
 
     def eval_binary(node)
+      return eval_node(node.left) && eval_node(node.right) if node.is_a?(AST::And) # 短絡
+      return eval_node(node.left) || eval_node(node.right) if node.is_a?(AST::Or)
+
       left = eval_node(node.left)
       right = eval_node(node.right)
       case node
-      when AST::Add then left + right
-      when AST::Sub then left - right
-      when AST::Mul then left * right
-      when AST::Div then divide(node, left, right, "/") { IntMath.div(left, right) }
-      when AST::Rem then divide(node, left, right, "%") { IntMath.rem(left, right) }
+      when AST::Div then divide(node, right, "/") { IntMath.div(left, right) }
+      when AST::Rem then divide(node, right, "%") { IntMath.rem(left, right) }
+      else left.public_send(OPERATORS.fetch(node.class), right) # 固定表の演算子名だけを使う
       end
     end
 
-    def divide(node, _left, right, operator)
+    def divide(node, right, operator)
       raise Trap.division_by_zero(node.span, operator) if right.zero?
 
       yield

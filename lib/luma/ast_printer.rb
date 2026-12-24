@@ -44,15 +44,6 @@ module Luma
       end
     end
 
-    ARITHMETIC = [AST::Int, AST::Unary, AST::Add, AST::Sub, AST::Mul, AST::Div, AST::Rem].freeze
-
-    # 現行のコンパイラ・評価器が扱える(M1〜M3の)式だけで構成されているか。
-    def self.arithmetic_only?(node)
-      return children_of(node).all? { |c| arithmetic_only?(c) } if node.is_a?(AST::Program)
-
-      ARITHMETIC.any? { |klass| node.is_a?(klass) } && children_of(node).all? { |c| arithmetic_only?(c) }
-    end
-
     private
 
     def type_name(node) = node.class.name.split("::").last

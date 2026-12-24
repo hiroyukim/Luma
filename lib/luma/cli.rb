@@ -69,28 +69,23 @@ module Luma
       2
     end
 
-    # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。
+    # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。mainの戻り値はOS終了コードに使わない。
+    # 工程: 構文解析 → 型検査(実行より先に報告する、ADR 0005) → エントリ検査 → コード生成 → Verifier → VM。
     def run_program(source, trace: false)
       ast = Parser.new(Lexer.new(source).tokens).parse
-      TypeChecker.new.check(ast) # 型エラーは実行より先に報告する(ADR 0005)
-      return unsupported_exit unless ASTPrinter.arithmetic_only?(ast)
-
-      result = VM.new(trace: trace ? @stderr : nil).run(Compiler.new.compile(ast))
+      typed = TypeChecker.new.check(ast)
+      Entry.find_main(ast) if Entry.definitions?(ast)
+      result = VM.new(trace: trace ? @stderr : nil).run(Compiler.new.compile(typed))
       return trap_exit(source, result.trap) if result.trapped?
 
-      @stdout.puts(result.value)
+      @stdout.puts(format_value(result.value))
       0
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
       2
     end
 
-    # M4の構文は観察(tokens/ast)のみ。型検査と実行は未実装なので、成功を装わず未対応と伝える。
-    def unsupported_exit
-      @stderr.puts("luma: run does not support this syntax yet (only arithmetic expressions; " \
-                   "M4 execution is not implemented)")
-      2
-    end
+    def format_value(value) = value == UNIT ? "()" : value.to_s
 
     def trap_exit(source, diagnostic)
       @stderr.puts(diagnostic.format(source))

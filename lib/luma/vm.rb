@@ -5,14 +5,19 @@ require_relative "execution_result"
 require_relative "bytecode/verifier"
 
 module Luma
-  # スタックVM。式モード(HALTで最終値1個)のみ。実行前に必ずVerifierで検証し、不正なバイトコードは
-  # CompileError(LUMA-V0xx)で拒否する(trapとは区別する)。traceはIOを渡したときだけ出力し、結果には影響しない。
+  # スタックVM。実行前に必ずVerifierで検証し、不正なバイトコードはCompileError(LUMA-V0xx)で拒否する(trapとは区別する)。
+  # 値スタックは全フレームで共有し、フレームはローカルと戻り先を持つ。最下段のフレームは入口コード用で、
+  # 関数フレームの数が再帰の深さ(上限 MAX_CALL_DEPTH、超過はtrap LUMA-R002)。
+  # traceはIOを渡したときだけ出力し、結果には影響しない。
   class VM
+    Frame = Struct.new(:function, :locals, :return_pc)
+
+    # 固定表の演算子名だけを使う(利用者入力から演算子名を作らない)。
     ARITHMETIC = {
-      ADD: ->(a, b) { a + b },
-      SUB: ->(a, b) { a - b },
-      MUL: ->(a, b) { a * b }
+      ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
+
+    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN].freeze
 
     def initialize(trace: nil)
       @trace = trace
@@ -20,56 +25,111 @@ module Luma
 
     def run(program)
       Bytecode::Verifier.new.verify(program)
-      stack = []
-      history = []
-      program.instructions.each_with_index do |ins, index|
-        return finish(stack, history) if ins.opcode == :HALT
-
-        step(program, ins, index, stack)
-        history << stack.dup.freeze
-        trace_line(index, ins, stack)
-      end
-      raise ArgumentError, "bytecode ended without HALT"
+      @stack = []
+      @frames = [Frame.new(nil, Array.new(program.top_locals), nil)]
+      @history = []
+      execute(program)
     rescue Trap => e
       @trace&.puts("trap #{e.diagnostic.code}: #{e.diagnostic.message}")
-      ExecutionResult.new(trap: e.diagnostic, stack_history: history)
+      ExecutionResult.new(trap: e.diagnostic, stack_history: @history)
     end
 
     private
 
-    # 例: "0000 CONST 0  => [1]"。命令の実行後の値スタックを示す。
-    def trace_line(index, ins, stack)
-      @trace&.puts(format("%04d %-10s => [%s]", index, ins, stack.join(", ")))
+    def execute(program)
+      pc = 0
+      loop do
+        ins = program.instructions[pc]
+        return finish if ins.opcode == :HALT
+
+        executing = @frames.last
+        next_pc = CONTROL.include?(ins.opcode) ? control(program, ins, pc) : data(program, ins, pc)
+        @history << @stack.dup.freeze
+        trace_line(program, pc, ins, executing)
+        pc = next_pc
+      end
     end
 
-    def finish(stack, history)
-      raise ArgumentError, "HALT expects exactly one value, got #{stack.length}" unless stack.length == 1
+    # 例: "0000 CONST 0  => [1]"。命令の実行後の値スタックを示す。関数を持つプログラムでは、
+    # 実行したフレームと(CALLでは)呼出し先を足す。
+    def trace_line(program, index, ins, frame)
+      return unless @trace
 
-      ExecutionResult.new(value: stack.first, stack_history: history)
+      line = format("%04d %-10s => [%s]", index, ins, @stack.join(", "))
+      unless program.functions.empty?
+        line += "  @#{frame.function ? frame.function.name : '<entry>'} depth=#{@frames.length - 1}"
+        line += " -> #{program.functions[ins.operand[0]].name}" if ins.opcode == :CALL
+      end
+      @trace.puts(line)
     end
 
-    def step(program, ins, index, stack)
+    def finish
+      raise ArgumentError, "HALT expects exactly one value, got #{@stack.length}" unless @stack.length == 1
+
+      ExecutionResult.new(value: @stack.first, stack_history: @history)
+    end
+
+    # 値を計算する命令を実行し、次の命令番号(直後)を返す。
+    def data(program, ins, index)
       case ins.opcode
-      when :CONST then stack.push(program.constants.fetch(ins.operand))
-      when :NEG then stack.push(-stack.pop)
-      when :ADD, :SUB, :MUL then binary(stack, ARITHMETIC.fetch(ins.opcode))
-      when :DIV, :REM then divide(stack, ins.opcode, program.spans[index])
+      when :CONST then push(program.constants.fetch(ins.operand))
+      when :NEG then push(-@stack.pop)
+      when :ADD, :SUB, :MUL, :EQ, :NE, :LT, :LE, :GT, :GE then binary(ARITHMETIC.fetch(ins.opcode))
+      when :DIV, :REM then divide(ins.opcode, program.spans[index])
+      else local_or_pop(ins)
+      end
+      index + 1
+    end
+
+    def local_or_pop(ins)
+      case ins.opcode
+      when :LOAD_LOCAL then push(@frames.last.locals.fetch(ins.operand))
+      when :STORE_LOCAL then @frames.last.locals[ins.operand] = @stack.pop
+      when :POP then @stack.pop
       else raise ArgumentError, "unknown opcode: #{ins.opcode}"
       end
     end
 
-    def binary(stack, operation)
-      right = stack.pop
-      left = stack.pop
-      stack.push(operation.call(left, right))
+    # 制御を移す命令を実行し、次の命令番号を返す。
+    def control(program, ins, index)
+      case ins.opcode
+      when :JUMP then ins.operand
+      when :JUMP_IF_FALSE then @stack.pop ? index + 1 : ins.operand
+      when :CALL then call(program, ins, index)
+      else return_from_call # RETURN
+      end
     end
 
-    def divide(stack, opcode, span)
-      right = stack.pop
-      left = stack.pop
+    def push(value) = @stack.push(value)
+
+    def binary(operation)
+      right = @stack.pop
+      left = @stack.pop
+      push(left.public_send(operation, right))
+    end
+
+    def divide(opcode, span)
+      right = @stack.pop
+      left = @stack.pop
       raise Trap.division_by_zero(span, opcode == :DIV ? "/" : "%") if right.zero?
 
-      stack.push(opcode == :DIV ? IntMath.div(left, right) : IntMath.rem(left, right))
+      push(opcode == :DIV ? IntMath.div(left, right) : IntMath.rem(left, right))
+    end
+
+    # 引数を値スタックから取ってローカルのslot 0.. に置き、戻り先を保存して関数の入口へ進む。
+    def call(program, ins, index)
+      raise Trap.stack_overflow(program.spans[index]) if @frames.length - 1 >= MAX_CALL_DEPTH
+
+      function = program.functions[ins.operand[0]]
+      locals = Array.new(function.locals)
+      function.arity.times { |i| locals[function.arity - 1 - i] = @stack.pop }
+      @frames << Frame.new(function, locals, index + 1)
+      function.entry
+    end
+
+    # 戻り値は値スタックの先頭に残り、呼出し元の次の命令へ戻る。
+    def return_from_call
+      @frames.pop.return_pc
     end
   end
 end
