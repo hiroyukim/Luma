@@ -5,7 +5,7 @@
 ## 範囲
 これまで `LUMA-H001` で拒否していた `Array[T]` を、HIR→MIR→(バイトコード→VM | MIRインタプリタ)の経路で扱う。
 - 対象: 配列リテラル `[e1, ...]`(空配列は型付きローカル宣言 `xs: Array[Int] = []` のとき)、添字の読み `xs[i]`、`xs.push(v)`、`xs.set(i, v)`、`Array[T]` 型のローカル・仮引数・戻り値・`if` の合流・`while` 内の再代入、入れ子の配列。要素型 `T` は `Int`/`Bool`/`Unit`/`String`/`Array[...]`。式プログラムの値が配列でもよい。
-- 範囲外(`LUMA-H001` のまま): 要素が `Bytes`・構造体・列挙型の配列、`each` などのブロック付きメソッド(`do`)、`byte_array` を含むBytes系・Host系の組込み、ジェネリクス・`module`/`require`・`interface`・`defer`。バイトコードVM・Verifier・`.lbc`・`TRAP` 命令は変えない。
+- 範囲外(`LUMA-H001` のまま): 要素が `Bytes`・構造体・列挙型の配列(追記 #33: 構造体の要素は、構造体を型表に載せたADR 0035で対象に改めた)、`each` などのブロック付きメソッド(`do`)、`byte_array` を含むBytes系・Host系の組込み、ジェネリクス・`module`/`require`・`interface`・`defer`。バイトコードVM・Verifier・`.lbc`・`TRAP` 命令は変えない。
 - **長さ**: 言語に配列の長さを返すAPIは無い(ADR 0017「未実装」)。VMの `ARRAY_LEN` は `each`(`do` ブロック、範囲外)の反復だけが使う。したがってMIRに長さ命令は作らない(受け入れ条件の「長さ」は、現バイトコードの言語から到達できる操作に無いので対象外。報告で明示)。
 
 ## 暫定判断(目立たせる)

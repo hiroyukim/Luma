@@ -3,7 +3,7 @@
 module Luma
   module MIR
     class Lowering
-      # 文字列・配列(ヒープ値)の下げ方(ADR 0030・0033)。Loweringが使う(値のID・型表などの状態はLoweringが持つ)。
+      # 文字列・配列・構造体(ヒープ値)の下げ方(ADR 0030・0033・0035)。Loweringが使う(値のID・型表などの状態はLoweringが持つ)。
       # 評価順は左から右: 補間の部分は先頭から順に評価し、すべて評価し終えてからConcatする。
       module HeapValues
         private
@@ -34,6 +34,20 @@ module Luma
           when HIR::ArrayPush then define(ArrayPush, expr.span, type: expr.type, **operands(expr, :array, :value))
           when HIR::ArraySet
             define(ArraySet, expr.span, type: expr.type, **operands(expr, :array, :index, :value))
+          else lower_struct_node(expr)
+          end
+        end
+
+        # 構造体(ADR 0035)。フィールドの値を宣言順(=左から右)にすべて評価してから割り当てる。参照は対象を評価してから読む。
+        def lower_struct_node(expr)
+          case expr
+          when HIR::StructNew
+            fields = expr.fields.map { |field| lower_expr(field) }
+            define(NewStruct, expr.span, type: expr.type, fields: fields.freeze)
+          when HIR::FieldGet
+            object = lower_expr(expr.object)
+            index = @types.field_index(expr.object.type, expr.name)
+            define(FieldGet, expr.span, type: expr.type, object: object, index: index, field: expr.name)
           end
         end
 

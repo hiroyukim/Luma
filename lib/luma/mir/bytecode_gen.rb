@@ -22,21 +22,26 @@ module Luma
 
       def generate(program)
         Verifier.new.verify(program)
-        @types = program.types
-        @instructions = []
-        @constants = []
-        @array_types = []
-        @spans = []
+        reset_tables(program.types)
         @index = program.functions.each_with_index.to_h { |function, i| [function.symbol, i] }
         main = program.functions.find { |function| function.symbol == program.main }
         emit(:CALL, [@index.fetch(program.main), 0], main.span)
         emit(:HALT, nil, program.span)
         functions = program.functions.map { |function| generate_function(function) }
         Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans, functions: functions,
-                              top_locals: 0, array_types: @array_types)
+                              top_locals: 0, array_types: @array_types, structs: struct_table)
       end
 
       private
+
+      def reset_tables(types)
+        @types = types
+        @instructions = []
+        @constants = []
+        @array_types = []
+        @struct_ids = types.struct_ids
+        @spans = []
+      end
 
       # SSAのphiは、辺上のコピーへ戻す(設計書6節、ADR 0028 第5節)。先にcritical edgeを分割しておく。
       def generate_function(function)
@@ -70,8 +75,14 @@ module Luma
         @slots = {}
         @slot_count = 0
         (function.params + function.locals.map(&:symbol)).each { |symbol| @slots[symbol] ||= next_slot }
+        @value_types = {}
         function.blocks.each do |block|
-          block.instructions.each { |instruction| @slots[instruction.dest] = next_slot if instruction.dest }
+          block.instructions.each do |instruction|
+            next unless instruction.dest
+
+            @slots[instruction.dest] = next_slot
+            @value_types[instruction.dest] = instruction.type
+          end
         end
       end
 

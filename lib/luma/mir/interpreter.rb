@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "interpreter_heap"
+require_relative "interpreter_arithmetic"
 
 module Luma
   module MIR
@@ -11,9 +12,7 @@ module Luma
     # 時点でルートに入るので、まだ名前を持たない一時値(補間の部分など)も、使い終わるまで回収されない。
     class Interpreter
       include HeapOps
-
-      COMPARE = { eq: :==, ne: :!=, lt: :<, le: :<=, gt: :>, ge: :>= }.freeze
-      ARITHMETIC = { add: :+, sub: :-, mul: :* }.freeze
+      include Arithmetic
 
       # 燃料(命令と終端の実行回数の上限)。差分テストで、無限ループを失敗にするために使う。nilなら無制限。
       class OutOfFuel < StandardError; end
@@ -41,6 +40,7 @@ module Luma
       def run(program)
         Verifier.new.verify(program)
         @functions = program.functions.to_h { |function| [function.symbol, function] }
+        @types = program.types
         @depth = 0
         @frames = []
         ExecutionResult.new(value: @heap.materialize(call(@functions.fetch(program.main), [], nil)))
@@ -123,18 +123,6 @@ module Luma
       def call_function(instruction, values)
         arguments = instruction.arguments.map { |argument| values.fetch(argument) }
         call(@functions.fetch(instruction.callee), arguments, instruction.span)
-      end
-
-      # 固定表の演算子名だけを使う。div/remの除数は、直前の分岐が0でないと確かめている。
-      def binary(instruction, values)
-        left = values.fetch(instruction.left)
-        right = values.fetch(instruction.right)
-        case instruction.op
-        when :div then IntMath.div(left, right)
-        when :rem then IntMath.rem(left, right)
-        when *ARITHMETIC.keys then left.public_send(ARITHMETIC.fetch(instruction.op), right)
-        else left.public_send(COMPARE.fetch(instruction.op), right)
-        end
       end
     end
   end

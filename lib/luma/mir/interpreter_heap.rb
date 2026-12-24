@@ -3,7 +3,7 @@
 module Luma
   module MIR
     class Interpreter
-      # ヒープ命令(文字列・配列、ADR 0030・0033)の実行。Interpreterが使う(自作Heapは @heap)。
+      # ヒープ命令(文字列・配列・構造体、ADR 0030・0033・0035)の実行。Interpreterが使う(自作Heapは @heap)。
       module HeapOps
         private
 
@@ -32,6 +32,19 @@ module Luma
             @heap.array_set(values.fetch(instruction.array), checked_index(instruction, values),
                             values.fetch(instruction.value))
             values[instruction.dest] = UNIT
+          else struct_step(instruction, values)
+          end
+        end
+
+        # 構造体(ADR 0035)。フィールド(即値かObjRef)は構造体オブジェクトの fields に持つ(GCが走査する)。割当て(NewStruct)は、
+        # フィールドの値を値環境(ルート)に置いたまま行う。フィールドの読み出しはtrapしない。
+        def struct_step(instruction, values)
+          case instruction
+          when NewStruct
+            fields = instruction.fields.map { |field| values.fetch(field) }
+            values[instruction.dest] = @heap.allocate_struct(@types.name_of(instruction.type).to_s, fields)
+          when FieldGet then values[instruction.dest] =
+                               @heap.fields(values.fetch(instruction.object)).fetch(instruction.index)
           end
         end
 

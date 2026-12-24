@@ -83,6 +83,14 @@ module Luma
         when ArrayGet then "array_get #{instruction.array}, #{instruction.index}"
         when ArrayPush then "array_push #{instruction.array}, #{instruction.value}"
         when ArraySet then "array_set #{instruction.array}, #{instruction.index}, #{instruction.value}"
+        else struct_text(instruction)
+        end
+      end
+
+      def struct_text(instruction)
+        case instruction
+        when NewStruct then ["new_struct", instruction.fields.join(", ")].reject(&:empty?).join(" ")
+        when FieldGet then "get_field #{instruction.object}, #{instruction.index} (#{instruction.field})"
         end
       end
 

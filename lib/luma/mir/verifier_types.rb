@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "verifier_arrays"
+require_relative "verifier_structs"
 
 module Luma
   module MIR
@@ -8,6 +9,7 @@ module Luma
       # 参照と型の検査(M007・M008)。Verifierが使う。配列命令の検査は ArrayChecks(ADR 0033)。
       module TypeChecks
         include ArrayChecks
+        include StructChecks
 
         private
 

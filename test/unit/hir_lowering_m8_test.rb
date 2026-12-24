@@ -84,8 +84,9 @@ class HIRLoweringM8Test < Minitest::Test
     assert_operator diagnostic.primary_span.start_byte, :>=, text.index("s =")
   end
 
-  def test_struct_definition_is_rejected
-    text = "struct P\n  x: Int\nend\ndef main: Int\n  1\nend\n"
+  # 構造体は #33(ADR 0035)で対応した。Bytes を持つ構造体は引き続き範囲外。
+  def test_struct_with_a_bytes_field_is_rejected
+    text = "struct P\n  x: Bytes\nend\ndef main: Int\n  1\nend\n"
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 

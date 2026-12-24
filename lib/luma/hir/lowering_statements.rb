@@ -6,7 +6,7 @@ module Luma
       # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
       module Statements
         BUILTINS = %w[bytesize scalar_count].freeze
-        SUPPORTED = "Int/Bool/Unit/String/Array, locals, if/while, functions"
+        SUPPORTED = "Int/Bool/Unit/String/Array/struct, locals, if/while, functions"
 
         private
 
@@ -20,7 +20,18 @@ module Luma
           when AST::Block then Block.new(statements: lower_all(typed.children), type: type, span: node.span)
           when AST::Call then lower_call(typed, type)
           when AST::ArrayLit, AST::Index, AST::MethodCall then lower_array(typed, type)
+          when AST::StructNew, AST::FieldGet then lower_struct(typed, type)
           else unsupported!(node.class.name.split("::").last, node.span)
+          end
+        end
+
+        # トップレベルは関数と構造体の宣言だけを受ける。その他(列挙型・module・impl・ジェネリクスなど)は範囲外。
+        def reject_unsupported_items(program)
+          program.items.each do |item|
+            next if item.is_a?(AST::StructDef)
+
+            unsupported!(item.class.name.split("::").last, item.span) unless item.is_a?(AST::Def)
+            unsupported!("generic function '#{item.name}'", item.span) unless item.type_params.empty?
           end
         end
 

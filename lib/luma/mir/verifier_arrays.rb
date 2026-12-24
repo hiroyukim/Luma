@@ -16,6 +16,7 @@ module Luma
             expect_element(block, instruction, instruction.type, element, "array_get result")
             check_index(block, instruction)
           when ArrayPush, ArraySet then check_array_write(block, instruction)
+          else check_struct_types(block, instruction)
           end
         end
 

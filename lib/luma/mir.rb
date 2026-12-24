@@ -82,6 +82,17 @@ module Luma
       def used = [array, index, value]
     end
 
+    # 構造体のヒープ命令(#33、ADR 0035)。構造体はObjRefで指す不変のオブジェクト(フィールドの更新手段は言語に無い)。
+    # NewStructは実行のたびに新しい構造体を割り当てる。fieldsは宣言順(=左から右に評価済み)の値。destの型は構造体型(Ref[User]など)。
+    NewStruct = Data.define(:dest, :type, :fields, :span) do
+      def used = fields
+    end
+
+    # フィールドの読み出し。indexは宣言順の位置、fieldはその名前(表示と検証用)。trapしない(nullが無い)。destの型はフィールドの型。
+    FieldGet = Data.define(:dest, :type, :object, :index, :field, :span) do
+      def used = [object]
+    end
+
     # SSA形式(#27、ADR 0028)の命令。Phiはブロックの先頭だけに置き、sourcesは「前任ブロックのBlockId → その辺で
     # 流れ込む値」(辺ごとに1つ)。PhiのusedはPhiが属するブロックの入口ではなく、各辺の前任ブロックの出口で読まれる。
     Phi = Data.define(:dest, :type, :sources, :span) do

@@ -3,8 +3,8 @@
 module Luma
   module MIR
     class BytecodeGen
-      # 文字列・配列(ヒープ値)の命令の出力(ADR 0030・0033)。BytecodeGenが使う(@slots・@array_types・emit・MEASURES は
-      # BytecodeGen側)。
+      # 文字列・配列・構造体(ヒープ値)の命令の出力(ADR 0030・0033・0035)。BytecodeGenが使う(@slots・@array_types・@struct_ids・
+      # @value_types・emit・MEASURES は BytecodeGen側)。
       module HeapOps
         private
 
@@ -35,8 +35,32 @@ module Luma
           when ArrayGet then emit_operands(instruction, :INDEX_GET, %i[array index], span)
           when ArrayPush then emit_operands(instruction, :ARRAY_PUSH, %i[array value], span)
           when ArraySet then emit_operands(instruction, :ARRAY_SET, %i[array index value], span)
+          else generate_struct_operation(instruction, span)
           end
         end
+
+        # 構造体(ADR 0035)。フィールドの値を宣言順に積んで NEW_STRUCT、対象を積んで GET_FIELD [構造体表の添字, フィールドの位置]。
+        # 構造体表(Bytecode::Program#structs)は generate が型表から作る。結果(ObjRef・フィールドの値)は値のslotに入る。
+        def generate_struct_operation(instruction, span)
+          case instruction
+          when NewStruct
+            instruction.fields.each { |field| emit(:LOAD_LOCAL, @slots.fetch(field), span) }
+            emit(:NEW_STRUCT, struct_table_index(instruction.type), span)
+          when FieldGet
+            emit(:LOAD_LOCAL, @slots.fetch(instruction.object), span)
+            emit(:GET_FIELD, [struct_table_index(@value_types.fetch(instruction.object)), instruction.index], span)
+          end
+        end
+
+        # 構造体表(ADR 0035)。型表にある構造体を、表の順(フィールドの型が先)に、宣言順の [フィールド名, 型] で並べる。
+        def struct_table
+          @struct_ids.map do |id|
+            fields = @types.fields_of(id).map { |name, type| [name, type_name(type)] }
+            Bytecode::StructType.new(name: type_name(id).to_s, fields: fields)
+          end
+        end
+
+        def struct_table_index(type) = @struct_ids.index(type)
 
         def emit_operands(instruction, opcode, fields, span)
           fields.each { |field| emit(:LOAD_LOCAL, @slots.fetch(instruction.public_send(field)), span) }
