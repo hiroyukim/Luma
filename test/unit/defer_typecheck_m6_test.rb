@@ -4,7 +4,7 @@ require "minitest/autorun" unless defined?(Minitest::Test)
 require "defer_helpers"
 
 # Issue #17 受け入れ条件: deferの本体はUnitで、return/tryを禁止する。
-# 根拠: compiler_blueprint 3.4(本体はUnitでreturn/tryを禁止)、ADR 0016(T020 do内のtry)、ADR 0020
+# 根拠: compiler_blueprint 3.4(本体はUnitでreturn/tryを禁止)、ADR 0016・0020(T040 deferの本体のtry)、ADR 0020
 # (T027 本体がUnitでない、T028 本体のreturn、T029 関数の外・本体の中のdefer)。
 class DeferTypecheckM6Test < Minitest::Test
   include DeferHelpers
@@ -41,12 +41,12 @@ class DeferTypecheckM6Test < Minitest::Test
     assert_equal "LUMA-T028", error_of(fn("defer do\n  if x > 0\n    return\n  end\nend\n")).code
   end
 
-  def test_try_in_body_is_t020_even_in_a_result_function
+  def test_try_in_body_is_t040_even_in_a_result_function
     text = fn("defer do\n  y = try(Ok(1))\nend\nOk(1)\n", ret: "Result[Int, String]")
     error = error_of(text)
-    assert_equal "LUMA-T020", error.code
+    assert_equal "LUMA-T040", error.code
     assert_equal "try(Ok(1))", span_text(text, error)
-    assert_equal "LUMA-T020", error_of(fn("defer do\n  y = try(Ok(1))\nend\n")).code # Resultを返さない関数でもT020
+    assert_equal "LUMA-T040", error_of(fn("defer do\n  y = try(Ok(1))\nend\n")).code # Resultを返さない関数でもT040
   end
 
   def test_non_unit_body_is_t027

@@ -2,7 +2,7 @@
 
 module Luma
   class TypeChecker
-    # `defer do ... end` の検査(設計書3.4、ADR 0020)。本体はUnitで、return(T028)とtry(T020)を禁止する。
+    # `defer do ... end` の検査(設計書3.4、ADR 0020)。本体はUnitで、return(T028)とtry(T040)を禁止する。
     # 本体は登録時点のローカルを見る(登録より前に代入済みの名前だけ読める)。本体の中で作った名前と型の宣言は
     # 本体の外へ出さない。関数の外と、本体の中のdeferは拒否する(T029)。
     module Defer
