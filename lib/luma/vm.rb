@@ -5,6 +5,9 @@ require_relative "execution_result"
 require_relative "bytecode/verifier"
 require_relative "vm/value_ops"
 require_relative "vm/gc_roots"
+require_relative "vm/defers"
+require_relative "vm/calls"
+require_relative "vm/host_ops"
 require_relative "vm/tracing"
 
 module Luma
@@ -15,10 +18,18 @@ module Luma
   class VM
     include ValueOps
     include GCRoots
+    include Defers
+    include Calls
+    include HostOps
     include Tracing
 
     # baseは呼出し時(引数を取り出した後)の値スタックの深さ。RETURN_UNWINDが、これより上の値を捨てるのに使う。
-    Frame = Struct.new(:function, :locals, :return_pc, :base)
+    # defersは登録済みのdefer(Deferred)の列で、末尾が最後に登録したもの。parkedは、deferの本体の実行中に
+    # 退避している本来のローカル(GCのルートとして数える)。どちらも、使うまでnil(呼出しごとの割当てを避ける)。
+    Frame = Struct.new(:function, :locals, :return_pc, :base, :defers, :parked)
+
+    # 登録されたdeferの本体の入口と、登録時点のローカルの写し(参照は共有、ObjRefはそのまま)。
+    Deferred = Struct.new(:entry, :locals)
 
     # 固定表の演算子名だけを使う(利用者入力から演算子名を作らない)。
     ARITHMETIC = {
@@ -28,11 +39,13 @@ module Luma
     COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET
                   NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
-    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND].freeze
+    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND DEFER].freeze
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
-    def initialize(trace: nil, heap: nil)
+    # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
+    def initialize(trace: nil, heap: nil, resources: Host::Resources.new)
       @trace = trace
+      @resources = resources
       @heap = heap || Heap.new
       @heap.add_root_source(self)
     end
@@ -40,12 +53,14 @@ module Luma
     def run(program)
       Bytecode::Verifier.new.verify(program)
       @stack = []
-      @frames = [Frame.new(nil, Array.new(program.top_locals), nil, 0)]
+      @frames = [new_frame(nil, Array.new(program.top_locals), nil, 0)]
       @history = []
       execute(program)
     rescue Trap => e
-      @trace&.puts("trap #{e.diagnostic.code}: #{e.diagnostic.message}")
-      ExecutionResult.new(trap: e.diagnostic, stack_history: @history)
+      # trapは、実行中の全フレームのdeferを内側から実行しながら巻き戻す。defer中の追加失敗は元のtrapに付加される。
+      failure = unwind(program, e, 1)
+      @trace&.puts("trap #{failure.diagnostic.code}: #{failure.diagnostic.message}")
+      ExecutionResult.new(trap: failure.diagnostic, stack_history: @history)
     end
 
     private
@@ -53,15 +68,20 @@ module Luma
     def execute(program)
       pc = 0
       loop do
-        ins = program.instructions[pc]
-        return finish if ins.opcode == :HALT
+        return finish if program.instructions[pc].opcode == :HALT
 
-        executing = @frames.last
-        next_pc = CONTROL.include?(ins.opcode) ? control(program, ins, pc) : data(program, ins, pc)
-        @history << @stack.map { |v| @heap.materialize(v) }.freeze
-        trace_line(program, pc, ins, executing)
-        pc = next_pc
+        pc = step(program, pc)
       end
+    end
+
+    # 1命令を実行して次の命令番号を返す。履歴とtraceもここで残す。
+    def step(program, index)
+      ins = program.instructions[index]
+      executing = @frames.last
+      next_pc = CONTROL.include?(ins.opcode) ? control(program, ins, index) : data(program, ins, index)
+      @history << @stack.map { |v| @heap.materialize(v) }.freeze
+      trace_line(program, index, ins, executing)
+      next_pc
     end
 
     def finish
@@ -79,7 +99,8 @@ module Luma
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
       when :CONCAT then concat(ins.operand)
       when *COMPOUND then compound_op(program, ins, index)
-      when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE then builtin(ins.opcode)
+      when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE, :RES_OPEN, :RES_CLOSE
+        builtin(ins.opcode, program, index)
       else local_or_pop(ins)
       end
       index + 1
@@ -100,8 +121,9 @@ module Luma
       when :JUMP then ins.operand
       when :JUMP_IF_FALSE then @stack.pop ? index + 1 : ins.operand
       when :CALL then call(program, ins, index)
-      when :RETURN_UNWIND then unwind_return
-      else return_from_call # RETURN
+      when :RETURN_UNWIND then unwind_return(program)
+      when :DEFER then register_defer(ins, index)
+      else return_from_call(program) # RETURN
       end
     end
 
@@ -119,28 +141,6 @@ module Luma
       raise Trap.division_by_zero(span, opcode == :DIV ? "/" : "%") if right.zero?
 
       push(opcode == :DIV ? IntMath.div(left, right) : IntMath.rem(left, right))
-    end
-
-    # 引数を値スタックから取ってローカルのslot 0.. に置き、戻り先を保存して関数の入口へ進む。
-    def call(program, ins, index)
-      raise Trap.stack_overflow(program.spans[index]) if @frames.length - 1 >= MAX_CALL_DEPTH
-
-      function = program.functions[ins.operand[0]]
-      locals = Array.new(function.locals)
-      function.arity.times { |i| locals[function.arity - 1 - i] = @stack.pop }
-      @frames << Frame.new(function, locals, index + 1, @stack.length)
-      function.entry
-    end
-
-    # 戻り値(先頭の値)の下に残った、この呼出しの途中の値を捨てて戻る(ADR 0019)。
-    def unwind_return
-      push(@stack.slice!(@frames.last.base..).last)
-      return_from_call
-    end
-
-    # 戻り値は値スタックの先頭に残り、呼出し元の次の命令へ戻る。
-    def return_from_call
-      @frames.pop.return_pc
     end
   end
 end

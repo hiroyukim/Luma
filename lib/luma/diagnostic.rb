@@ -8,6 +8,9 @@ module Luma
       freeze
     end
 
+    # 付加された情報(defer中の追加失敗など)を1行ずつ。無ければ空文字列。
+    def notes_text = notes.map { |note| "\n  note: #{note}" }.join
+
     def to_h
       {
         code: code, severity: severity.to_s, message: message,
@@ -17,10 +20,10 @@ module Luma
 
     # 例: file.lm:1:3: error[LUMA-L001]: message
     def format(source)
-      return "#{severity}[#{code}]: #{message}" unless primary_span
+      return "#{severity}[#{code}]: #{message}#{notes_text}" unless primary_span
 
       loc = source.location(primary_span.start_byte)
-      "#{source.path}:#{loc.line}:#{loc.column}: #{severity}[#{code}]: #{message}"
+      "#{source.path}:#{loc.line}:#{loc.column}: #{severity}[#{code}]: #{message}#{notes_text}"
     end
   end
 

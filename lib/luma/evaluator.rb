@@ -5,6 +5,7 @@ require_relative "execution_result"
 require_relative "entry"
 require_relative "evaluator/statements"
 require_relative "evaluator/enums"
+require_relative "evaluator/defers"
 
 module Luma
   # 参照評価器。ASTを直接歩く。VMの結果を比較するための基準なので、最適化や共有状態を持たない。
@@ -13,6 +14,7 @@ module Luma
   class Evaluator
     include Statements
     include Enums
+    include Defers
 
     OPERATORS = {
       AST::Add => :+, AST::Sub => :-, AST::Mul => :*,
@@ -32,12 +34,18 @@ module Luma
       end
     end
 
+    # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
+    def initialize(resources: Host::Resources.new)
+      @resources = resources
+    end
+
     def evaluate(program)
       @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
       @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
       @variants = variant_table(program)
       @depth = 0
       @env = {}
+      @defers = []
       value = if Entry.definitions?(program)
                 call_function(Entry.find_main(program), [], nil)
               else

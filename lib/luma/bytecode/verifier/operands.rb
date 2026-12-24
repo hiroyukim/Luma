@@ -18,7 +18,7 @@ module Luma
           when :target then check_target(index, operand, region)
           when :count then check_count(instruction, index)
           when :call then check_call_operand(operand, index)
-          else check_compound_operand(instruction, index, kind) # :struct と :field(ADR 0013)、:array(ADR 0017)
+          else check_compound_operand(instruction, index, kind, region) # :struct と :field(ADR 0013)、:array(ADR 0017)
           end
         end
 
@@ -29,7 +29,8 @@ module Luma
           fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} is outside #{what}")
         end
 
-        def check_compound_operand(instruction, index, kind)
+        def check_compound_operand(instruction, index, kind, region)
+          return check_defer_operand(index, instruction.operand, region) if kind == :defer
           return check_array_operand(instruction.operand, index) if kind == :array
           return check_variant_operand(instruction.operand, index, kind) if %i[variant variant_field].include?(kind)
 

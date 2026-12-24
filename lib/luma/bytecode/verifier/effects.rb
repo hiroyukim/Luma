@@ -30,7 +30,7 @@ module Luma
           when :JUMP_IF_FALSE then expect(index, pop(index, stack, opcode), :Bool, "branch condition")
           when :CALL then call(index, instruction, stack)
           when :RETURN, :RETURN_UNWIND, :HALT then check_final(index, opcode, stack)
-          when :JUMP then nil
+          when :JUMP, :DEFER, :DEFER_END then nil
           else operate(index, instruction, stack)
           end
         end

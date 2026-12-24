@@ -22,7 +22,9 @@ module Luma
       end
 
       # 引数1個の組込み命令。引数がObjRefなら中身へ戻して適用し、結果がString/Bytesならヒープへ割り当てる。
-      def builtin(opcode)
+      def builtin(opcode, program, index)
+        return resource_op(opcode, program.spans[index]) if Builtins::HOST_OPCODES.include?(opcode)
+
         operand = @stack.last
         value = operand.is_a?(ObjRef) ? @heap.string(operand) : operand
         result = Builtins.apply(opcode, value)

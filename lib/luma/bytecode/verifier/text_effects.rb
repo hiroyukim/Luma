@@ -7,7 +7,8 @@ module Luma
       module TextEffects
         TEXT_SHAPES = {
           STR_BYTESIZE: %i[String Int], STR_SCALARS: %i[String Int],
-          STR_TO_BYTES: %i[String Bytes], BYTES_SIZE: %i[Bytes Int]
+          STR_TO_BYTES: %i[String Bytes], BYTES_SIZE: %i[Bytes Int],
+          RES_OPEN: %i[String Int], RES_CLOSE: %i[Int Unit] # 資源の窓口(ADR 0020)
         }.freeze
         OPCODES = (TEXT_SHAPES.keys + %i[TO_S CONCAT]).freeze
 

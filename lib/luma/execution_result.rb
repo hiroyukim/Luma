@@ -43,6 +43,23 @@ module Luma
                          primary_span: span))
     end
 
+    # 資源のハンドルが開いていない(閉じ済み・未取得)のにcloseした(ADR 0020)。
+    def self.invalid_resource(span, handle)
+      new(Diagnostic.new(code: "LUMA-R005", message: "close of resource handle #{handle}, which is not open",
+                         primary_span: span))
+    end
+
+    # defer中の追加失敗 extra を、この失敗(元の失敗)へ付加した新しいTrapを返す(ADR 0020)。
+    # 元の主診断は変えず、追加の失敗はcode・メッセージ・位置(バイト範囲)を notes に足す。extra自身のnotesも続ける。
+    def attach(extra)
+      other = extra.diagnostic
+      where = other.primary_span ? " at [#{other.primary_span.start_byte},#{other.primary_span.end_byte})" : ""
+      note = "a deferred block also failed: #{other.code}: #{other.message}#{where}"
+      Trap.new(Diagnostic.new(code: diagnostic.code, severity: diagnostic.severity, message: diagnostic.message,
+                              primary_span: diagnostic.primary_span,
+                              notes: diagnostic.notes + [note] + other.notes))
+    end
+
     # 再帰が上限に達した呼出し式のSpanで報告する(ADR 0008-6)。
     def self.stack_overflow(span)
       new(Diagnostic.new(code: "LUMA-R002", message: "stack overflow: call depth exceeds #{MAX_CALL_DEPTH}",

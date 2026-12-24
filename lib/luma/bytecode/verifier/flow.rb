@@ -59,9 +59,30 @@ module Luma
           case instruction.opcode
           when :RETURN, :RETURN_UNWIND, :HALT then []
           when :JUMP then [[instruction.operand, state]]
+          when :DEFER then defer_successors(index, instruction, state)
+          when :DEFER_END then check_defer_end(index, stack) || []
           when :JUMP_IF_FALSE then fall_through(index, state) + [[instruction.operand, state]]
           else fall_through(index, state)
           end
+        end
+
+        # DEFERの後は、本体を飛ばした先(DEFER_ENDの次)へ進む。本体はVMが後で実行するので、同じ状態から別に解析する。
+        def defer_successors(index, instruction, state)
+          after = instruction.operand + 1
+          fail_at(index, "LUMA-V005", "code may fall off its end without RETURN") unless @region.range.cover?(after)
+          [[after, state], [index + 1, state]]
+        end
+
+        # 本体は、始まりと同じスタックの高さと型で終わる(値を残さず、下の値も消さない)。
+        def check_defer_end(index, stack)
+          start = @region.range.find do |i|
+            instruction = @program.instructions[i]
+            instruction.opcode == :DEFER && instruction.operand == index
+          end
+          return if stack == @states[start][0]
+
+          fail_at(index, "LUMA-V016", "defer body must leave the stack as it found it: " \
+                                      "#{@states[start][0].inspect} vs #{stack.inspect}")
         end
 
         # 次の命令へ進む。領域の終端を越える(RETURN/HALTで終わらない)なら不正。

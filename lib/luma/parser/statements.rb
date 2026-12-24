@@ -37,6 +37,7 @@ module Luma
         case token.type
         when :return then parse_return
         when :while then parse_while
+        when :defer then parse_defer
         when :def, :struct, :enum then error("LUMA-P006", "'#{token.lexeme}' is only allowed at top level", token)
         when :identifier then parse_identifier_statement
         else parse_expression
@@ -79,6 +80,17 @@ module Luma
 
         value = parse_expression
         AST::Return.new(value: value, span: join(keyword.span, value.span))
+      end
+
+      # `defer do ... end`(ADR 0020)。`do` はdeferの直後だけに置ける(一般のdoブロックはM7)。
+      def parse_defer
+        keyword = advance
+        expect(:do, "'do' after 'defer'")
+        in_body do
+          body = parse_body
+          last = expect_end("'defer'", keyword)
+          AST::Defer.new(body: body, span: join(keyword.span, last.span))
+        end
       end
 
       def parse_while

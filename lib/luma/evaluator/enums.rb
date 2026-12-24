@@ -14,7 +14,13 @@ module Luma
         end
       end
 
-      def eval_enum_expr(node) = node.is_a?(AST::Try) ? eval_try(node) : eval_case(node)
+      def eval_enum_expr(node)
+        case node
+        when AST::Try then eval_try(node)
+        when AST::Defer then eval_defer(node)
+        else eval_case(node)
+        end
+      end
 
       # `try(operand)`: Okなら中身。Errなら、その値をそのまま関数の戻り値にして呼出し境界まで戻る(ADR 0019)。
       # 型引数は実行時の値に無いので、同じErrを返してよい(VMは戻り型のErrへ作り直すが、値としては同じ)。
