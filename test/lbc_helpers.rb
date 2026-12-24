@@ -1,0 +1,85 @@
+# frozen_string_literal: true
+
+require "m4_helpers"
+require "json"
+
+# .lbc(Issue #24, ADR 0015)のテストで共有するソースと補助。
+module LbcHelpers
+  include M4Helpers
+
+  # 全opcodeを使うプログラム群。分岐・関数・構造体・文字列・任意精度整数を含む。
+  PROGRAMS = {
+    big_int: "def main: Int\n  x = 100000000000000000000 * 100000000000000000000\n  x / 3 - x % 7 + -5\nend\n",
+    bool_unit: "def main: Int\n  a = 1 < 2\n  b = a == true\n  c = 3 >= 4\n  d = 5 != 6\n  e = 2 <= 2\n  " \
+               "f = 2 > 1\n  g = 1 == 1\n  if b && c || d\n    1\n  else\n    0\n  end\nend\n",
+    strings: "def main: Int\n  name = \"世界\"\n  greeting = \"こんにちは, \#{name}!\"\n  " \
+             "n = bytesize(greeting) + scalar_count(greeting)\n  b = to_bytes(greeting)\n  " \
+             "n + byte_length(b) + bytesize(\"n=\#{n}\")\nend\n",
+    structs: File.read(File.join(LumaTestHelper::ROOT, "examples/structs.lm")),
+    functions: File.read(File.join(LumaTestHelper::ROOT, "examples/functions.lm")),
+    loops: "def main: Int\n  i = 0\n  s = 0\n  while i < 10\n    s = s + i\n    i = i + 1\n  end\n  s\nend\n",
+    expression: "1 + 2 * 3 - 4 / 2",
+    trap: "def main: Int\n  1 / 0\nend\n"
+  }.freeze
+
+  SPAN = { "source_id" => 0, "start_byte" => 3, "end_byte" => 2 }.freeze
+  MUTATIONS = {
+    "constants not array" => ->(d) { d["constants"] = {} },
+    "missing instructions" => ->(d) { d.delete("instructions") },
+    "unknown constant type" => ->(d) { d["constants"][0] = { "type" => "float", "value" => "1.5" } },
+    "int as JSON number" => ->(d) { d["constants"][0] = { "type" => "int", "value" => 5 } },
+    "int with junk" => ->(d) { d["constants"][0] = { "type" => "int", "value" => "12abc" } },
+    "int with leading zero" => ->(d) { d["constants"][0] = { "type" => "int", "value" => "007" } },
+    "int with plus" => ->(d) { d["constants"][0] = { "type" => "int", "value" => "+7" } },
+    "empty int" => ->(d) { d["constants"][0] = { "type" => "int", "value" => "" } },
+    "bool as string" => ->(d) { d["constants"][0] = { "type" => "bool", "value" => "true" } },
+    "opcode not string" => ->(d) { d["instructions"][0]["op"] = 7 },
+    "opcode malformed" => ->(d) { d["instructions"][0]["op"] = "drop table" },
+    "operand float" => ->(d) { d["instructions"][0]["operand"] = 1.5 },
+    "operand string" => ->(d) { d["instructions"][0]["operand"] = "1" },
+    "operand bool" => ->(d) { d["instructions"][0]["operand"] = true },
+    "operand long array" => ->(d) { d["instructions"][0]["operand"] = [1, 2, 3] },
+    "span key missing" => ->(d) { d["instructions"][0].delete("span") },
+    "span not object" => ->(d) { d["instructions"][0]["span"] = 5 },
+    "span negative" => ->(d) { d["instructions"][0]["span"] = SPAN.merge("start_byte" => -1) },
+    "span inverted" => ->(d) { d["instructions"][0]["span"] = SPAN },
+    "function name not string" => ->(d) { d["functions"][0]["name"] = 3 },
+    "function params not array" => ->(d) { d["functions"][0]["params"] = "Int" },
+    "function entry string" => ->(d) { d["functions"][0]["entry"] = "0" },
+    "struct fields not array" => ->(d) { d["structs"][0]["fields"] = 1 },
+    "struct field malformed" => ->(d) { d["structs"][0]["fields"][0] = ["only"] },
+    "top_locals negative" => ->(d) { d["top_locals"] = -1 },
+    "source not object" => ->(d) { d["source"] = "x" }
+  }.freeze
+
+  def lbc_of(text, path: "test.lm")
+    src = source(text, path: path)
+    program = Luma::Compiler.new.compile(Luma::TypeChecker.new.check(
+                                           Luma::Parser.new(Luma::Lexer.new(src).tokens).parse
+                                         ))
+    [program, src, Luma::Bytecode::Serializer.dump(program, source: src)]
+  end
+
+  # 構造・型まで含めて等しいか(1 と true、String と Bytes を区別する)。
+  def same_program?(left, right)
+    left.instructions == right.instructions && left.spans == right.spans &&
+      left.functions == right.functions && left.structs == right.structs &&
+      left.top_locals == right.top_locals && same_constants?(left.constants, right.constants)
+  end
+
+  def same_constants?(left, right)
+    left.length == right.length &&
+      left.zip(right).all? { |a, b| a.instance_of?(b.class) && a == b && a.to_s.encoding == b.to_s.encoding }
+  end
+
+  def load_error(text)
+    Luma::Bytecode::Serializer.load(text)
+    flunk "expected a CompileError"
+  rescue Luma::CompileError => e
+    e.diagnostic
+  end
+
+  def with_files(&)
+    Dir.mktmpdir(&)
+  end
+end

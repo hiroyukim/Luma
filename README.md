@@ -12,7 +12,8 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 | 参照評価器 / コンパイラ / VM / `luma run` | あり(M2・M4)。`def main: Int` の戻り値を表示。ローカル・if/while・関数・再帰。ゼロ除算はtrap(終了コード1)、再帰上限1000超過は `LUMA-R002` |
 | Verifier / trace / 型検査 | あり(M3・M4) |
 | 自作ヒープ / マーク&スイープGC | あり(M5、[ADR 0014](docs/adr/0014-m5-heap-gc.md))。`luma run --gc-stress --gc-stats` |
-| 最適化 / タスク / `.lbc` など | 未実装 |
+| `.lbc`(JSON) / `luma build` / `exec` / `disasm` | あり(M7、[ADR 0015](docs/adr/0015-m7-lbc-format.md)、暫定)。`luma build x.lm -o x.lbc` → `luma exec x.lbc` |
+| 最適化 / タスク など | 未実装 |
 
 ## 検証した環境
 
