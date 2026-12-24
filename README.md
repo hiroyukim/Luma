@@ -2,14 +2,15 @@
 
 Rubyで実装する教育用プログラミング言語。設計は [docs/spec/compiler_blueprint.md](docs/spec/compiler_blueprint.md)、開発ルールは [CLAUDE.md](CLAUDE.md)。名称の重複・商標は未調査。
 
-## 現在の状態: M0 完了
+## 現在の状態: M0完了、M1・M2は一部実装
 
 | 機能 | 状態 |
 |---|---|
 | SourceFile / Span / Diagnostic / Token | あり(M0の土台) |
-| `luma tokens` | あり。算術式の字句解析のみ |
-| `luma ast` | **未対応**(M1で実装。実行すると終了コード2) |
-| Parser / 評価器 / VM / 型検査 など | 未実装 |
+| `luma tokens` | あり。算術式の字句解析 |
+| Parser / AST(ライブラリ) | あり(M1)。ただし `luma ast` コマンドは**未対応**(実行すると終了コード2) |
+| 参照評価器 / コンパイラ / VM / `luma run` | あり(M2)。整数の算術式のみ。ゼロ除算はtrap(終了コード1) |
+| Verifier / trace / 型検査 / 最適化 など | 未実装 |
 
 ## 検証した環境
 
@@ -22,7 +23,9 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 # 言語本体: 通常のrubyだけで動く(bundle不要)
 ruby -Ilib bin/luma tokens examples/arithmetic.lm
 ruby -Ilib bin/luma tokens --json examples/arithmetic.lm
+ruby -Ilib bin/luma run examples/arithmetic.lm
 ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm   # gemなしスモーク
+ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
 
 # 開発道具(Minitest / RuboCop)
 bundle install
@@ -32,8 +35,14 @@ bundle exec rubocop
 
 sandbox等で `/var/lib/gems` へ書けない場合は `bundle config set --local path vendor/bundle` を使う(gitignore済み)。
 
-stdoutが通常出力、診断はstderr。終了コード: 成功0、コンパイル・CLI不正2。
+stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時trap1、コンパイル・CLI不正・未対応コマンド2。
+
+## CI
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) は2ジョブ。`quality` はGemfile.lockの開発依存で構文検査・テスト・RuboCopを実行し、`smoke` は外部gemなし(`--disable-gems`)で `tokens` と `run` を実行する。
 
 ## 教材
 
 - [字句解析(M0)](docs/lessons/m0-lexing.md)
+- [構文解析(M1)](docs/lessons/m1-parsing.md)
+- [評価(M2)](docs/lessons/m2-evaluation.md)

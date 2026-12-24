@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Gemfile.lockに基づく開発依存で、テストとRuboCopを実行する。
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+      - name: Syntax check
+        run: find bin lib test -name '*.rb' -print0 | xargs -0 -n1 ruby -c > /dev/null
+      - name: Test
+        run: bundle exec ruby -Ilib:test test/run.rb
+      - name: RuboCop
+        run: bundle exec rubocop
+
+  # 外部gemなしで言語本体が動くことを確認する。bundlerもsetup-rubyのbundler-cacheも使わない。
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: false
+      - name: tokens (--disable-gems)
+        run: ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm
+      - name: tokens --json (--disable-gems)
+        run: ruby --disable-gems -Ilib bin/luma tokens --json examples/arithmetic.lm > /dev/null
+      - name: run (--disable-gems)
+        run: ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
+      - name: ast is reported as not implemented (exit 2)
+        run: |
+          set +e
+          ruby --disable-gems -Ilib bin/luma ast examples/arithmetic.lm
+          test "$?" -eq 2
