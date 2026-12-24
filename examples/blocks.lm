@@ -1,0 +1,36 @@
+# do ブロックと最小閉包(ADR 0021)。ブロックは呼出しの末尾に渡す `do |引数| ... end` で、末尾の式がブロックの値になる。
+# 受ける関数は末尾の仮引数を関数型 `(Int) -> Unit` で宣言し、本体では `block(i)` と呼ぶ。
+# ブロックは定義した関数のローカルを読み書きできる(新しい名前はブロックの中だけ)。return と try は使えない。
+def times(n: Int, block: (Int) -> Unit): Unit
+  i = 0
+  while i < n
+    block(i)
+    i = i + 1
+  end
+end
+
+def map(xs: Array[Int], n: Int, block: (Int) -> Int): Array[Int]
+  out: Array[Int] = []
+  i = 0
+  while i < n
+    out.push(block(xs[i]))
+    i = i + 1
+  end
+  out
+end
+
+def main: Int
+  total = 0
+  times(4) do |i|
+    total = total + i
+  end
+  items = [10, 20, 30]
+  items.each do |item|
+    total = total + item
+  end
+  doubled = map(items, 3) do |x|
+    x * 2
+  end
+  # total は 6 + 60 = 66、doubled は [20, 40, 60]。
+  total + doubled[0] + doubled[2]
+end

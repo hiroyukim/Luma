@@ -73,6 +73,7 @@ module Luma
         case typed.node
         when AST::Try then emit_try(typed)
         when AST::Defer then emit_defer(typed)
+        when AST::DoBlock then emit_do_block(typed) # 呼出しの末尾の引数(閉包)として積む(ADR 0021)
         else emit_case(typed)
         end
       end

@@ -22,14 +22,15 @@ module Luma
       def to_s = "Index(#{object}, #{index})"
     end
 
-    # メソッド呼出し `object.name(args)`(`push`/`set`。ADR 0017)。
-    MethodCall = Struct.new(:object, :name, :arguments, :span, keyword_init: true) do
-      def initialize(**)
+    # メソッド呼出し `object.name(args)`(`push`/`set`。ADR 0017)と、ブロック付きの `object.each do |x| ... end`
+    # (blockはDoBlockかnil。ADR 0021)。
+    MethodCall = Struct.new(:object, :name, :arguments, :span, :block, keyword_init: true) do
+      def initialize(object:, name:, arguments:, span:, block: nil)
         super
         freeze
       end
 
-      def to_s = "MethodCall(#{[object, name, *arguments].join(', ')})"
+      def to_s = "MethodCall(#{[object, name, *arguments, block].compact.join(', ')})"
     end
   end
 end

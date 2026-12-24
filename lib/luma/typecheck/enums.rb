@@ -43,7 +43,11 @@ module Luma
 
       def check_named_call(node, expected = nil)
         decl = @ctors[node.name]
-        decl ? check_ctor_call(node, decl, expected) : check_call(node)
+        fail_at("LUMA-T044", "constructor '#{node.name}' does not take a block", node.span) if decl && node.block
+        return check_ctor_call(node, decl, expected) if decl
+        return check_block_invoke(node) if block_local?(node.name)
+
+        check_call(node)
       end
 
       def check_ctor_var(node, expected)

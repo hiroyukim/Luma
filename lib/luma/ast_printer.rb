@@ -26,7 +26,7 @@ module Luma
       when AST::Binary then [node.left, node.right]
       when AST::Block then node.statements
       when AST::Defer then [node.body]
-      when AST::Call then node.arguments
+      when AST::Call then [*node.arguments, node.block].compact
       when AST::Interp then node.parts
       else struct_children(node)
       end
@@ -60,7 +60,7 @@ module Luma
       case node
       when AST::ArrayLit then node.elements
       when AST::Index then [node.object, node.index]
-      when AST::MethodCall then [node.object, *node.arguments]
+      when AST::MethodCall then [node.object, *node.arguments, node.block].compact
       else structural_children(node)
       end
     end
@@ -75,6 +75,15 @@ module Luma
       when AST::Param then [node.type]
       when AST::TypeRef then node.args
       when AST::Def then [*node.params, node.return_type, node.body]
+      else block_children(node)
+      end
+    end
+
+    # do ブロックと関数型(ADR 0021)。
+    def self.block_children(node)
+      case node
+      when AST::DoBlock then [*node.params, node.body]
+      when AST::FuncTypeRef then [*node.params, node.return_type]
       else []
       end
     end

@@ -11,6 +11,10 @@ module Luma
       def check_defer(node)
         fail_at("LUMA-T029", "'defer' can only be used inside a function", node.span) if @return_type.nil?
         fail_at("LUMA-T029", "'defer' cannot be nested inside a defer body", node.span) if @in_defer
+        if @in_block
+          fail_at("LUMA-T041", "'defer' is not allowed in a do block (it belongs to the function)",
+                  node.span)
+        end
 
         vars = @vars.dup
         flow = @flow&.dup

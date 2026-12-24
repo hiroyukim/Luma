@@ -4,8 +4,10 @@ require_relative "int_math"
 require_relative "execution_result"
 require_relative "entry"
 require_relative "evaluator/statements"
+require_relative "evaluator/arrays"
 require_relative "evaluator/enums"
 require_relative "evaluator/defers"
+require_relative "evaluator/blocks"
 
 module Luma
   # 参照評価器。ASTを直接歩く。VMの結果を比較するための基準なので、最適化や共有状態を持たない。
@@ -13,8 +15,10 @@ module Luma
   # 型検査済みのASTを前提にする(型は見ない)。関数呼出しはローカル環境を新しく作り、深さ上限はVMと同じ。
   class Evaluator
     include Statements
+    include Arrays
     include Enums
     include Defers
+    include Blocks
 
     OPERATORS = {
       AST::Add => :+, AST::Sub => :-, AST::Mul => :*,
@@ -33,6 +37,9 @@ module Luma
         super("return")
       end
     end
+
+    # 閉包(ADR 0021)。blockはDoBlockのAST、envはそれを作ったときの環境。
+    BlockClosure = Struct.new(:block, :env)
 
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
     def initialize(resources: Host::Resources.new)

@@ -25,6 +25,23 @@ module Luma
     # 型引数を持つ型の記号。引数はカンマ区切りで空白なし(:"Result[Int,String]")。引数が無ければ名前そのもの(ADR 0019)。
     def applied(name, args) = args.empty? ? name.to_sym : :"#{name}[#{args.join(',')}]"
 
+    # 関数型(ブロックの型。ADR 0021)の記号。`Fn[引数の型..., 戻り型]`(例: :"Fn[Int,Int]"、引数なしなら :"Fn[Unit]")。
+    # 型引数の表記を使うので、split・列挙型の記号と同じ規則で読める。関数型はブロック引数の位置だけに現れる(第2級)。
+    FUNCTION = "Fn"
+
+    def function_of(params, ret) = applied(FUNCTION, [*params, ret])
+
+    def function?(type)
+      parts = type.is_a?(Symbol) ? split(type) : nil
+      !parts.nil? && parts[0] == FUNCTION
+    end
+
+    # 関数型の引数の型の列。関数型でなければnil。
+    def function_params(type) = function?(type) ? split(type)[1][0...-1] : nil
+
+    # 関数型の戻り型。関数型でなければnil。
+    def function_return(type) = function?(type) ? split(type)[1].last : nil
+
     # 型の記号を [名前, 型引数の記号の列] に分ける。型引数を持たない(または形が不正な)型はnil。
     # 入れ子の `[ ]` の中のカンマでは区切らない。
     def split(type)

@@ -5,7 +5,7 @@ module Luma
     class Verifier
       # 配列命令の型検査(ADR 0017)。Effectsが使う。
       module ArrayEffects
-        OPCODES = %i[NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET].freeze
+        OPCODES = %i[NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN].freeze
 
         private
 
@@ -13,6 +13,7 @@ module Luma
           case instruction.opcode
           when :NEW_ARRAY then new_array(index, instruction.operand, stack)
           when :INDEX_GET then index_get(index, stack)
+          when :ARRAY_LEN then array_len(index, stack)
           when :ARRAY_PUSH then array_push(index, stack)
           else array_set(index, stack)
           end
@@ -24,6 +25,12 @@ module Luma
           fail_at(index, "LUMA-V003", "stack underflow at NEW_ARRAY (needs #{operand[1]})") if stack.length < operand[1]
           operand[1].times { expect(index, pop(index, stack, :NEW_ARRAY), Types.element(type), "element of #{type}") }
           stack.push(type)
+        end
+
+        # 配列の長さ(Int)。`each` の反復が使う(ADR 0021)。
+        def array_len(index, stack)
+          array_operand(index, stack, :ARRAY_LEN)
+          stack.push(:Int)
         end
 
         def index_get(index, stack)

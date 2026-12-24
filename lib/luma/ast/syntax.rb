@@ -40,14 +40,14 @@ module Luma
       def to_s = "Var(#{name})"
     end
 
-    # 関数呼出し。括弧が必須なので、引数なしでも Call になる。
-    Call = Struct.new(:name, :arguments, :span, keyword_init: true) do
-      def initialize(**)
+    # 関数呼出し。括弧が必須なので、引数なしでも Call になる。blockは末尾の `do ... end`(DoBlock)かnil(ADR 0021)。
+    Call = Struct.new(:name, :arguments, :span, :block, keyword_init: true) do
+      def initialize(name:, arguments:, span:, block: nil)
         super
         freeze
       end
 
-      def to_s = "Call(#{[name, *arguments].join(', ')})"
+      def to_s = "Call(#{[name, *arguments, block].compact.join(', ')})"
     end
 
     # 型注釈。M4では名前だけ(Int/Bool/Unit)。名前が実在するかは型検査の責務。

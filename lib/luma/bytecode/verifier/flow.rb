@@ -59,9 +59,18 @@ module Luma
           case instruction.opcode
           when :RETURN, :RETURN_UNWIND, :HALT then []
           when :JUMP then [[instruction.operand, state]]
-          when :DEFER then defer_successors(index, instruction, state)
-          when :DEFER_END then check_defer_end(index, stack) || []
           when :JUMP_IF_FALSE then fall_through(index, state) + [[instruction.operand, state]]
+          else region_successors(index, instruction, state)
+          end
+        end
+
+        # deferとブロックの領域の出入り口(ADR 0020・0021)。それ以外は次の命令へ進む。
+        def region_successors(index, instruction, state)
+          case instruction.opcode
+          when :DEFER then defer_successors(index, instruction, state)
+          when :DEFER_END then check_defer_end(index, state[0]) || []
+          when :MAKE_BLOCK then block_successors(index, instruction, state)
+          when :BLOCK_END then check_block_end(index, state[0]) || []
           else fall_through(index, state)
           end
         end
@@ -83,6 +92,30 @@ module Luma
 
           fail_at(index, "LUMA-V016", "defer body must leave the stack as it found it: " \
                                       "#{@states[start][0].inspect} vs #{stack.inspect}")
+        end
+
+        # MAKE_BLOCKの後は、本体を飛ばした先(BLOCK_ENDの次)へ進む。本体は呼ばれたときに実行されるので、引数だけを
+        # スタックに積んだ状態(ローカルはMAKE_BLOCKの時点のもの)から別に解析する。
+        def block_successors(index, instruction, state)
+          after = instruction.operand[0] + 1
+          fail_at(index, "LUMA-V005", "code may fall off its end without RETURN") unless @region.range.cover?(after)
+          type = @program.block_types[instruction.operand[1]]
+          [[after, state], [index + 1, [Types.function_params(type).dup, state[1].dup]]]
+        end
+
+        # 本体は、結果の値をちょうど1つ(ブロックの戻り型)だけ残して終わる。
+        def check_block_end(index, stack)
+          start = @region.range.find do |i|
+            instruction = @program.instructions[i]
+            instruction.opcode == :MAKE_BLOCK && instruction.operand[0] == index
+          end
+          expected = Types.function_return(@program.block_types[@program.instructions[start].operand[1]])
+          unless stack.length == 1
+            fail_at(index, "LUMA-V017",
+                    "a block body must end with exactly one value (its result), got #{stack.length}")
+          end
+          expect(index, stack.first, expected, "value of the block")
+          nil
         end
 
         # 次の命令へ進む。領域の終端を越える(RETURN/HALTで終わらない)なら不正。

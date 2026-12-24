@@ -23,7 +23,7 @@ module Luma
         # 構造体表・配列型表・列挙型表。
         def type_tables(program)
           { structs: program.structs.map { |s| struct_type(s) }, array_types: program.array_types.map(&:to_s),
-            enums: program.enums.map { |e| enum_type(e) } }
+            enums: program.enums.map { |e| enum_type(e) }, block_types: program.block_types.map(&:to_s) }
         end
 
         def struct_type(struct)

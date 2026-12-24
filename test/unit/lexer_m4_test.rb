@@ -49,8 +49,8 @@ class LexerM4Test < Minitest::Test
     assert_equal([[0, 2], [3, 5], [6, 7]], tokens.first(3).map { |t| [t.span.start_byte, t.span.end_byte] })
   end
 
-  def test_lone_bang_amp_pipe_are_lexical_errors
-    %w[! & |].each do |ch|
+  def test_lone_bang_and_amp_are_lexical_errors
+    %w[! &].each do |ch|
       err = assert_raises(Luma::CompileError) { lex("1 #{ch} 2") }
       assert_equal "LUMA-L002", err.diagnostic.code, ch
       assert_equal [2, 3], [err.diagnostic.primary_span.start_byte, err.diagnostic.primary_span.end_byte]

@@ -62,7 +62,10 @@ module Luma
 
       def check_method_call(node)
         object = array_target(node.object, "method '#{node.name}'")
+        return check_each(node, object) if node.name == "each"
+
         params = method_params(node, object.type)
+        fail_at("LUMA-T044", "method '#{node.name}' does not take a block", node.block.span) if node.block
         args = node.arguments.zip(params).map do |arg, type|
           expect_type(check_expr(arg, type), type, "argument of '#{node.name}'")
         end

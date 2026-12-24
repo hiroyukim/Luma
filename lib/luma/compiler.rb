@@ -7,6 +7,8 @@ require_relative "compiler/text"
 require_relative "compiler/structs"
 require_relative "compiler/arrays"
 require_relative "compiler/enums"
+require_relative "compiler/blocks"
+require_relative "compiler/slots"
 require_relative "compiler/operators"
 
 module Luma
@@ -19,6 +21,8 @@ module Luma
     include Structs
     include Arrays
     include Enums
+    include Blocks
+    include Slots
     include Operators
 
     ARITHMETIC = {
@@ -33,6 +37,7 @@ module Luma
       @spans = []
       @functions = []
       @array_types = []
+      @block_types = []
       @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
       @enum_types = enum_types(typed.enums || [])
       @variants = variant_table(@enum_types)
@@ -48,7 +53,7 @@ module Luma
     def program(top_locals)
       Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
                             functions: @functions, top_locals: top_locals, structs: @struct_types,
-                            array_types: @array_types, enums: @enum_types)
+                            array_types: @array_types, enums: @enum_types, block_types: @block_types)
     end
 
     def compile_expression(typed)
@@ -79,20 +84,6 @@ module Luma
         name: node.name, params: node.params.map { |p| TypeChecker.type_symbol(p.type) },
         return_type: TypeChecker.type_symbol(node.return_type), locals: @slot_count, entry: entry
       )
-    end
-
-    def start_function(param_names)
-      @slots = {}
-      @slot_count = 0
-      param_names&.each { |name| slot_for(name) }
-    end
-
-    def slot_for(name) = @slots[name] ||= new_slot
-
-    # 名前に結びつかない隠しslotや、同名の外側のローカルを隠す束縛のslotも、ここで割り当てる。
-    def new_slot
-      @slot_count += 1
-      @slot_count - 1
     end
 
     def emit_node(typed)

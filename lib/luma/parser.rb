@@ -7,6 +7,7 @@ require_relative "parser/definitions"
 require_relative "parser/structs"
 require_relative "parser/arrays"
 require_relative "parser/enums"
+require_relative "parser/blocks"
 require_relative "parser/statements"
 
 module Luma
@@ -20,6 +21,7 @@ module Luma
     include Structs
     include Arrays
     include Enums
+    include Blocks
     include Statements
 
     TOP_LEVEL = %i[def struct enum].freeze

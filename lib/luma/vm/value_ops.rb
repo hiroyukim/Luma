@@ -50,6 +50,7 @@ module Luma
         when :NEW_ARRAY then new_array(ins.operand[1])
         when :INDEX_GET then index_get(span)
         when :ARRAY_PUSH then array_push
+        when :ARRAY_LEN then push(@heap.fields(@stack.pop).length) # `each` の反復が使う(ADR 0021)
         else array_set(span)
         end
       end
