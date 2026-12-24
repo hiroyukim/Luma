@@ -8,7 +8,7 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 |---|---|
 | SourceFile / Span / Diagnostic / Token | あり(M0の土台) |
 | `luma tokens` | あり。算術式の字句解析 |
-| Parser / AST(ライブラリ) | あり(M1)。ただし `luma ast` コマンドは**未対応**(実行すると終了コード2) |
+| Parser / AST / `luma ast` | あり(M1)。`--json` の形式は [ADR 0007](docs/adr/0007-ast-json-format.md)(暫定) |
 | 参照評価器 / コンパイラ / VM / `luma run` | あり(M2)。整数の算術式のみ。ゼロ除算はtrap(終了コード1) |
 | Verifier / trace / 型検査 / 最適化 など | 未実装 |
 
@@ -23,6 +23,8 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 # 言語本体: 通常のrubyだけで動く(bundle不要)
 ruby -Ilib bin/luma tokens examples/arithmetic.lm
 ruby -Ilib bin/luma tokens --json examples/arithmetic.lm
+ruby -Ilib bin/luma ast examples/arithmetic.lm
+ruby -Ilib bin/luma ast --json examples/arithmetic.lm
 ruby -Ilib bin/luma run examples/arithmetic.lm
 ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm   # gemなしスモーク
 ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
@@ -35,7 +37,7 @@ bundle exec rubocop
 
 sandbox等で `/var/lib/gems` へ書けない場合は `bundle config set --local path vendor/bundle` を使う(gitignore済み)。
 
-stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時trap1、コンパイル・CLI不正・未対応コマンド2。
+stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時trap1、コンパイル・CLI不正2。
 
 ## CI
 
@@ -45,4 +47,5 @@ stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時tr
 
 - [字句解析(M0)](docs/lessons/m0-lexing.md)
 - [構文解析(M1)](docs/lessons/m1-parsing.md)
+- [tokens / ast コマンド(M1)](docs/lessons/m1-ast-command.md)
 - [評価(M2)](docs/lessons/m2-evaluation.md)

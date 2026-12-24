@@ -2,13 +2,14 @@
 
 require "json"
 require_relative "host/file_system"
+require_relative "ast_printer"
 
 module Luma
   # 終了コード: 成功0、プログラムtrap1、コンパイル・CLI不正2(設計書10節)。
   class CLI
     USAGE = <<~TEXT
       usage: luma tokens <source.lm> [--json]
-             luma ast <source.lm> [--json]   (M1で実装予定。現在は未対応)
+             luma ast <source.lm> [--json]
              luma run <source.lm> [--trace]
     TEXT
 
@@ -23,7 +24,7 @@ module Luma
       command = @argv.shift
       case command
       when "tokens" then with_source { |source, json| run_tokens(source, json) }
-      when "ast" then not_implemented("ast", "M1")
+      when "ast" then with_source { |source, json| run_ast(source, json) }
       when "run" then run_command
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
@@ -53,6 +54,15 @@ module Luma
     def run_tokens(source, json)
       tokens = Lexer.new(source).tokens
       json ? print_tokens_json(source, tokens) : print_tokens_text(source, tokens)
+      0
+    rescue CompileError => e
+      @stderr.puts(e.diagnostic.format(source))
+      2
+    end
+
+    def run_ast(source, json)
+      ast = Parser.new(Lexer.new(source).tokens).parse
+      @stdout.puts(json ? JSON.pretty_generate(ASTPrinter.new(source).to_h(ast)) : ast.to_s)
       0
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
@@ -91,11 +101,6 @@ module Luma
         t.to_h.merge(line: loc.line, column: loc.column)
       end
       @stdout.puts(JSON.pretty_generate(list))
-    end
-
-    def not_implemented(name, milestone)
-      @stderr.puts("luma: '#{name}' is not implemented yet (planned for #{milestone})")
-      2
     end
 
     def usage_error(message)
