@@ -38,6 +38,18 @@ module Luma
       when AST::StructNew then node.inits
       when AST::FieldDecl then [node.type]
       when AST::FieldGet then [node.object]
+      else enum_children(node)
+      end
+    end
+
+    # 列挙型の宣言と case/in(ADR 0018)。else の腕は pattern が無いので本体だけを子にする。
+    def self.enum_children(node)
+      case node
+      when AST::EnumDef then node.variants
+      when AST::VariantDecl then node.types
+      when AST::Case then [node.subject, *node.arms]
+      when AST::CaseArm then [node.pattern, node.body].compact
+      when AST::Pattern then node.bindings
       else array_children(node)
       end
     end

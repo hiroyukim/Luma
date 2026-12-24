@@ -32,13 +32,32 @@ module Luma
       end
     end
 
+    # 列挙型表の1項目(ADR 0018)。variantsは宣言順の [コンストラクタ名, 引数の型の列] の列。型は組込み型・構造体名・列挙型名。
+    # 不正な形でも構築できる(Verifierが LUMA-V015 で拒否するため、ここでは形を検査しない)。
+    EnumType = Struct.new(:name, :variants, keyword_init: true) do
+      def initialize(name:, variants:)
+        super(name: name, variants: variants.is_a?(Array) ? variants.map { |v| freeze_variant(v) }.freeze : variants)
+        freeze
+      end
+
+      private
+
+      def freeze_variant(variant)
+        return variant unless variant.is_a?(Array)
+
+        variant.map { |part| part.is_a?(Array) ? part.dup.freeze : part }.freeze
+      end
+    end
+
     # バイトコード列・定数表・命令ごとのSpan表。spansはinstructionsと同じ長さで、i番目の命令の由来を示す。
     # 先頭から最初の関数のentryまでが「入口コード」で、HALTで終わる。式モードでは式そのもの、
     # 関数モードでは `CALL main; HALT`。top_localsは入口コードが使うローカルslot数。
     # array_types は配列型の記号(:"Array[Int]" など)の表で、NEW_ARRAY が空配列の型を持つために参照する(ADR 0017)。
-    Program = Struct.new(:instructions, :constants, :spans, :functions, :top_locals, :structs, :array_types,
+    # enums は列挙型表で、NEW_VARIANT・IS_VARIANT・GET_VARIANT_FIELD が添字で参照する(ADR 0018)。
+    Program = Struct.new(:instructions, :constants, :spans, :functions, :top_locals, :structs, :array_types, :enums,
                          keyword_init: true) do
-      def initialize(instructions:, constants:, spans:, functions: [], top_locals: 0, structs: [], array_types: []) # rubocop:disable Metrics/ParameterLists -- 表の数だけ必要
+      def initialize(instructions:, constants:, spans:, functions: [], top_locals: 0, structs: [], array_types: [], # rubocop:disable Metrics/ParameterLists -- 表の数だけ必要
+                     enums: [])
         super
         instructions.freeze
         constants.freeze
@@ -46,6 +65,7 @@ module Luma
         functions.freeze
         structs.freeze
         array_types.freeze
+        enums.freeze
         freeze
       end
 

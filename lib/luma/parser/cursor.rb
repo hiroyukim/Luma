@@ -5,7 +5,7 @@ module Luma
     # トークン列の読み進めと診断。括弧内のNEWLINEは存在しないものとして扱う。
     module Cursor
       SEPARATORS = %i[newline semicolon].freeze
-      BODY_END = %i[end else elsif eof].freeze
+      BODY_END = %i[end else elsif in eof].freeze
 
       private
 

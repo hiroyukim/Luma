@@ -3,6 +3,7 @@
 require_relative "obj_ref"
 require_relative "heap/stats"
 require_relative "heap/arrays"
+require_relative "heap/enums"
 require_relative "host/clock"
 
 module Luma
@@ -11,11 +12,12 @@ module Luma
   # Rubyオブジェクトの実際の解放はRubyのGCが行い、ここで決めるのは対象言語上の寿命。
   class Heap
     include Arrays
+    include Enums
 
-    # kind は :string / :bytes / :struct / :array。payload は文字列の内容か構造体名。fields はObjRefか即値の列。
+    # kind は :string / :bytes / :struct / :array / :enum。payload は文字列の内容・構造体名・enum の [型名, 変種名]。fields はObjRefか即値の列。
     HeapObject = Struct.new(:id, :kind, :payload, :fields, :marked)
 
-    KINDS = %i[string bytes struct array].freeze
+    KINDS = %i[string bytes struct array enum].freeze
     WORD = 8 # 構造体の論理バイト数: フィールド1個あたり(ADR 0014。Rubyの実メモリ量ではない)
     DEFAULT_THRESHOLD = 1024
 
@@ -86,6 +88,7 @@ module Luma
 
       object = fetch(value)
       return object.fields.map { |f| materialize(f) } if object.kind == :array
+      return materialize_enum(object) if object.kind == :enum
       return object.payload if object.kind != :struct
 
       StructValue.new(object.payload, object.fields.map { |f| materialize(f) })
@@ -142,7 +145,7 @@ module Luma
 
     def logical_bytes
       @objects.each_value.sum do |object|
-        %i[struct array].include?(object.kind) ? WORD * object.fields.length : object.payload.bytesize
+        %i[struct array enum].include?(object.kind) ? WORD * object.fields.length : object.payload.bytesize
       end
     end
   end

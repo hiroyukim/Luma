@@ -5,6 +5,8 @@ require_relative "parser/expressions"
 require_relative "parser/primaries"
 require_relative "parser/definitions"
 require_relative "parser/structs"
+require_relative "parser/arrays"
+require_relative "parser/enums"
 require_relative "parser/statements"
 
 module Luma
@@ -16,9 +18,11 @@ module Luma
     include Primaries
     include Definitions
     include Structs
+    include Arrays
+    include Enums
     include Statements
 
-    TOP_LEVEL = %i[def struct].freeze
+    TOP_LEVEL = %i[def struct enum].freeze
 
     def initialize(tokens)
       @tokens = tokens
@@ -43,19 +47,27 @@ module Luma
       [expr]
     end
 
-    # トップレベルは def と struct を任意の順に並べられる(ADR 0013)。
+    # トップレベルは def・struct・enum を任意の順に並べられる(ADR 0013・0018)。
     def parse_definitions
       items = []
       while TOP_LEVEL.include?(peek.type)
-        items << (peek.type == :def ? parse_def : parse_struct)
+        items << parse_definition
         require_separator_or_eof("after 'end'")
         skip_separators
       end
       token = peek
       return items if token.type == :eof
 
-      error("LUMA-P006", "only 'def' or 'struct' is allowed at top level after a definition, " \
+      error("LUMA-P006", "only 'def', 'struct' or 'enum' is allowed at top level after a definition, " \
                          "found #{describe(token)}", token)
+    end
+
+    def parse_definition
+      case peek.type
+      when :def then parse_def
+      when :struct then parse_struct
+      else parse_enum
+      end
     end
   end
 end

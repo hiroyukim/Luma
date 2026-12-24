@@ -5,6 +5,9 @@ require_relative "typecheck/statements"
 require_relative "typecheck/expressions"
 require_relative "typecheck/structs"
 require_relative "typecheck/arrays"
+require_relative "typecheck/enums"
+require_relative "typecheck/patterns"
+require_relative "typecheck/cases"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -17,6 +20,9 @@ module Luma
 
     include Structs
     include Arrays
+    include Enums
+    include Patterns
+    include Cases
 
     # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
     # 型注釈(TypeRef)から型の記号へ。配列は `Array[T]` を :"Array[T]" にする(ADR 0017)。検査済みの注釈だけを渡す。
@@ -28,8 +34,12 @@ module Luma
 
     Signature = Struct.new(:params, :return_type)
 
+    # 警告(LUMA-W001/W002)。検査を止めない診断で、checkの後に読む。
+    attr_reader :warnings
+
     def check(program)
-      collect_structs(program.items.grep(AST::StructDef))
+      @warnings = []
+      collect_declarations(program)
       @functions = collect_signatures(program.items.grep(AST::Def))
       if Entry.definitions?(program)
         TypedNode.new(program, :Unit, program.items.grep(AST::Def).map { |d| check_def(d) })
@@ -59,7 +69,7 @@ module Luma
     def resolve_type(type_ref)
       return resolve_array_type(type_ref) if type_ref.name == "Array" || type_ref.args.any?
       return TYPES.fetch(type_ref.name) if TYPES.key?(type_ref.name)
-      return type_ref.name.to_sym if @structs.key?(type_ref.name)
+      return type_ref.name.to_sym if @structs.key?(type_ref.name) || @enums.key?(type_ref.name)
 
       fail_at("LUMA-T002", "undefined type '#{type_ref.name}'", type_ref.span)
     end
@@ -74,6 +84,7 @@ module Luma
 
     def check_block(block)
       children = block.statements.map { |s| check_expr(s) }
+      check_statement_cases(block.statements, children)
       TypedNode.new(block, children.empty? ? :Unit : children.last.type, children)
     end
 
@@ -93,13 +104,14 @@ module Luma
 
     def check_statement(node)
       case node
-      when AST::Call then check_call(node)
+      when AST::Call then check_named_call(node)
       when AST::Assign then check_assign(node)
       when AST::Declare then check_declare(node)
       when AST::If then check_if(node)
       when AST::While then check_while(node)
       when AST::Return then check_return(node)
       when AST::Block then check_block(node)
+      when AST::Case then check_case(node)
       else check_struct_expr(node)
       end
     end
@@ -107,6 +119,8 @@ module Luma
     def leaf(node, type) = TypedNode.new(node, type)
 
     def check_var(node)
+      return check_ctor_var(node) if @ctors.key?(node.name)
+
       type = @vars[node.name]
       fail_at("LUMA-T002", "undefined variable '#{node.name}'", node.span) unless type
       if @flow && !@flow.include?(node.name)

@@ -37,6 +37,12 @@ module Luma
                          primary_span: span))
     end
 
+    # 検証を通った列でも、別の変種の引数を読もうとした(ADR 0018)。コンパイラは出さない列を守るtrap。
+    def self.variant_mismatch(span, expected, actual)
+      new(Diagnostic.new(code: "LUMA-R004", message: "read of a field of #{expected} from a value of #{actual}",
+                         primary_span: span))
+    end
+
     # 再帰が上限に達した呼出し式のSpanで報告する(ADR 0008-6)。
     def self.stack_overflow(span)
       new(Diagnostic.new(code: "LUMA-R002", message: "stack overflow: call depth exceeds #{MAX_CALL_DEPTH}",

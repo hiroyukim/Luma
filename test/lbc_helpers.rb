@@ -19,6 +19,7 @@ module LbcHelpers
     functions: File.read(File.join(LumaTestHelper::ROOT, "examples/functions.lm")),
     loops: "def main: Int\n  i = 0\n  s = 0\n  while i < 10\n    s = s + i\n    i = i + 1\n  end\n  s\nend\n",
     arrays: File.read(File.join(LumaTestHelper::ROOT, "examples/arrays.lm")),
+    enums: File.read(File.join(LumaTestHelper::ROOT, "examples/enums.lm")),
     expression: "1 + 2 * 3 - 4 / 2",
     trap: "def main: Int\n  1 / 0\nend\n"
   }.freeze
@@ -39,7 +40,7 @@ module LbcHelpers
     "operand float" => ->(d) { d["instructions"][0]["operand"] = 1.5 },
     "operand string" => ->(d) { d["instructions"][0]["operand"] = "1" },
     "operand bool" => ->(d) { d["instructions"][0]["operand"] = true },
-    "operand long array" => ->(d) { d["instructions"][0]["operand"] = [1, 2, 3] },
+    "operand long array" => ->(d) { d["instructions"][0]["operand"] = [1, 2, 3, 4] }, # 3個は列挙型命令用(ADR 0018)
     "span key missing" => ->(d) { d["instructions"][0].delete("span") },
     "span not object" => ->(d) { d["instructions"][0]["span"] = 5 },
     "span negative" => ->(d) { d["instructions"][0]["span"] = SPAN.merge("start_byte" => -1) },
@@ -64,8 +65,9 @@ module LbcHelpers
   # 構造・型まで含めて等しいか(1 と true、String と Bytes を区別する)。
   def same_program?(left, right)
     left.instructions == right.instructions && left.spans == right.spans &&
-      left.functions == right.functions && left.structs == right.structs && left.array_types == right.array_types &&
-      left.top_locals == right.top_locals && same_constants?(left.constants, right.constants)
+      left.functions == right.functions && left.structs == right.structs && left.enums == right.enums &&
+      left.array_types == right.array_types && left.top_locals == right.top_locals && same_constants?(left.constants,
+                                                                                                      right.constants)
   end
 
   def same_constants?(left, right)

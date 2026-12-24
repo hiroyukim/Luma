@@ -10,14 +10,18 @@ module Luma
       def disassemble(program, source: nil)
         lines = ["format_version #{Serializer::FORMAT_VERSION}", "top_locals #{program.top_locals}"]
         lines += program.constants.each_with_index.map { |c, i| "constant #{i}: #{constant_text(c)}" }
-        lines += program.structs.map { |s| struct_text(s) }
-        lines += program.array_types.each_with_index.map { |t, i| "array_type #{i}: #{t}" }
+        lines += type_table_lines(program)
         lines += program.functions.each_with_index.map { |f, i| function_text(f, i) }
         lines << "code:"
         "#{(lines + code_lines(program, source)).join("\n")}\n"
       end
 
       private
+
+      def type_table_lines(program)
+        program.structs.map { |s| struct_text(s) } + program.enums.map { |e| enum_text(e) } +
+          program.array_types.each_with_index.map { |t, i| "array_type #{i}: #{t}" }
+      end
 
       # 関数の入口の直前に `name:` の見出しを入れる。
       def code_lines(program, source)
@@ -32,6 +36,11 @@ module Luma
 
       def struct_text(struct)
         "struct #{struct.name}(#{struct.fields.map { |name, type| "#{name}: #{type}" }.join(', ')})"
+      end
+
+      def enum_text(enum)
+        variants = enum.variants.map { |name, types| types.empty? ? name : "#{name}(#{types.join(', ')})" }
+        "enum #{enum.name}(#{variants.join(', ')})"
       end
 
       def function_text(function, index)

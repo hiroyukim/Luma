@@ -4,6 +4,7 @@ require_relative "int_math"
 require_relative "execution_result"
 require_relative "entry"
 require_relative "evaluator/statements"
+require_relative "evaluator/enums"
 
 module Luma
   # 参照評価器。ASTを直接歩く。VMの結果を比較するための基準なので、最適化や共有状態を持たない。
@@ -11,11 +12,15 @@ module Luma
   # 型検査済みのASTを前提にする(型は見ない)。関数呼出しはローカル環境を新しく作り、深さ上限はVMと同じ。
   class Evaluator
     include Statements
+    include Enums
 
     OPERATORS = {
       AST::Add => :+, AST::Sub => :-, AST::Mul => :*,
       AST::Eq => :==, AST::Ne => :!=, AST::Lt => :<, AST::Le => :<=, AST::Gt => :>, AST::Ge => :>=
     }.freeze
+
+    # 環境に束縛が無かったことを示す印(束縛を腕の終わりに戻すため)。
+    MISSING = Object.new.freeze
 
     # 明示的 `return` を呼出し境界まで運ぶ内部用の中断。利用者のエラーではない。
     class ReturnSignal < StandardError
@@ -30,6 +35,7 @@ module Luma
     def evaluate(program)
       @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
       @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
+      @variants = variant_table(program)
       @depth = 0
       @env = {}
       value = if Entry.definitions?(program)
@@ -49,7 +55,7 @@ module Luma
       when AST::Int, AST::Bool, AST::Str then node.value
       when AST::Interp then Builtins.concat(node.parts.map { |part| Builtins.display(eval_node(part)) }) # 左から右
       when AST::Unit then UNIT
-      when AST::Var then @env.fetch(node.name)
+      when AST::Var then eval_var(node)
       when AST::Unary then eval_unary(node)
       when AST::Binary then eval_binary(node)
       else eval_statement(node)

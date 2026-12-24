@@ -3,6 +3,7 @@
 require_relative "operands"
 require_relative "struct_table"
 require_relative "array_table"
+require_relative "enum_table"
 
 module Luma
   module Bytecode
@@ -26,6 +27,7 @@ module Luma
         include Operands
         include StructTable
         include ArrayTable
+        include EnumTable
 
         TYPES = %i[Int Bool Unit String Bytes].freeze
         # opcode => [オペランドの種別, 取り出す個数, 積む個数]。型は流れ検査で見る。CALLの個数は関数表で決まる。
@@ -36,6 +38,7 @@ module Luma
           TO_S: [nil, 1, 1], CONCAT: [:count, nil, 1],
           STR_BYTESIZE: [nil, 1, 1], STR_SCALARS: [nil, 1, 1], STR_TO_BYTES: [nil, 1, 1], BYTES_SIZE: [nil, 1, 1],
           NEW_STRUCT: [:struct, nil, 1], GET_FIELD: [:field, 1, 1],
+          NEW_VARIANT: [:variant, nil, 1], IS_VARIANT: [:variant, 1, 1], GET_VARIANT_FIELD: [:variant_field, 1, 1],
           NEW_ARRAY: [:array, nil, 1], INDEX_GET: [nil, 2, 1], ARRAY_PUSH: [nil, 2, 1], ARRAY_SET: [nil, 3, 1],
           LOAD_LOCAL: [:slot, 0, 1], STORE_LOCAL: [:slot, 1, 0], POP: [nil, 1, 0],
           JUMP: [:target, 0, 0], JUMP_IF_FALSE: [:target, 1, 0],
@@ -51,7 +54,9 @@ module Luma
             fail_at(-1, "LUMA-V006", "spans table length differs from instructions")
           end
           fail_at(-1, "LUMA-V005", "bytecode is empty") if @program.instructions.empty?
+          check_enum_names
           check_struct_table
+          check_enum_variants
           check_array_table
           check_function_table
           regions = build_regions

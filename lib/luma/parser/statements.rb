@@ -37,7 +37,7 @@ module Luma
         case token.type
         when :return then parse_return
         when :while then parse_while
-        when :def, :struct then error("LUMA-P006", "'#{token.lexeme}' is only allowed at top level", token)
+        when :def, :struct, :enum then error("LUMA-P006", "'#{token.lexeme}' is only allowed at top level", token)
         when :identifier then parse_identifier_statement
         else parse_expression
         end

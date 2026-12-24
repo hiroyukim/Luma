@@ -93,7 +93,9 @@ module Luma
 
     def compile_source(source)
       ast = Parser.new(Lexer.new(source).tokens).parse
-      typed = TypeChecker.new.check(ast)
+      checker = TypeChecker.new
+      typed = checker.check(ast)
+      checker.warnings.each { |warning| @stderr.puts(warning.format(source)) } # 警告は実行を止めない
       Entry.find_main(ast) if Entry.definitions?(ast)
       Compiler.new.compile(typed)
     end

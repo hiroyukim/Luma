@@ -6,6 +6,7 @@ require_relative "compiler/statements"
 require_relative "compiler/text"
 require_relative "compiler/structs"
 require_relative "compiler/arrays"
+require_relative "compiler/enums"
 require_relative "compiler/operators"
 
 module Luma
@@ -17,6 +18,7 @@ module Luma
     include Text
     include Structs
     include Arrays
+    include Enums
     include Operators
 
     ARITHMETIC = {
@@ -32,6 +34,9 @@ module Luma
       @functions = []
       @array_types = []
       @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
+      enum_defs = typed.node.items.grep(AST::EnumDef)
+      @enum_types = enum_defs.map { |d| enum_type(d) }
+      @variants = variant_table(enum_defs)
       if Entry.definitions?(typed.node)
         compile_definitions(typed)
       else
@@ -44,14 +49,14 @@ module Luma
     def program(top_locals)
       Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
                             functions: @functions, top_locals: top_locals, structs: @struct_types,
-                            array_types: @array_types)
+                            array_types: @array_types, enums: @enum_types)
     end
 
     def compile_expression(typed)
       start_function(nil)
       emit_node(typed.children.first)
       emit(:HALT, nil, typed.span)
-      program(@slots.length)
+      program(@slot_count)
     end
 
     # 入口は `CALL main; HALT`。続けて各関数の本体を、定義順に1本の命令列へ並べる。
@@ -72,16 +77,23 @@ module Luma
       emit(:RETURN, nil, node.body.span)
       @functions << Bytecode::Function.new(
         name: node.name, params: node.params.map { |p| TypeChecker.type_symbol(p.type) },
-        return_type: TypeChecker.type_symbol(node.return_type), locals: @slots.length, entry: entry
+        return_type: TypeChecker.type_symbol(node.return_type), locals: @slot_count, entry: entry
       )
     end
 
     def start_function(param_names)
       @slots = {}
+      @slot_count = 0
       param_names&.each { |name| slot_for(name) }
     end
 
-    def slot_for(name) = @slots[name] ||= @slots.length
+    def slot_for(name) = @slots[name] ||= new_slot
+
+    # 名前に結びつかない隠しslotや、同名の外側のローカルを隠す束縛のslotも、ここで割り当てる。
+    def new_slot
+      @slot_count += 1
+      @slot_count - 1
+    end
 
     def emit_node(typed)
       node = typed.node
@@ -89,7 +101,7 @@ module Luma
       when AST::Int, AST::Bool, AST::Str then emit_constant(node)
       when AST::Interp then emit_interpolation(typed)
       when AST::Unit then emit_unit(node.span)
-      when AST::Var then emit(:LOAD_LOCAL, @slots.fetch(node.name), node.span)
+      when AST::Var then emit_var(node)
       when AST::Pos then emit_node(typed.children.first) # 値を変えないので命令は出さない
       when AST::Neg then emit_node(typed.children.first).then { emit(:NEG, nil, node.span) }
       when AST::And, AST::Or then emit_logical(typed)
