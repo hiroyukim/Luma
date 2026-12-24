@@ -75,7 +75,7 @@ class SSACLIM8Test < Minitest::Test
   def test_unsupported_syntax_is_still_h001_for_ssa_and_opt
     Dir.mktmpdir do |dir|
       path = File.join(dir, "str.lm")
-      File.write(path, "def main: Int\n  s = \"a\"\n  1\nend\n")
+      File.write(path, "def main: Int\n  s = to_bytes(\"a\")\n  1\nend\n")
       [["ir", path, "--ssa"], ["ir", path, "--opt"], ["run", path, "--via", "opt"]].each do |args|
         out, err, code = run_luma(*args)
         assert_equal 2, code

@@ -51,6 +51,7 @@ module Luma
         end
 
         def fold_value(instruction)
+          return NOT_FOLDED unless Effects.of(instruction).foldable? # 文字列の割当て・長さなどは畳まない(ADR 0030)
           return NOT_FOLDED unless instruction.used.any? && instruction.used.all? { |value| @consts.key?(value) }
 
           case instruction

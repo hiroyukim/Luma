@@ -16,6 +16,8 @@ module Luma
         eq: :EQ, ne: :NE, lt: :LT, le: :LE, gt: :GT, ge: :GE
       }.freeze
 
+      MEASURES = { bytesize: :STR_BYTESIZE, scalar_count: :STR_SCALARS }.freeze
+
       def generate(program)
         Verifier.new.verify(program)
         @types = program.types
@@ -82,7 +84,7 @@ module Luma
       def generate_instruction(instruction)
         span = instruction.span
         case instruction
-        when Const then emit(:CONST, add_constant(instruction.value), span)
+        when Const, NewString then emit(:CONST, add_constant(instruction.value), span) # 文字列はVMが実行時に割り当てる
         when LoadLocal, Param then emit(:LOAD_LOCAL, @slots.fetch(instruction.local), span)
         when Phi then return # 値は、前任ブロックの末尾(辺上)のコピーで入る
         when StoreLocal
@@ -105,6 +107,23 @@ module Luma
         when Call
           instruction.arguments.each { |argument| emit(:LOAD_LOCAL, @slots.fetch(argument), span) }
           emit(:CALL, [@index.fetch(instruction.callee), instruction.arguments.length], span)
+        else generate_heap_operation(instruction, span)
+        end
+      end
+
+      # ヒープ命令(ADR 0030)。結果のObjRefは値のslotに入る。slotはフレームのローカルなので、VMのGCルートになる
+      # (オペランドもslotにあるので、割当て中に回収されない)。
+      def generate_heap_operation(instruction, span)
+        case instruction
+        when Concat
+          instruction.parts.each { |part| emit(:LOAD_LOCAL, @slots.fetch(part), span) }
+          emit(:CONCAT, instruction.parts.length, span)
+        when ToS
+          emit(:LOAD_LOCAL, @slots.fetch(instruction.source), span)
+          emit(:TO_S, nil, span)
+        when StrMeasure
+          emit(:LOAD_LOCAL, @slots.fetch(instruction.source), span)
+          emit(MEASURES.fetch(instruction.op), nil, span)
         end
       end
     end

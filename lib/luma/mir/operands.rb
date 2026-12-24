@@ -11,9 +11,16 @@ module Luma
         return node if map.empty?
 
         case node
-        when StoreLocal, Unary then node.with(source: node_source(node, map))
+        when StoreLocal, Unary, ToS, StrMeasure then node.with(source: node_source(node, map))
         when Binary then node.with(left: map.fetch(node.left, node.left), right: map.fetch(node.right, node.right))
         when Call then node.with(arguments: node.arguments.map { |value| map.fetch(value, value) }.freeze)
+        else replace_lists(node, map)
+        end
+      end
+
+      def replace_lists(node, map)
+        case node
+        when Concat then node.with(parts: node.parts.map { |value| map.fetch(value, value) }.freeze)
         when Phi then node.with(sources: node.sources.transform_values { |value| map.fetch(value, value) })
         else replace_terminator(node, map)
         end

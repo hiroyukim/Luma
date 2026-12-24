@@ -1,25 +1,49 @@
 # frozen_string_literal: true
 
+require_relative "interpreter_heap"
+
 module Luma
   module MIR
     # MIRを直接実行するインタプリタ(CLIの `--via mir-interp`)。MIRの意味を、バイトコードへの変換を介さずに確かめる基準。
     # 値とtrap(ゼロ除算 LUMA-R001、再帰上限 LUMA-R002)は参照評価器・VMと同じ。検証済みのMIRを前提にする。
+    # 文字列(Ref[String])は自作Heap(ADR 0014)のObjRefで持つ。GCのルートは、実行中の全フレームの値環境(値のID → 値)と
+    # ローカルで、このインタプリタがルート供給元(each_gc_root)としてHeapに登録される(ADR 0030 第5節)。値は定義された
+    # 時点でルートに入るので、まだ名前を持たない一時値(補間の部分など)も、使い終わるまで回収されない。
     class Interpreter
+      include HeapOps
+
       COMPARE = { eq: :==, ne: :!=, lt: :<, le: :<=, gt: :>, ge: :>= }.freeze
       ARITHMETIC = { add: :+, sub: :-, mul: :* }.freeze
 
       # 燃料(命令と終端の実行回数の上限)。差分テストで、無限ループを失敗にするために使う。nilなら無制限。
       class OutOfFuel < StandardError; end
 
-      def initialize(fuel: nil)
+      # フレーム。値環境(ValueId → 値)とローカル(SymbolId → 値)。どちらもGCのルート。
+      Frame = Struct.new(:defined, :locals)
+
+      attr_reader :heap
+
+      # heapを渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
+      def initialize(fuel: nil, heap: Luma::Heap.new)
         @fuel = fuel
+        @heap = heap
+        @frames = []
+        @heap.add_root_source(self)
+      end
+
+      def each_gc_root(&block)
+        @frames.each do |frame|
+          frame.defined.each_value(&block)
+          frame.locals.each_value(&block)
+        end
       end
 
       def run(program)
         Verifier.new.verify(program)
         @functions = program.functions.to_h { |function| [function.symbol, function] }
         @depth = 0
-        ExecutionResult.new(value: call(@functions.fetch(program.main), [], nil))
+        @frames = []
+        ExecutionResult.new(value: @heap.materialize(call(@functions.fetch(program.main), [], nil)))
       rescue Luma::Trap => e
         ExecutionResult.new(trap: e.diagnostic)
       end
@@ -31,15 +55,20 @@ module Luma
         raise Luma::Trap.stack_overflow(span) if @depth >= MAX_CALL_DEPTH
 
         @depth += 1
-        locals = function.params.zip(arguments).to_h
-        execute(function, locals)
-      ensure
-        @depth -= 1
+        frame = Frame.new({}, function.params.zip(arguments).to_h)
+        @frames.push(frame)
+        begin
+          execute(function, frame)
+        ensure
+          @frames.pop
+          @depth -= 1
+        end
       end
 
-      def execute(function, locals)
+      def execute(function, frame)
         blocks = function.blocks.to_h { |block| [block.id, block] }
-        values = {}
+        values = frame.defined
+        locals = frame.locals
         block = blocks.fetch(function.entry)
         previous = nil
         loop do
@@ -87,6 +116,7 @@ module Luma
         when Unary then values[instruction.dest] = -values.fetch(instruction.source)
         when Binary then values[instruction.dest] = binary(instruction, values)
         when Call then values[instruction.dest] = call_function(instruction, values)
+        else heap_step(instruction, values)
         end
       end
 

@@ -5,12 +5,14 @@ module Luma
     class Optimizer
       # 不要計算削除(pass名 dead-code)。結果が使われない、純粋な命令を消す。印付け(mark)と掃除(sweep)で、
       # 使い合うだけのphiの輪(ループで運ばれる使われない値)も消える。
-      # 純粋 = trapせず、状態も読み書きしない: Const・Unary・Phi・Param・div/rem以外のBinary。
-      # 消さない(may_trap・副作用): div/rem(0判定の分岐は別に残る)、Call(再帰・ゼロ除算・無限ループ・将来のIO)。
+      # 消せるか否かは、副作用の分類表(Effects、ADR 0030 第4節)で決める: trapせず(may_trap でない)、状態を書かず、
+      # Hostに触れない命令。Const・Unary・Phi・Param・div/rem以外のBinary・LoadLocal・文字列の割当て(NewString・
+      # Concat・ToS)と長さ(StrMeasure)が消せる。
+      # 消さない(may_trap・副作用): div/rem(0判定の分岐は別に残る)、Call(再帰・ゼロ除算・無限ループ・将来のIO)、
+      # StoreLocal。未使用の文字列の割当てを消しても、観察できるのはGC統計だけで、値・trap・出力は変わらない。
       # 使われているか否かで判断し、除算は「除数が定数だから安全」とも判断しない(CLAUDE.md 第7節)。
       class DeadCode
         PASS = "dead-code"
-        MAY_TRAP = %i[div rem].freeze
 
         def initialize(context)
           @context = context
@@ -32,13 +34,7 @@ module Luma
 
         private
 
-        def removable?(instruction)
-          case instruction
-          when Const, Unary, Phi, Param then true
-          when Binary then !MAY_TRAP.include?(instruction.op)
-          else false
-          end
-        end
+        def removable?(instruction) = Effects.of(instruction).removable?
 
         def dead?(instruction, live) = removable?(instruction) && !live.include?(instruction.dest)
 

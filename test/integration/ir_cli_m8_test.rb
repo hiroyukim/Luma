@@ -15,7 +15,7 @@ class IRCLIM8Test < Minitest::Test
     assert_equal 0, code
     assert_equal "", err
     assert_match(/^hir program \(main = s\d+\)$/, out)
-    assert_match(/^types: t0=Int, t1=Bool, t2=Unit, t3=Never$/, out)
+    assert_match(/^types: t0=Int, t1=Bool, t2=Unit, t3=Never, t4=Ref\[String\]$/, out)
     assert_match(/^function gcd#s0\(a#s\d+: Int, b#s\d+: Int\) -> Int\(t0\)$/, out)
     assert_match(/call gcd#s0 : Int\(t0\) \[\d+,\d+\)/, out)
     assert_match(/logical and : Bool\(t1\)/, out)
@@ -57,7 +57,7 @@ class IRCLIM8Test < Minitest::Test
   def test_unsupported_syntax_gets_h001_and_exit_2_on_hir_ir_and_run
     Dir.mktmpdir do |dir|
       path = File.join(dir, "str.lm")
-      File.write(path, "def main: Int\n  s = \"a\"\n  1\nend\n")
+      File.write(path, "def main: Int\n  s = to_bytes(\"a\")\n  1\nend\n")
       [["hir", path], ["ir", path], ["run", path, "--via", "mir"]].each do |args|
         out, err, code = run_luma(*args)
         assert_equal 2, code, args.inspect

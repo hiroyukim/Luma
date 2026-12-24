@@ -24,7 +24,7 @@ module Luma
       def function_lines(function)
         @locals = function.locals.to_h { |local| [local.symbol, local] }
         params = function.params.map { |symbol| local_text(symbol, typed: true) }.join(", ")
-        ret = @types.name_of(function.return_type)
+        ret = @types.display_name(function.return_type)
         ssa = function.form == :ssa
         ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}#{' [ssa]' if ssa}",
          *(ssa ? [] : [locals_line(function)]),
@@ -40,7 +40,7 @@ module Luma
       def local_text(symbol, typed: false)
         local = @locals.fetch(symbol)
         text = "#{local.name}##{symbol}"
-        typed ? "#{text}: #{@types.name_of(local.type)}" : text
+        typed ? "#{text}: #{@types.display_name(local.type)}" : text
       end
 
       def block_lines(block, entry)
@@ -63,6 +63,16 @@ module Luma
         when Unary then "#{instruction.op} #{instruction.source}"
         when Binary then "#{instruction.op} #{instruction.left}, #{instruction.right}"
         when Call then "call #{instruction.name}##{instruction.callee}(#{instruction.arguments.join(', ')})"
+        else heap_text(instruction)
+        end
+      end
+
+      def heap_text(instruction)
+        case instruction
+        when NewString then "new_string #{instruction.value.inspect}"
+        when Concat then "concat #{instruction.parts.join(', ')}"
+        when ToS then "to_s #{instruction.source}"
+        when StrMeasure then "str_measure #{instruction.op} #{instruction.source}"
         end
       end
 
@@ -81,7 +91,7 @@ module Luma
         end
       end
 
-      def type(instruction) = @types.name_of(instruction.type)
+      def type(instruction) = @types.display_name(instruction.type)
     end
   end
 end

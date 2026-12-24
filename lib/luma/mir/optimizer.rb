@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "optimizer/log"
+require_relative "optimizer/effects"
 require_relative "optimizer/const_fold"
 require_relative "optimizer/unreachable_blocks"
 require_relative "optimizer/merge_blocks"

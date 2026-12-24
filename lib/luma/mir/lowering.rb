@@ -2,6 +2,7 @@
 
 require_relative "lowering_blocks"
 require_relative "lowering_control"
+require_relative "lowering_heap"
 
 module Luma
   module MIR
@@ -13,6 +14,7 @@ module Luma
     class Lowering
       include Blocks
       include Control
+      include HeapValues
 
       def lower(hir)
         @types = hir.types
@@ -50,7 +52,7 @@ module Luma
 
       def lower_expr(expr)
         case expr
-        when HIR::Const then define(Const, expr.span, type: expr.type, value: expr.value)
+        when HIR::Const then lower_const(expr)
         when HIR::LocalGet then define(LoadLocal, expr.span, type: expr.type, local: expr.symbol)
         when HIR::LocalSet then lower_set(expr)
         when HIR::Unary then define(Unary, expr.span, type: expr.type, op: expr.op, source: lower_expr(expr.operand))
@@ -67,6 +69,8 @@ module Luma
         when HIR::While then lower_while(expr)
         when HIR::Block then lower_block(expr)
         when HIR::Return then lower_return(expr)
+        when HIR::Interp then lower_interp(expr)
+        when HIR::BuiltinCall then lower_builtin(expr)
         end
       end
 

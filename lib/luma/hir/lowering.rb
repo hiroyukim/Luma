@@ -4,7 +4,7 @@ require_relative "lowering_statements"
 
 module Luma
   module HIR
-    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit、ローカル、算術・比較・短絡、if/while、
+    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)、ローカル、算術・比較・短絡、if/while、
     # トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
     # 型検査済みの入力を前提にするので、型の食い違いはここでは検査しない。
     class Lowering
@@ -93,14 +93,24 @@ module Luma
         node = typed.node
         type = type_id(typed.type, typed.span)
         case node
-        when AST::Int, AST::Bool then Const.new(value: node.value, type: type, span: node.span)
-        when AST::Unit then Const.new(value: UNIT, type: type, span: node.span)
+        when AST::Int, AST::Bool, AST::Unit, AST::Str, AST::Interp then lower_literal(typed, type)
         when AST::Var then LocalGet.new(symbol: local_symbol(node), type: type, span: node.span)
         when AST::Pos then lower_expr(typed.children.first)
         when AST::Neg then Unary.new(op: :neg, operand: lower_expr(typed.children.first), type: type, span: node.span)
         when AST::And, AST::Or then lower_logical(typed, type)
         when AST::Binary then lower_binary(typed, type)
         else lower_statement(typed, type)
+        end
+      end
+
+      # リテラルと文字列補間(ADR 0012)。文字列リテラルの値は復号済みの不変UTF-8文字列。
+      def lower_literal(typed, type)
+        node = typed.node
+        case node
+        when AST::Interp then Interp.new(parts: lower_all(typed.children), type: type, span: node.span)
+        when AST::Unit then Const.new(value: UNIT, type: type, span: node.span)
+        when AST::Str then Const.new(value: node.value.dup.freeze, type: type, span: node.span)
+        else Const.new(value: node.value, type: type, span: node.span)
         end
       end
 

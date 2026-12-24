@@ -5,6 +5,9 @@ module Luma
     class Lowering
       # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
       module Statements
+        BUILTINS = %w[bytesize scalar_count].freeze
+        SUPPORTED = "Int/Bool/Unit/String, locals, if/while, functions"
+
         private
 
         def lower_statement(typed, type)
@@ -47,17 +50,29 @@ module Luma
 
         def lower_call(typed, type)
           node = typed.node
+          return lower_builtin(typed, type) if BUILTINS.include?(node.name)
+
           unsupported!("call to builtin '#{node.name}'", node.span) if Builtins::FUNCTIONS.key?(node.name)
           unsupported!("call with a block or type arguments", node.span) if node.block || !node.type_args.empty?
+          lower_user_call(typed, type)
+        end
+
+        def lower_user_call(typed, type)
+          node = typed.node
           callee = @function_symbols[node.name] || unsupported!("call to '#{node.name}'", node.span)
-          Call.new(callee: callee, name: node.name, arguments: typed.children.map { |child| lower_expr(child) }.freeze,
-                   type: type, span: node.span)
+          Call.new(callee: callee, name: node.name, arguments: lower_all(typed.children), type: type, span: node.span)
+        end
+
+        # 現バイトコードで対応済みの、Bytesを使わない文字列の組込み(ADR 0012)。他の組込みは未対応。
+        def lower_builtin(typed, type)
+          BuiltinCall.new(name: typed.node.name, arguments: lower_all(typed.children), type: type,
+                          span: typed.node.span)
         end
 
         def unsupported!(what, span)
           raise CompileError, Diagnostic.new(
             code: "LUMA-H001", primary_span: span,
-            message: "#{what} is not supported by the HIR/MIR pipeline yet (Int/Bool/Unit, locals, if/while, functions)"
+            message: "#{what} is not supported by the HIR/MIR pipeline yet (#{SUPPORTED})"
           )
         end
       end
