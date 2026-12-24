@@ -47,4 +47,30 @@ class CLITest < Minitest::Test
     assert_equal 2, run_luma[2]
     assert_equal 2, run_luma("bogus")[2]
   end
+
+  def test_run_prints_value
+    out, err, code = run_luma("run", "examples/arithmetic.lm")
+    assert_equal 0, code
+    assert_equal "7\n", out
+    assert_equal "", err
+  end
+
+  def test_run_division_by_zero_is_trap_with_exit_code_one
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "zero.lm")
+      File.write(path, "1 + 4 / 0")
+      out, err, code = run_luma("run", path)
+      assert_equal 1, code
+      assert_equal "", out
+      assert_match(/zero\.lm:1:5: error\[LUMA-R001\]/, err)
+    end
+  end
+
+  def test_run_syntax_error_is_exit_code_two
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "bad.lm")
+      File.write(path, "1 +")
+      assert_equal 2, run_luma("run", path)[2]
+    end
+  end
 end

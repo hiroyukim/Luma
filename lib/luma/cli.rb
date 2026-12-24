@@ -4,11 +4,12 @@ require "json"
 require_relative "host/file_system"
 
 module Luma
-  # 終了コード: 成功0、コンパイル・CLI不正2(設計書10節)。
+  # 終了コード: 成功0、プログラムtrap1、コンパイル・CLI不正2(設計書10節)。
   class CLI
     USAGE = <<~TEXT
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]   (M1で実装予定。現在は未対応)
+             luma run <source.lm>
     TEXT
 
     def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new)
@@ -23,6 +24,7 @@ module Luma
       case command
       when "tokens" then with_source { |source, json| run_tokens(source, json) }
       when "ast" then not_implemented("ast", "M1")
+      when "run" then with_source { |source, _json| run_program(source) }
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
     end
@@ -50,6 +52,24 @@ module Luma
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
       2
+    end
+
+    # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。
+    def run_program(source)
+      ast = Parser.new(Lexer.new(source).tokens).parse
+      result = VM.new.run(Compiler.new.compile(ast))
+      return trap_exit(source, result.trap) if result.trapped?
+
+      @stdout.puts(result.value)
+      0
+    rescue CompileError => e
+      @stderr.puts(e.diagnostic.format(source))
+      2
+    end
+
+    def trap_exit(source, diagnostic)
+      @stderr.puts(diagnostic.format(source))
+      1
     end
 
     def print_tokens_text(source, tokens)
