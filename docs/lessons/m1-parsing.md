@@ -22,4 +22,4 @@ Luma::Parser.new(Luma::Lexer.new(source).tokens).parse.to_s
 - `(1 + 2`: LUMA-P002
 
 ## 制約
-M1は一つの式のみ。診断codeとノード名は暫定(ADR 0002)。`luma ast` コマンドは別Issue(#7)。
+M1は一つの式のみ。診断codeとノード名は暫定(ADR 0002)。`luma ast` コマンドは m1-ast-command.md。

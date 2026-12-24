@@ -35,13 +35,6 @@ class CLITest < Minitest::Test
     end
   end
 
-  def test_ast_is_reported_as_not_implemented
-    out, err, code = run_luma("ast", "examples/arithmetic.lm")
-    assert_equal 2, code
-    assert_equal "", out
-    assert_includes err, "not implemented"
-  end
-
   def test_missing_file_and_bad_usage
     assert_equal 2, run_luma("tokens", "no/such.lm")[2]
     assert_equal 2, run_luma[2]
