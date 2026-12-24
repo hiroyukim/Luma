@@ -1,0 +1,18 @@
+# 配列(ADR 0017)。`[1, 2, 3]` で作り、`values[i]` で読み、`push`/`set` で変更する。範囲外はtrap(LUMA-R003)。
+# 配列は参照で共有されるので、関数に渡して中身を変えられる。長さのAPIはまだ無いので、個数は呼出し側が持つ。
+def total(xs: Array[Int], n: Int): Int
+  i = 0
+  sum = 0
+  while i < n
+    sum = sum + xs[i]
+    i = i + 1
+  end
+  sum
+end
+
+def main: Int
+  values = [10, 20, 30]
+  values.push(40)
+  values.set(0, 0)
+  total(values, 4)
+end

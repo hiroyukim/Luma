@@ -10,6 +10,10 @@ module Luma
     end
 
     # traceの値スタック表示用。例: User("Ada", 30)
-    def to_s = "#{type_name}(#{fields.map { |f| f.is_a?(String) ? f.inspect : f.to_s }.join(', ')})"
+    def to_s = "#{type_name}(#{fields.map { |f| field_text(f) }.join(', ')})"
+
+    private
+
+    def field_text(field) = field.is_a?(String) || field.is_a?(Array) ? Builtins.show(field) : field.to_s
   end
 end

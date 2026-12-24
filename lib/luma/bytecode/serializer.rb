@@ -28,6 +28,7 @@ module Luma
           format: FORMAT, format_version: FORMAT_VERSION, top_locals: program.top_locals,
           constants: program.constants.map { |c| Encoder.constant(c) },
           structs: program.structs.map { |s| Encoder.struct_type(s) },
+          array_types: program.array_types.map(&:to_s),
           functions: program.functions.map { |f| Encoder.function(f) },
           instructions: program.instructions.each_with_index.map { |ins, i| Encoder.instruction(ins, program.spans[i]) }
         }

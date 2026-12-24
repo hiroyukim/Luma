@@ -2,6 +2,7 @@
 
 require_relative "struct_effects"
 require_relative "text_effects"
+require_relative "array_effects"
 
 module Luma
   module Bytecode
@@ -10,6 +11,7 @@ module Luma
       module Effects
         include StructEffects
         include TextEffects
+        include ArrayEffects
 
         ORDERING = %i[LT LE GT GE].freeze
         EQUALITY = %i[EQ NE].freeze
@@ -58,6 +60,7 @@ module Luma
           case instruction.opcode
           when *TextEffects::OPCODES then text_op(index, instruction, stack)
           when *StructEffects::OPCODES then struct_op(index, instruction, stack)
+          when *ArrayEffects::OPCODES then array_op(index, instruction, stack)
           else arithmetic(index, instruction.opcode, stack)
           end
         end
@@ -68,14 +71,16 @@ module Luma
 
           left = pop(index, stack, opcode)
           if EQUALITY.include?(opcode)
-            same = left == right && left != :Unit && !struct_type?(left) # 構造体は比較できない(ADR 0013)
-            fail_at(index, "LUMA-V012", "#{opcode} compares #{left} with #{right}") unless same
+            fail_at(index, "LUMA-V012", "#{opcode} compares #{left} with #{right}") unless comparable?(left, right)
           else
             expect(index, left, :Int, "left operand of #{opcode}")
             expect(index, right, :Int, "right operand of #{opcode}")
           end
           stack.push((ORDERING + EQUALITY).include?(opcode) ? :Bool : :Int)
         end
+
+        # Unit・構造体・配列は比較できない(ADR 0013・0017)。
+        def comparable?(left, right) = left == right && left != :Unit && !struct_type?(left) && !Types.array?(left)
 
         def unary(index, operand, stack)
           expect(index, operand, :Int, "operand of NEG")

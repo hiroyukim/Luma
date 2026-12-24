@@ -32,8 +32,18 @@ module Luma
             spans: instructions.map { |h| decode_span(h) },
             functions: list(document, "functions").each_with_index.map { |h, i| decode_function(h, i) },
             top_locals: natural(document, "top_locals", "top_locals"),
-            structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) }
+            structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) },
+            array_types: decode_array_types(document)
           )
+        end
+
+        # 配列型表(ADR 0017)。キーが無い文書は空の表として読む(後から足した互換の項目)。
+        def decode_array_types(document)
+          return [] unless document.key?("array_types")
+
+          types = list(document, "array_types")
+          malformed("array_types must be strings") unless types.all?(String)
+          types.map { |type| type_symbol(type) }
         end
 
         # JSON::NestingErrorはParserErrorの下位クラス。

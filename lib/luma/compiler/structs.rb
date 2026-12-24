@@ -7,7 +7,7 @@ module Luma
       private
 
       def struct_type(definition)
-        fields = definition.fields.map { |f| [f.name, TypeChecker.type_symbol(f.type.name)] }
+        fields = definition.fields.map { |f| [f.name, TypeChecker.type_symbol(f.type)] }
         Bytecode::StructType.new(name: definition.name, fields: fields)
       end
 

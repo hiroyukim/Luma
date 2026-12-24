@@ -31,6 +31,12 @@ module Luma
       new(Diagnostic.new(code: "LUMA-R001", message: "division by zero (#{operator})", primary_span: span))
     end
 
+    # 配列の添字(読み出しと set)が範囲外。位置は添字式または呼出し式全体(ADR 0017)。
+    def self.index_out_of_range(span, index, length)
+      new(Diagnostic.new(code: "LUMA-R003", message: "array index #{index} is out of range (length #{length})",
+                         primary_span: span))
+    end
+
     # 再帰が上限に達した呼出し式のSpanで報告する(ADR 0008-6)。
     def self.stack_overflow(span)
       new(Diagnostic.new(code: "LUMA-R002", message: "stack overflow: call depth exceeds #{MAX_CALL_DEPTH}",

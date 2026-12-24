@@ -25,7 +25,9 @@ module Luma
         heap.stats.cycles.each_with_index { |cycle, i| @stderr.puts("gc[#{i}]: #{cycle}") }
       end
 
-      def format_value(value) = value == UNIT ? "()" : value.to_s
+      def format_value(value) = value.is_a?(Array) ? Builtins.show(value) : display_value(value)
+
+      def display_value(value) = value == UNIT ? "()" : value.to_s
 
       def trap_exit(source, diagnostic)
         @stderr.puts(diagnostic_text(diagnostic, source))

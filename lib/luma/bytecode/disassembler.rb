@@ -11,6 +11,7 @@ module Luma
         lines = ["format_version #{Serializer::FORMAT_VERSION}", "top_locals #{program.top_locals}"]
         lines += program.constants.each_with_index.map { |c, i| "constant #{i}: #{constant_text(c)}" }
         lines += program.structs.map { |s| struct_text(s) }
+        lines += program.array_types.each_with_index.map { |t, i| "array_type #{i}: #{t}" }
         lines += program.functions.each_with_index.map { |f, i| function_text(f, i) }
         lines << "code:"
         "#{(lines + code_lines(program, source)).join("\n")}\n"

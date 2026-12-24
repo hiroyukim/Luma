@@ -48,7 +48,18 @@ module Luma
 
       def parse_type
         name = expect(:identifier, "type name")
-        AST::TypeRef.new(name: name.lexeme, span: name.span)
+        return AST::TypeRef.new(name: name.lexeme, span: name.span) unless @tokens[@pos].type == :lbracket
+
+        parse_type_arguments(name)
+      end
+
+      # `Array[Int]` の `[` から `]` まで。型の位置の `[ ]` は添字ではなく型の構文(ADR 0016)。
+      def parse_type_arguments(name)
+        advance
+        @paren_depth += 1
+        args = [parse_type]
+        close = close_bracket("type arguments")
+        AST::TypeRef.new(name: name.lexeme, args: args, span: join(name.span, close.span))
       end
     end
   end

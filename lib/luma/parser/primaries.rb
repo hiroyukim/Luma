@@ -23,6 +23,7 @@ module Luma
         when :identifier then parse_name
         when :if then in_body { parse_if(advance) }
         when :lparen then parse_group
+        when :lbracket then parse_array_literal
         else error("LUMA-P001", "expected expression but found #{describe(token)}", token)
         end
       end
@@ -72,6 +73,19 @@ module Luma
         end
         close = close_paren("call")
         AST::Call.new(name: name.lexeme, arguments: args, span: join(name.span, close.span))
+      end
+
+      # 配列リテラル `[e1, e2]`。`[` の内部の改行は継続する(設計書3.6)。末尾のカンマは許さない。
+      def parse_array_literal
+        open = advance
+        @paren_depth += 1
+        elements = []
+        unless peek.type == :rbracket
+          elements << parse_expression
+          elements << parse_expression while accept?(:comma)
+        end
+        close = close_bracket("array literal")
+        AST::ArrayLit.new(elements: elements, span: join(open.span, close.span))
       end
 
       # `if`/`elsif` から `end` まで。elsifは else 側に入れた入れ子のIfとして表し、endは最も内側が消費する。

@@ -60,3 +60,4 @@ end
 require_relative "ast/syntax"
 require_relative "ast/text"
 require_relative "ast/structs"
+require_relative "ast/arrays"

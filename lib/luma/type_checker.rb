@@ -4,6 +4,7 @@ require_relative "typecheck/typed_node"
 require_relative "typecheck/statements"
 require_relative "typecheck/expressions"
 require_relative "typecheck/structs"
+require_relative "typecheck/arrays"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -15,9 +16,15 @@ module Luma
     TYPES = { "Int" => :Int, "Bool" => :Bool, "Unit" => :Unit, "String" => :String, "Bytes" => :Bytes }.freeze
 
     include Structs
+    include Arrays
 
     # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
-    def self.type_symbol(name) = TYPES.fetch(name) { name.to_sym }
+    # 型注釈(TypeRef)から型の記号へ。配列は `Array[T]` を :"Array[T]" にする(ADR 0017)。検査済みの注釈だけを渡す。
+    def self.type_symbol(type_ref)
+      return Types.array_of(type_symbol(type_ref.args.first)) if type_ref.name == "Array"
+
+      TYPES.fetch(type_ref.name) { type_ref.name.to_sym }
+    end
 
     Signature = Struct.new(:params, :return_type)
 
@@ -50,6 +57,7 @@ module Luma
     end
 
     def resolve_type(type_ref)
+      return resolve_array_type(type_ref) if type_ref.name == "Array" || type_ref.args.any?
       return TYPES.fetch(type_ref.name) if TYPES.key?(type_ref.name)
       return type_ref.name.to_sym if @structs.key?(type_ref.name)
 

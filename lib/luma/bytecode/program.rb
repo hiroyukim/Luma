@@ -35,14 +35,17 @@ module Luma
     # バイトコード列・定数表・命令ごとのSpan表。spansはinstructionsと同じ長さで、i番目の命令の由来を示す。
     # 先頭から最初の関数のentryまでが「入口コード」で、HALTで終わる。式モードでは式そのもの、
     # 関数モードでは `CALL main; HALT`。top_localsは入口コードが使うローカルslot数。
-    Program = Struct.new(:instructions, :constants, :spans, :functions, :top_locals, :structs, keyword_init: true) do
-      def initialize(instructions:, constants:, spans:, functions: [], top_locals: 0, structs: []) # rubocop:disable Metrics/ParameterLists -- 表の数だけ必要
+    # array_types は配列型の記号(:"Array[Int]" など)の表で、NEW_ARRAY が空配列の型を持つために参照する(ADR 0017)。
+    Program = Struct.new(:instructions, :constants, :spans, :functions, :top_locals, :structs, :array_types,
+                         keyword_init: true) do
+      def initialize(instructions:, constants:, spans:, functions: [], top_locals: 0, structs: [], array_types: []) # rubocop:disable Metrics/ParameterLists -- 表の数だけ必要
         super
         instructions.freeze
         constants.freeze
         spans.freeze
         functions.freeze
         structs.freeze
+        array_types.freeze
         freeze
       end
 

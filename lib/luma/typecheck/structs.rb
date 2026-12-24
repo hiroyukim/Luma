@@ -7,7 +7,7 @@ module Luma
       # fieldsは宣言順の {フィールド名 => 型}。
       StructInfo = Struct.new(:fields)
 
-      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never].freeze
+      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array].freeze
       RESERVED_FIELD_NAMES = ["new"].freeze
 
       private
@@ -41,7 +41,7 @@ module Luma
         case node
         when AST::StructNew then check_struct_new(node)
         when AST::FieldGet then check_field_get(node)
-        else raise ArgumentError, "unknown AST node: #{node.class}"
+        else check_array_expr(node)
         end
       end
 

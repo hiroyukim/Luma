@@ -18,7 +18,7 @@ module Luma
           when :target then check_target(index, operand, region)
           when :count then check_count(instruction, index)
           when :call then check_call_operand(operand, index)
-          else check_struct_operand(instruction, index, kind) # :struct と :field(ADR 0013)
+          else check_compound_operand(instruction, index, kind) # :struct と :field(ADR 0013)、:array(ADR 0017)
           end
         end
 
@@ -27,6 +27,12 @@ module Luma
           return if operand.is_a?(Integer) && operand >= 0 && operand < limit
 
           fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} is outside #{what}")
+        end
+
+        def check_compound_operand(instruction, index, kind)
+          return check_array_operand(instruction.operand, index) if kind == :array
+
+          check_struct_operand(instruction, index, kind)
         end
 
         # NEW_STRUCTは構造体表の添字、GET_FIELDは [構造体表の添字, フィールドの添字]。
@@ -42,6 +48,15 @@ module Luma
 
           struct = @program.structs[operand[0]] if operand[0] >= 0
           !struct.nil? && operand[1].between?(0, struct.fields.length - 1)
+        end
+
+        # NEW_ARRAYは [配列型表の添字, 要素数]。要素数は0以上(ADR 0017)。
+        def check_array_operand(operand, index)
+          valid = operand.is_a?(Array) && operand.length == 2 && operand.all?(Integer) &&
+                  operand[0].between?(0, @program.array_types.length - 1) && operand[1] >= 0
+          return if valid
+
+          fail_at(index, "LUMA-V002", "NEW_ARRAY operand #{operand.inspect} is not [array type, count]")
         end
 
         # CONCATの部分の個数。1以上の整数。

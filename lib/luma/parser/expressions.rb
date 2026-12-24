@@ -56,15 +56,44 @@ module Luma
         error("LUMA-P007", "comparison operators do not chain; add parentheses", chained)
       end
 
-      # 後置のフィールド参照 `expr.name`。左結合で、単項より強く結びつく(ADR 0013)。
+      # 後置のフィールド参照 `expr.name`、メソッド呼出し `expr.name(args)`、添字 `expr[index]`。
+      # 左結合で、単項より強く結びつく(ADR 0013・0016・0017)。
       def parse_postfix
         node = parse_primary
-        while peek.type == :dot
-          advance
-          name = expect(:identifier, "field name after '.'")
-          node = AST::FieldGet.new(object: node, name: name.lexeme, span: join(node.span, name.span))
+        loop do
+          case peek.type
+          when :dot then node = parse_member(node)
+          when :lbracket then node = parse_index(node)
+          else return node
+          end
         end
-        node
+      end
+
+      # `.name` の直後(同じ行)に `(` があればメソッド呼出し、無ければフィールド参照。
+      def parse_member(object)
+        advance
+        name = expect(:identifier, "field name after '.'")
+        return AST::FieldGet.new(object: object, name: name.lexeme, span: join(object.span, name.span)) unless
+          @tokens[@pos].type == :lparen
+
+        advance
+        @paren_depth += 1
+        args = []
+        unless peek.type == :rparen
+          args << parse_expression
+          args << parse_expression while accept?(:comma)
+        end
+        close = close_paren("method call")
+        AST::MethodCall.new(object: object, name: name.lexeme, arguments: args, span: join(object.span, close.span))
+      end
+
+      # ParserはIndexとして読み、添字か型適用かは型検査が名前解決で決める(ADR 0016)。
+      def parse_index(object)
+        advance
+        @paren_depth += 1
+        index = parse_expression
+        close = close_bracket("index")
+        AST::Index.new(object: object, index: index, span: join(object.span, close.span))
       end
 
       def parse_unary
