@@ -32,7 +32,7 @@ tools: Agent, Read, Bash, Glob, Grep
 0. **暫定ADRの自動承認（pushの前に1コミットで行う）。** 状態が「暫定(ユーザー承認待ち…)」のADRは、次の3つをすべて満たしていれば、状態の行を「承認済み(日付、luma-cycleが自動承認。ユーザー委任)」に更新する。本文は変えない。
    - テスト（0 failures・0 errors・0 skips）と RuboCop（指摘なし）が通っている。
    - CIが成功している、または、このpushでCIが成功する見込みである（push後のCIが失敗した場合は、承認のコミットを取り消さず、報告に失敗を明記する）。
-   - 大幅な性能低下がない。マージ前のmain(今回の実行の開始時点のコミット、`git rev-parse` で控えておく)を基準に、メインのチェックアウトで `ruby bench/run.rb --baseline-ref <開始時点のコミット>` を実行する(gemが無い場合は `BUNDLE_PATH` を指定する)。終了コード0なら低下なし、1なら大幅な低下(テスト全体または `examples/*.lm` の `luma run` が1.5倍超)。出力の測定値を報告に含める。1の場合は承認せず報告する。
+   - 大幅な性能低下がない。マージ前のmain(今回の実行の開始時点のコミット、`git rev-parse` で控えておく)を基準に、メインのチェックアウトで `ruby bench/run.rb --baseline-ref <開始時点のコミット>` を実行する(gemが無い場合は `BUNDLE_PATH` を指定する)。終了コード0なら低下なし、1なら大幅な低下(`bench/workloads/*.lm` または `examples/*.lm` の `luma run` が基準の1.5倍超)。テストの所要時間は参考値で、判定に含めない。出力の測定値を報告に含める。1の場合は承認せず報告する。
    満たさないADRは承認せず、理由を報告に書く。ただし、ADRの承認は、`needs-decision` ラベルの除去や、`needs-decision` のIssueのクローズを意味しない（これらは全項目が決定済みのときだけ、2の規則で行う）。`docs/spec/` は編集しない。承認したADRの一覧を、報告に含める。
 1. `git push origin main`（fast-forwardのみ。rejectedなら `git fetch` して状況を報告し、forceしない）。
 2. pushしたコミットに含まれるIssue、および、すでにmainに実装済みで受け入れ条件を満たしているのに開いたままのIssue（本文の受け入れ条件と `git log`、テストで確認する）のうち、受け入れ条件を満たしたものを `gh issue close <番号> --comment "main <hash> に反映済み"` でクローズする。`needs-decision` が付いたままのIssueと、受け入れ条件が一部未達のIssueはクローズしない。決定の記録だけのIssue（`[仕様確認]`）は、全項目がADRで決定済みで、`needs-decision` が外れていればクローズする。
