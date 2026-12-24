@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module Luma
+  module HIR
+    class Lowering
+      # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
+      module Statements
+        private
+
+        def lower_statement(typed, type)
+          node = typed.node
+          case node
+          when AST::Assign, AST::Declare then lower_set(typed, type)
+          when AST::If then lower_if(typed, type)
+          when AST::While then lower_while(typed, type)
+          when AST::Return then lower_return(typed, type)
+          when AST::Block then Block.new(statements: lower_all(typed.children), type: type, span: node.span)
+          when AST::Call then lower_call(typed, type)
+          else unsupported!(node.class.name.split("::").last, node.span)
+          end
+        end
+
+        def lower_all(typed_nodes) = typed_nodes.map { |child| lower_expr(child) }.freeze
+
+        def lower_while(typed, type)
+          condition, body = lower_all(typed.children)
+          While.new(condition: condition, body: body, type: type, span: typed.span)
+        end
+
+        def lower_return(typed, type)
+          value = typed.children.first && lower_expr(typed.children.first)
+          Return.new(value: value, type: type, span: typed.span)
+        end
+
+        # 値を先に下げてから名前を束縛する(`x = x + 1` の右辺は、古い束縛を読む)。
+        def lower_set(typed, type)
+          value = lower_expr(typed.children.first)
+          value_type = typed.children.first.type == :Never ? :Unit : typed.children.first.type
+          symbol = local_for(typed.node.name, type_id(value_type, typed.span))
+          LocalSet.new(symbol: symbol, value: value, type: type, span: typed.span)
+        end
+
+        def lower_if(typed, type)
+          condition, then_branch, else_branch = typed.children.map { |child| lower_expr(child) if child }
+          If.new(condition: condition, then_branch: then_branch, else_branch: else_branch, type: type, span: typed.span)
+        end
+
+        def lower_call(typed, type)
+          node = typed.node
+          unsupported!("call to builtin '#{node.name}'", node.span) if Builtins::FUNCTIONS.key?(node.name)
+          unsupported!("call with a block or type arguments", node.span) if node.block || !node.type_args.empty?
+          callee = @function_symbols[node.name] || unsupported!("call to '#{node.name}'", node.span)
+          Call.new(callee: callee, name: node.name, arguments: typed.children.map { |child| lower_expr(child) }.freeze,
+                   type: type, span: node.span)
+        end
+
+        def unsupported!(what, span)
+          raise CompileError, Diagnostic.new(
+            code: "LUMA-H001", primary_span: span,
+            message: "#{what} is not supported by the HIR/MIR pipeline yet (Int/Bool/Unit, locals, if/while, functions)"
+          )
+        end
+      end
+    end
+  end
+end

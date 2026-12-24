@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module Luma
+  module HIR
+    # HIRの観察用の表示(`luma hir`)。インデントで式の木を示し、各行に型(TypeIdと名前)とバイト範囲を付ける。
+    # 例: `binary add : Int(t0) [4,9)`。名前は `x#s2` のように、SymbolIdと対で出す。
+    class Printer
+      def print(program)
+        @types = program.types
+        lines = ["hir program (main = #{program.main})", "types: #{type_list}"]
+        program.functions.each { |function| lines.concat(function_lines(function)) }
+        "#{lines.join("\n")}\n"
+      end
+
+      private
+
+      def type_list = @types.entries.map { |id, name| "#{id}=#{name}" }.join(", ")
+
+      def function_lines(function)
+        names = function.locals.to_h { |local| [local.symbol, local] }
+        @names = names
+        params = function.params.map { |symbol| local_text(symbol, with_type: true) }.join(", ")
+        header = "function #{function.name}##{function.symbol}(#{params}) -> #{type_text(function.return_type)}"
+        locals = function.locals.map { |local| local_text(local.symbol, with_type: true) }.join(", ")
+        [header, "  locals: #{locals.empty? ? '(none)' : locals}", "  body:", *expr_lines(function.body, 2)]
+      end
+
+      def local_text(symbol, with_type: false)
+        local = @names.fetch(symbol)
+        text = "#{local.name}##{symbol}"
+        with_type ? "#{text}: #{@types.name_of(local.type)}" : text
+      end
+
+      def type_text(type) = "#{@types.name_of(type)}(#{type})"
+
+      def expr_lines(expr, depth)
+        label, children = describe(expr)
+        head = "#{'  ' * depth}#{label} : #{type_text(expr.type)} [#{expr.span.start_byte},#{expr.span.end_byte})"
+        [head, *children.flat_map { |child| expr_lines(child, depth + 1) }]
+      end
+
+      # [ノードの見出し, 子の式の列]
+      def describe(expr)
+        case expr
+        when Const then ["const #{expr.value == UNIT ? '()' : expr.value}", []]
+        when LocalGet then ["local.get #{local_text(expr.symbol)}", []]
+        when LocalSet then ["local.set #{local_text(expr.symbol)}", [expr.value]]
+        when Call then ["call #{expr.name}##{expr.callee}", expr.arguments]
+        else describe_compound(expr)
+        end
+      end
+
+      def describe_compound(expr)
+        case expr
+        when Unary then ["unary #{expr.op}", [expr.operand]]
+        when Binary then ["binary #{expr.op}", [expr.left, expr.right]]
+        when Logical then ["logical #{expr.op}", [expr.left, expr.right]]
+        when If then ["if", [expr.condition, expr.then_branch, expr.else_branch].compact]
+        when While then ["while", [expr.condition, expr.body]]
+        when Block then ["block", expr.statements]
+        when Return then ["return", [expr.value].compact]
+        end
+      end
+    end
+  end
+end

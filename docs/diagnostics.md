@@ -91,6 +91,15 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |
+| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(文字列、構造体、列挙型、配列、ジェネリクス、`do` ブロック、`defer`、組込み関数、`interface`/`impl`/`module` など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027) |
+| LUMA-M001 | MIR検証 | ブロックに終端(jump/branch/return/trap)が無い(ADR 0027) |
+| LUMA-M002 | MIR検証 | entryから到達できないブロックがある(ADR 0027) |
+| LUMA-M003 | MIR検証 | jump/branchの先、またはentryのブロックが存在しない(ADR 0027) |
+| LUMA-M004 | MIR検証 | 値(ValueId)を、全経路で定義される前に使っている(ADR 0027) |
+| LUMA-M005 | MIR検証 | 同じValueIdを2回定義している(ADR 0027) |
+| LUMA-M006 | MIR検証 | 同じBlockIdのブロックが2つある(ADR 0027) |
+| LUMA-M007 | MIR検証 | 存在しないローカル・関数・エントリ関数への参照、呼出しの引数個数の不一致(ADR 0027) |
+| LUMA-M008 | MIR検証 | 型の不一致(branchの条件がBoolでない、returnの値が戻り型でない、代入先・引数の型違い)(ADR 0027) |
 
 L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッセージが正。ここでは区分のみ示す。
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。

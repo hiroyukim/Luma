@@ -1,0 +1,19 @@
+# M8の例: HIR・MIRで観察できる範囲(Int/Bool、ローカル、if/while、関数、短絡、%)。
+# luma hir examples/mir.lm / luma ir examples/mir.lm / luma run examples/mir.lm --via mir
+def gcd(a: Int, b: Int): Int
+  while b != 0
+    t = b
+    b = a % b
+    a = t
+  end
+  a
+end
+
+def main: Int
+  x = if gcd(48, 18) > 3 && true
+    1
+  else
+    2
+  end
+  x + gcd(48, 18)
+end
