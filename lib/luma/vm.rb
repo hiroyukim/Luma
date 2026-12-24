@@ -25,7 +25,7 @@ module Luma
 
     # baseは呼出し時(引数を取り出した後)の値スタックの深さ。RETURN_UNWINDが、これより上の値を捨てるのに使う。
     # defersは登録済みのdefer(Deferred)の列で、末尾が最後に登録したもの。parkedは、deferの本体の実行中に
-    # 退避している本来のローカル(GCのルートとして数える)。
+    # 退避している本来のローカル(GCのルートとして数える)。どちらも、使うまでnil(呼出しごとの割当てを避ける)。
     Frame = Struct.new(:function, :locals, :return_pc, :base, :defers, :parked)
 
     # 登録されたdeferの本体の入口と、登録時点のローカルの写し(参照は共有、ObjRefはそのまま)。
@@ -35,8 +35,6 @@ module Luma
     ARITHMETIC = {
       ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
-
-    BUILTINS = (%i[TO_S STR_BYTESIZE STR_SCALARS STR_TO_BYTES BYTES_SIZE] + Builtins::HOST_OPCODES).freeze
 
     COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET
                   NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
@@ -95,20 +93,21 @@ module Luma
     # 値を計算する命令を実行し、次の命令番号(直後)を返す。
     def data(program, ins, index)
       case ins.opcode
+      when :CONST then push(load_constant(program.constants.fetch(ins.operand)))
       when :NEG then push(-@stack.pop)
       when :ADD, :SUB, :MUL, :EQ, :NE, :LT, :LE, :GT, :GE then binary(ARITHMETIC.fetch(ins.opcode))
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
       when :CONCAT then concat(ins.operand)
       when *COMPOUND then compound_op(program, ins, index)
-      when *BUILTINS then builtin(ins.opcode, program.spans[index])
-      else local_or_pop(program, ins)
+      when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE, :RES_OPEN, :RES_CLOSE
+        builtin(ins.opcode, program, index)
+      else local_or_pop(ins)
       end
       index + 1
     end
 
-    def local_or_pop(program, ins)
+    def local_or_pop(ins)
       case ins.opcode
-      when :CONST then push(load_constant(program.constants.fetch(ins.operand)))
       when :LOAD_LOCAL then push(@frames.last.locals.fetch(ins.operand))
       when :STORE_LOCAL then @frames.last.locals[ins.operand] = @stack.pop
       when :POP then @stack.pop

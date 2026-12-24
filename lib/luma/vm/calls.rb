@@ -6,7 +6,7 @@ module Luma
     module Calls
       private
 
-      def new_frame(function, locals, return_pc, base) = Frame.new(function, locals, return_pc, base, [], [])
+      def new_frame(function, locals, return_pc, base) = Frame.new(function, locals, return_pc, base)
 
       # 引数を値スタックから取ってローカルのslot 0.. に置き、戻り先を保存して関数の入口へ進む。
       def call(program, ins, index)

@@ -22,8 +22,8 @@ module Luma
       # ローカルに加えて、登録済みdeferのローカルの写しと、deferの本体の実行中に退避している本来のローカル。
       def frame_roots(frame, &block)
         frame.locals.each(&block)
-        frame.defers.each { |deferred| deferred.locals.each(&block) }
-        frame.parked.each { |locals| locals.each(&block) }
+        frame.defers&.each { |deferred| deferred.locals.each(&block) }
+        frame.parked&.each { |locals| locals.each(&block) }
       end
     end
   end

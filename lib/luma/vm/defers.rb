@@ -10,7 +10,7 @@ module Luma
       # 登録時点のローカルの写しと本体の入口を残し、本体を飛ばして続ける(本体は関数の終了時に実行する)。
       def register_defer(ins, index)
         frame = @frames.last
-        frame.defers << Deferred.new(index + 1, frame.locals.dup)
+        (frame.defers ||= []) << Deferred.new(index + 1, frame.locals.dup)
         ins.operand + 1
       end
 
@@ -40,7 +40,7 @@ module Luma
       # 無ければ最初に起きた追加のtrap)に付加して返す。失敗が無ければnil。
       def run_defers(program, frame, failure)
         depth = @frames.length # frameはこの時点の先頭。本体から呼ばれた関数のフレームは、これより上に積まれる
-        until frame.defers.empty?
+        until frame.defers.nil? || frame.defers.empty?
           deferred = frame.defers.pop
           height = @stack.length
           begin
@@ -56,7 +56,7 @@ module Luma
 
       # 本体を、登録時のローカルの写しをフレームのローカルとして、DEFER_ENDまで実行する。
       def run_defer_body(program, frame, deferred)
-        frame.parked << frame.locals
+        (frame.parked ||= []) << frame.locals
         frame.locals = deferred.locals
         pc = deferred.entry
         pc = step(program, pc) until program.instructions[pc].opcode == :DEFER_END
