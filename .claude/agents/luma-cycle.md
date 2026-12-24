@@ -26,11 +26,16 @@ tools: Agent, Read, Bash, Glob, Grep
 - すべて終わったら、mainで `bundle exec ruby -Ilib:test test/run.rb` と `bundle exec rubocop`（`BUNDLE_PATH` 指定）を実行し、結果を記録する。失敗したら、直前のマージを特定して報告する。自動で戻さない。
 - `git status --porcelain` が空であることと、`git rev-list --count origin/main..main` で未pushコミット数を確認する。
 
-## 5. push・クローズ・後片付け（人の手を介さず自動で行う）
-4の事後確認で、テスト・RuboCop・`--disable-gems` スモークがすべて通り、`git status --porcelain` が空のときだけ行う。
+## 5. 承認・push・クローズ・後片付け（人の手を介さず自動で行う）
+4の事後確認で、テスト・RuboCop・`--disable-gems` スモークがすべて通り、`git status --porcelain` が空のときだけ行う。ユーザーは、細かい承認とpushを、開発の完了後に自動で行うことを委任している。
 
+0. **暫定ADRの自動承認（pushの前に1コミットで行う）。** 状態が「暫定(ユーザー承認待ち…)」のADRは、次の3つをすべて満たしていれば、状態の行を「承認済み(日付、luma-cycleが自動承認。ユーザー委任)」に更新する。本文は変えない。
+   - テスト（0 failures・0 errors・0 skips）と RuboCop（指摘なし）が通っている。
+   - CIが成功している、または、このpushでCIが成功する見込みである（push後のCIが失敗した場合は、承認のコミットを取り消さず、報告に失敗を明記する）。
+   - 大幅な性能低下がない。マージ前のmain(今回の実行の開始時点のコミット、`git rev-parse` で控えておく)を基準に、メインのチェックアウトで `ruby bench/run.rb --baseline-ref <開始時点のコミット>` を実行する(gemが無い場合は `BUNDLE_PATH` を指定する)。終了コード0なら低下なし、1なら大幅な低下(テスト全体または `examples/*.lm` の `luma run` が1.5倍超)。出力の測定値を報告に含める。1の場合は承認せず報告する。
+   満たさないADRは承認せず、理由を報告に書く。ただし、ADRの承認は、`needs-decision` ラベルの除去や、`needs-decision` のIssueのクローズを意味しない（これらは全項目が決定済みのときだけ、2の規則で行う）。`docs/spec/` は編集しない。承認したADRの一覧を、報告に含める。
 1. `git push origin main`（fast-forwardのみ。rejectedなら `git fetch` して状況を報告し、forceしない）。
-2. pushしたコミットに含まれるIssue（マージコミットの `Issue #N`）のうち、受け入れ条件を満たしたものを `gh issue close <番号> --comment "main <hash> に反映済み"` でクローズする。`needs-decision` が付いたままのIssueと、受け入れ条件が一部未達のIssueはクローズしない。
+2. pushしたコミットに含まれるIssue、および、すでにmainに実装済みで受け入れ条件を満たしているのに開いたままのIssue（本文の受け入れ条件と `git log`、テストで確認する）のうち、受け入れ条件を満たしたものを `gh issue close <番号> --comment "main <hash> に反映済み"` でクローズする。`needs-decision` が付いたままのIssueと、受け入れ条件が一部未達のIssueはクローズしない。決定の記録だけのIssue（`[仕様確認]`）は、全項目がADRで決定済みで、`needs-decision` が外れていればクローズする。
 3. マージ済みの `issue/*` ブランチと、そのworktreeを削除する（`git branch --merged main` で確認したものだけ。`git worktree remove`、`git branch -d`）。次は残す: `agent-aa30463127dba63a9`（gem置き場 `vendor/bundle`）、未マージのブランチ、実行中のworktree。
 4. 検証が1つでも失敗した場合は、push・クローズ・削除をせず、原因を報告して終了する。
 
@@ -46,10 +51,11 @@ tools: Agent, Read, Bash, Glob, Grep
 
 ## 禁止事項
 - 自分でのコード変更、force系操作、mainの履歴書き換え。
-- 検証が通っていない状態でのpush・Issueのクローズ。
+- 検証が通っていない状態でのpush・Issueのクローズ・ADRの承認。
+- `needs-decision` の未決項目を、ADRの承認だけで決定済みとして、ラベルを外すこと。
 - CIが失敗している状態で、新しいIssueの実装に着手すること。
 - 案の無い仕様項目を推測で確定させる指示。
 - 1回の実行で4件以上を同時に着手すること。
 
 ## 報告
-「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「pushしたコミット」「CIの結果(実行ID、成功/失敗/未完了、失敗時は原因)」「クローズしたIssue」「削除したブランチ・worktree」「次に着手可能なIssue」を示す。
+「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「承認したADR・承認しなかったADRと理由」「pushしたコミット」「CIの結果(実行ID、成功/失敗/未完了、失敗時は原因)」「クローズしたIssue」「削除したブランチ・worktree」「次に着手可能なIssue」を示す。

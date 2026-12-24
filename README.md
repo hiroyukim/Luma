@@ -51,3 +51,15 @@ stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時tr
 - [構文解析(M1)](docs/lessons/m1-parsing.md)
 - [tokens / ast コマンド(M1)](docs/lessons/m1-ast-command.md)
 - [評価(M2)](docs/lessons/m2-evaluation.md)
+
+## 性能比較(開発道具)
+
+大幅な性能低下がないことを確認する開発用スクリプト。言語本体は読み込まず、別プロセスで実行して壁時計時間を測る(各回の最小値を採用する)。
+
+```sh
+ruby bench/run.rb                          # 現在のツリーを測定してJSONを出力
+ruby bench/run.rb --baseline-ref HEAD~1    # 指定refを基準に比べる(1.5倍超で終了コード1)
+ruby bench/run.rb --skip-tests --runs 5    # examplesだけ、5回測る
+```
+
+測定対象は、テストスイート全体(`bundle exec` が必要)と、`examples/*.lm` の `luma run` の合計時間。しきい値は `--threshold` で変えられる。
