@@ -54,6 +54,7 @@ module Luma
 
     def check(program)
       @warnings = []
+      program = Resolver.new.resolve(program) # モジュールを平らにし、修飾名を解決する(ADR 0023)
       collect_declarations(program)
       plain = collect_functions(program)
       if Entry.definitions?(program)
@@ -147,8 +148,6 @@ module Luma
 
       fail_at("LUMA-T001", "#{what} must be #{expected}, got #{typed.type}", typed.span)
     end
-
-    def compatible?(actual, expected) = actual == :Never || actual == expected
 
     def fail_at(code, message, span)
       raise CompileError, Diagnostic.new(code: code, message: message, primary_span: span)

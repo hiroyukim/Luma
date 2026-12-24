@@ -1,0 +1,26 @@
+# module と名前解決(ADR 0023)。`Geometry::square(x)` で、モジュールの関数を呼ぶ。
+module Geometry
+  def square(x: Int): Int
+    x * x
+  end
+
+  # モジュールの中の `square(a)` は、同じモジュールの関数。
+  def hyp2(a: Int, b: Int): Int
+    square(a) + square(b)
+  end
+end
+
+module Util
+  def twice(x: Int): Int
+    Geometry::square(x) + Geometry::square(x)
+  end
+end
+
+# トップレベルの square は、Geometry::square とは別の関数。
+def square(x: Int): Int
+  x + 1000
+end
+
+def main: Int
+  Geometry::hyp2(3, 4) + Util::twice(2) + square(1)
+end

@@ -17,9 +17,11 @@ module Luma
       "|" => :pipe
     }.freeze
 
-    # 2文字の記号。1文字より先に最長一致で試す。`->` は関数型、`|` はブロック引数の囲み(ADR 0021)。単独の `!` `&` は未導入なのでL002になる。
+    # 2文字の記号。1文字より先に最長一致で試す。`->` は関数型、`|` はブロック引数の囲み(ADR 0021)、`::` は修飾名(ADR 0023)。
+    # 単独の `!` `&` は未導入なのでL002になる。
     TWO_CHAR_SYMBOLS = {
-      "==" => :eq, "!=" => :ne, "<=" => :le, ">=" => :ge, "&&" => :and_and, "||" => :or_or, "->" => :arrow
+      "==" => :eq, "!=" => :ne, "<=" => :le, ">=" => :ge, "&&" => :and_and, "||" => :or_or, "->" => :arrow,
+      "::" => :colon_colon
     }.freeze
 
     # 予約語。識別子としては使えない(ADR 0008)。
@@ -27,7 +29,7 @@ module Luma
       "def" => :def, "if" => :if, "elsif" => :elsif, "else" => :else, "while" => :while,
       "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal,
       "struct" => :struct, "enum" => :enum, "case" => :case, "in" => :in, "try" => :try,
-      "defer" => :defer, "do" => :do
+      "defer" => :defer, "do" => :do, "module" => :module
     }.freeze
 
     def initialize(source_file)
