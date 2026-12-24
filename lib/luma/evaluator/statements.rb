@@ -14,7 +14,7 @@ module Luma
         when AST::While then eval_while(node)
         when AST::Return then raise ReturnSignal, node.value ? eval_node(node.value) : UNIT
         when AST::Call then eval_call(node)
-        when AST::Case, AST::Try then eval_enum_expr(node)
+        when AST::Case, AST::Try, AST::Defer then eval_enum_expr(node)
         else eval_struct(node)
         end
       end
@@ -98,9 +98,19 @@ module Luma
         return eval_constructor(node, arguments) if @variants.key?(node.name)
 
         builtin = Builtins::FUNCTIONS[node.name]
-        return Builtins.apply(builtin.opcode, arguments.first) if builtin
+        return eval_builtin(builtin, arguments.first, node.span) if builtin
 
         call_function(@functions.fetch(node.name), arguments, node.span)
+      end
+
+      def eval_builtin(builtin, argument, span)
+        return Builtins.apply(builtin.opcode, argument) unless Builtins::HOST_OPCODES.include?(builtin.opcode)
+        return @resources.open(argument) if builtin.opcode == :RES_OPEN
+
+        raise Trap.invalid_resource(span, argument) unless @resources.open?(argument)
+
+        @resources.close(argument)
+        UNIT
       end
 
       # spanは呼出し式(R002の位置)。mainの起動にはSpanが無く、深さ0なので上限に達しない。
@@ -119,12 +129,6 @@ module Luma
           @depth -= 1
           @env = saved
         end
-      end
-
-      def run_body(definition)
-        eval_node(definition.body)
-      rescue ReturnSignal => e
-        e.value
       end
     end
   end

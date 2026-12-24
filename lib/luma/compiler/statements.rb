@@ -59,6 +59,18 @@ module Luma
         patch(to_end)
       end
 
+      # `defer do ... end`(ADR 0020)。`DEFER 終端` が登録して本体を飛ばし、本体はDEFER_ENDで終わる。
+      # 本体は関数の終了時に別途実行されるので、値(Unit)は捨ててスタックの高さを保つ。式としてのdeferはUnit。
+      def emit_defer(typed)
+        span = typed.span
+        start = emit(:DEFER, nil, span)
+        emit_node(typed.children.first)
+        emit(:POP, nil, span)
+        finish = emit(:DEFER_END, nil, span)
+        @instructions[start] = Bytecode::Instruction.new(opcode: :DEFER, operand: finish)
+        emit_unit(span)
+      end
+
       def emit_return(typed)
         value = typed.children.first
         value ? emit_node(value) : emit_unit(typed.span)

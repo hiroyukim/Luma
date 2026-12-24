@@ -25,6 +25,7 @@ module Luma
       when AST::Unary, AST::Try then [node.operand]
       when AST::Binary then [node.left, node.right]
       when AST::Block then node.statements
+      when AST::Defer then [node.body]
       when AST::Call then node.arguments
       when AST::Interp then node.parts
       else struct_children(node)

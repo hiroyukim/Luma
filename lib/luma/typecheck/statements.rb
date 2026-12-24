@@ -97,6 +97,7 @@ module Luma
       end
 
       def check_return(node)
+        fail_at("LUMA-T028", "'return' is not allowed in a defer body", node.span) if @in_defer
         fail_at("LUMA-T007", "'return' outside of a function", node.span) if @return_type.nil?
         value = node.value && check_expr(node.value, @return_type)
         actual = value ? value.type : :Unit

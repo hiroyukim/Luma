@@ -69,7 +69,13 @@ module Luma
 
       def variant_of(type, name) = @variants.fetch(type).fetch(name)
 
-      def emit_enum_expr(typed) = typed.node.is_a?(AST::Try) ? emit_try(typed) : emit_case(typed)
+      def emit_enum_expr(typed)
+        case typed.node
+        when AST::Try then emit_try(typed)
+        when AST::Defer then emit_defer(typed)
+        else emit_case(typed)
+        end
+      end
 
       # 対象を評価して隠しslotに置き、腕を上から順に試す。網羅済みで else の無い case は、最後の腕の判定を省く
       # (型検査が他の変種を除外済みなので、到達しない分岐を作らない)。

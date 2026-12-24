@@ -12,6 +12,7 @@ require_relative "typecheck/enums"
 require_relative "typecheck/patterns"
 require_relative "typecheck/cases"
 require_relative "typecheck/try"
+require_relative "typecheck/defer"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -28,6 +29,7 @@ module Luma
     include Patterns
     include Cases
     include Try
+    include Defer
 
     # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
     # 型注釈(TypeRef)から型の記号へ。型引数を持つ型は `Array[T]` を :"Array[T]"、`Result[T, E]` を
@@ -112,7 +114,7 @@ module Luma
       when AST::While then check_while(node)
       when AST::Return then check_return(node)
       when AST::Block then check_block(node, expected)
-      when AST::Case, AST::Try then check_enum_expr(node, expected)
+      when AST::Case, AST::Try, AST::Defer then check_enum_expr(node, expected)
       else check_struct_expr(node, expected)
       end
     end

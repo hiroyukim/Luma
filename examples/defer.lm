@@ -1,0 +1,43 @@
+# defer(ADR 0020)。`defer do ... end` は関数の終了時に、登録と逆の順で実行される。
+# return・Err伝播(try)・trapのどの経路でも実行されるので、資源のcloseに使える。
+# open_resource / close_resource はHost経由の偽の資源(ハンドルはInt)。
+def read_all(log: Array[Int], fail: Bool): Result[Int, String]
+  input = open_resource("input.txt")
+  defer do
+    close_resource(input)
+    log.push(input)
+  end
+  output = open_resource("output.txt")
+  defer do
+    close_resource(output)
+    log.push(output)
+  end
+  if fail
+    return Err("read failed")
+  end
+  Ok(40)
+end
+
+def total(log: Array[Int], fail: Bool): Result[Int, String]
+  v = try(read_all(log, fail))
+  Ok(v + 2)
+end
+
+def main: Int
+  log: Array[Int] = []
+  result = 0
+  case total(log, false)
+  in Ok(v)
+    result = v
+  in Err(e)
+    result = 0 - 1
+  end
+  case total(log, true)
+  in Ok(v)
+    result = 0
+  in Err(e)
+    result = result + 1000
+  end
+  # 閉じた順は output(2)、input(1) の繰り返しなので log は [2, 1, 2, 1]。
+  result + log[0] * 10000 + log[1] * 100000
+end

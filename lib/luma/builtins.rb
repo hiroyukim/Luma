@@ -15,8 +15,14 @@ module Luma
       "scalar_count" => Spec.new(params: [:String], return_type: :Int, opcode: :STR_SCALARS),
       # UTF-8のバイト列へ変換する。
       "to_bytes" => Spec.new(params: [:String], return_type: :Bytes, opcode: :STR_TO_BYTES),
-      "byte_length" => Spec.new(params: [:Bytes], return_type: :Int, opcode: :BYTES_SIZE)
+      "byte_length" => Spec.new(params: [:Bytes], return_type: :Int, opcode: :BYTES_SIZE),
+      # Host経由の資源(ADR 0020、名前は暫定)。ハンドルはInt。閉じていないハンドルのcloseはtrap(LUMA-R005)。
+      "open_resource" => Spec.new(params: [:String], return_type: :Int, opcode: :RES_OPEN),
+      "close_resource" => Spec.new(params: [:Int], return_type: :Unit, opcode: :RES_CLOSE)
     }.freeze
+
+    # Hostの状態を使う組込み命令。純粋な `apply` ではなく、VMと評価器がHostの資源表へ渡す。
+    HOST_OPCODES = %i[RES_OPEN RES_CLOSE].freeze
 
     # `#{expr}` の表示変換を受けられる型。Bytesは含めない(StringとBytesを混同しない)。
     DISPLAYABLE = %i[Int Bool Unit String].freeze
