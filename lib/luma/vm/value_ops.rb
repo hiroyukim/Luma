@@ -27,10 +27,9 @@ module Luma
 
         operand = @stack.last
         value = operand.is_a?(ObjRef) ? @heap.string(operand) : operand
-        result = Builtins.apply(opcode, value)
-        result = allocate_text(result) if result.is_a?(String)
+        result = Builtins::STREAM_OPCODES.include?(opcode) ? stream_op(opcode, value) : Builtins.apply(opcode, value)
         @stack.pop
-        push(result)
+        push(allocate_result(result))
       end
 
       def allocate_text(text)

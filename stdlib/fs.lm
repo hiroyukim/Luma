@@ -1,0 +1,14 @@
+# Std::FS(ADR 0025)。read_text は組込み host_* を通じてHost::TextFilesからUTF-8テキストを読む。
+# 失敗(読めない・UTF-8でない)は Err(Error) で、例外やtrapにしない。
+require "std/error"
+
+module Std::FS
+  def read_text(path: String): Result[String, Error]
+    ticket = host_read_text(path)
+    if ticket < 0
+      Err(Error.new(message: host_error_message(ticket)))
+    else
+      Ok(host_take_text(ticket))
+    end
+  end
+end

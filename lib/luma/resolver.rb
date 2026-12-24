@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "resolver_names"
+
 module Luma
   # 名前解決(設計書3.6、ADR 0023)。モジュールの関数を `Module::name` という名前のトップレベルの関数へ平らにし、
   # 呼出しの名前を解決済みの名前にそろえる。型検査・参照評価器は、この結果だけを見る(モジュールを知らない)。
   # 入力のASTは変えず、必要な部分だけ新しいノードにして返す(変更が無ければ同じProgramを返す)。
   class Resolver
-    SEPARATOR = "::"
+    include ResolverNames
+
     # コンストラクタと同じ名前の関数は、モジュールの中の呼出し `Some(x)` を奪うので置けない(prelude分)。
     PRELUDE_CONSTRUCTORS = %w[Some None Ok Err].freeze
     TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array Fn Option Result].freeze
@@ -13,6 +16,7 @@ module Luma
     def resolve(program)
       Loader.reject_unloaded(program) # requireが残っていればLoaderを通していない(ADR 0024)
       collect(program)
+      @top_functions = program.items.grep(AST::Def).map(&:name)
       items = program.items.flat_map { |item| resolve_item(item) }
       unchanged = items.length == program.items.length && items.zip(program.items).all? { |new, old| new.equal?(old) }
       unchanged ? program : AST::Program.new(items: items, span: program.span)
@@ -102,20 +106,21 @@ module Luma
     end
 
     def resolve_call_name(call, module_name, shadowed)
-      return resolve_qualified(call) if call.name.include?(SEPARATOR)
-      return call.name if shadowed.include?(call.name) || !@modules.dig(module_name, call.name)
+      return resolve_qualified(call) if call.name.include?(SEPARATOR) || call.name.include?(DOT)
+      return call.name if shadowed.include?(call.name)
+      return "#{module_name}#{SEPARATOR}#{call.name}" if @modules.dig(module_name, call.name)
 
-      "#{module_name}#{SEPARATOR}#{call.name}"
+      prelude_alias(call.name)
     end
 
     # 診断のSpanは修飾名そのもの(`Mod` / `Mod::f`)。Parserが `::` の前後の空白を許さないので、バイト数で切り出せる。
     def resolve_qualified(call)
-      module_name, member = call.name.split(SEPARATOR, 2)
+      module_name, member = split_qualified(call.name)
       start = call.span.start_byte
       unless @modules.key?(module_name)
         fail_at("LUMA-T046", "undefined module '#{module_name}'", span_of(call, start, module_name.bytesize))
       end
-      return call.name if @modules[module_name].key?(member)
+      return "#{module_name}#{SEPARATOR}#{member}" if @modules[module_name].key?(member)
 
       fail_at("LUMA-T047", "module '#{module_name}' has no function '#{member}'",
               span_of(call, start, call.name.bytesize))

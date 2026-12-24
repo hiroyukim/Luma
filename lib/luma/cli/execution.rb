@@ -11,12 +11,33 @@ module Luma
         print_gc_stats(heap) if gc_stats
         return trap_exit(source, result.trap) if result.trapped?
 
-        @stdout.puts(format_value(result.value))
-        0
+        report_value(result.value, main_return_type(program))
       end
 
+      # `main` の戻り型で報告を分ける(ADR 0025、設計書104行)。Int・式はそのまま表示、Unit・Okは何も表示せず終了0、
+      # Errは `error: メッセージ` をstderrへ出して終了1。戻り型は.lbcにも残っているので、exec も同じ。
+      def report_value(value, return_type)
+        case return_type
+        when :Unit then 0
+        when /\AResult\[/ then report_result(value)
+        else
+          @stdout.puts(format_value(value))
+          0
+        end
+      end
+
+      def report_result(value)
+        return 0 if value.variant == "Ok"
+
+        @stderr.puts("error: #{value.fields.first.fields.first}")
+        1
+      end
+
+      def main_return_type(program) = program.functions.find { |function| function.name == "main" }&.return_type
+
       def execute(program, trace, gc_stress)
-        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress))
+        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress), console: Host::Console.new(@stdout),
+                    text_files: Host::TextFiles.new(@fs))
         [vm.run(program), vm.heap]
       end
 

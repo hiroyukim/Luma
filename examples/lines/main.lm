@@ -1,0 +1,11 @@
+# 複数ファイルの行数プログラム(ADR 0025)。`luma run examples/lines/main.lm` で sample.txt の行数(3)を表示する。
+# ファイルが読めなければ main は Err を返し、終了コード1になる。
+require "std/fs"
+require "std/io"
+require "linecount"
+
+def main: Result[Unit, Error]
+  text = try(Std::FS.read_text("examples/lines/sample.txt"))
+  puts("#{LineCount::count(text)}")
+  Ok(())
+end

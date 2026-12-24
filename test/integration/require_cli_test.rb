@@ -37,7 +37,7 @@ class RequireCLITest < Minitest::Test
   end
 
   def test_std_import_without_a_standard_library_is_reported_not_found
-    with_project("main.lm" => "require \"std/io\"\n#{main_of('1')}") do |dir|
+    with_project("main.lm" => "require \"std/nothing\"\n#{main_of('1')}") do |dir|
       out, err, status = run_luma("run", File.join(dir, "main.lm"))
       assert_equal [2, ""], [status, out]
       assert_match(/main\.lm:1:9: error\[LUMA-T049\]/, err)
