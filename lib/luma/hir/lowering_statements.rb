@@ -6,7 +6,7 @@ module Luma
       # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
       module Statements
         BUILTINS = %w[bytesize scalar_count].freeze
-        SUPPORTED = "Int/Bool/Unit/String, locals, if/while, functions"
+        SUPPORTED = "Int/Bool/Unit/String/Array, locals, if/while, functions"
 
         private
 
@@ -19,6 +19,7 @@ module Luma
           when AST::Return then lower_return(typed, type)
           when AST::Block then Block.new(statements: lower_all(typed.children), type: type, span: node.span)
           when AST::Call then lower_call(typed, type)
+          when AST::ArrayLit, AST::Index, AST::MethodCall then lower_array(typed, type)
           else unsupported!(node.class.name.split("::").last, node.span)
           end
         end

@@ -70,6 +70,16 @@ module Luma
         when While then ["while", [expr.condition, expr.body]]
         when Block then ["block", expr.statements]
         when Return then ["return", [expr.value].compact]
+        else describe_array(expr)
+        end
+      end
+
+      def describe_array(expr)
+        case expr
+        when ArrayLit then ["array_lit", expr.elements]
+        when Index then ["index", [expr.array, expr.index]]
+        when ArrayPush then ["array_push", [expr.array, expr.value]]
+        when ArraySet then ["array_set", [expr.array, expr.index, expr.value]]
         end
       end
     end

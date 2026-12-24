@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "verifier_arrays"
+
 module Luma
   module MIR
     class Verifier
-      # 参照と型の検査(M007・M008)。Verifierが使う。
+      # 参照と型の検査(M007・M008)。Verifierが使う。配列命令の検査は ArrayChecks(ADR 0033)。
       module TypeChecks
+        include ArrayChecks
+
         private
 
         def check_types(block)
@@ -32,6 +36,7 @@ module Luma
           when Concat then check_concat(block, instruction)
           when ToS then expect_string(block, instruction, instruction.type, "to_s result")
           when StrMeasure then check_str_measure(block, instruction)
+          else check_array_types(block, instruction)
           end
         end
 

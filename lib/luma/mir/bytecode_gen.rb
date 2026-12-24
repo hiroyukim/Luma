@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "bytecode_terminators"
+require_relative "bytecode_heap"
 
 module Luma
   module MIR
@@ -10,6 +11,7 @@ module Luma
     # Trap終端は、VMにTRAP命令が無いので「必ずtrapする除算 `1 / 0`」(または `1 % 0`)に下げる(ADR 0027)。
     class BytecodeGen
       include Terminators
+      include HeapOps
 
       OPCODES = {
         add: :ADD, sub: :SUB, mul: :MUL, div: :DIV, rem: :REM,
@@ -23,6 +25,7 @@ module Luma
         @types = program.types
         @instructions = []
         @constants = []
+        @array_types = []
         @spans = []
         @index = program.functions.each_with_index.to_h { |function, i| [function.symbol, i] }
         main = program.functions.find { |function| function.symbol == program.main }
@@ -30,7 +33,7 @@ module Luma
         emit(:HALT, nil, program.span)
         functions = program.functions.map { |function| generate_function(function) }
         Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans, functions: functions,
-                              top_locals: 0)
+                              top_locals: 0, array_types: @array_types)
       end
 
       private
@@ -108,22 +111,6 @@ module Luma
           instruction.arguments.each { |argument| emit(:LOAD_LOCAL, @slots.fetch(argument), span) }
           emit(:CALL, [@index.fetch(instruction.callee), instruction.arguments.length], span)
         else generate_heap_operation(instruction, span)
-        end
-      end
-
-      # ヒープ命令(ADR 0030)。結果のObjRefは値のslotに入る。slotはフレームのローカルなので、VMのGCルートになる
-      # (オペランドもslotにあるので、割当て中に回収されない)。
-      def generate_heap_operation(instruction, span)
-        case instruction
-        when Concat
-          instruction.parts.each { |part| emit(:LOAD_LOCAL, @slots.fetch(part), span) }
-          emit(:CONCAT, instruction.parts.length, span)
-        when ToS
-          emit(:LOAD_LOCAL, @slots.fetch(instruction.source), span)
-          emit(:TO_S, nil, span)
-        when StrMeasure
-          emit(:LOAD_LOCAL, @slots.fetch(instruction.source), span)
-          emit(MEASURES.fetch(instruction.op), nil, span)
         end
       end
     end

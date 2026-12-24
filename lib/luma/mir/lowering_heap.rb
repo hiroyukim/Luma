@@ -3,7 +3,7 @@
 module Luma
   module MIR
     class Lowering
-      # 文字列(ヒープ値)の下げ方(ADR 0030)。Loweringが使う(値のID・型表などの状態はLoweringが持つ)。
+      # 文字列・配列(ヒープ値)の下げ方(ADR 0030・0033)。Loweringが使う(値のID・型表などの状態はLoweringが持つ)。
       # 評価順は左から右: 補間の部分は先頭から順に評価し、すべて評価し終えてからConcatする。
       module HeapValues
         private
@@ -23,6 +23,22 @@ module Luma
           end
           define(Concat, expr.span, type: expr.type, parts: parts.freeze)
         end
+
+        # 配列。対象 → 添字 → 値の順(ADR 0017)に左から右へ下げてから、命令を置く。範囲の検査は命令が行う。
+        def lower_array_node(expr)
+          case expr
+          when HIR::ArrayLit
+            elements = expr.elements.map { |element| lower_expr(element) }
+            define(NewArray, expr.span, type: expr.type, elements: elements.freeze)
+          when HIR::Index then define(ArrayGet, expr.span, type: expr.type, **operands(expr, :array, :index))
+          when HIR::ArrayPush then define(ArrayPush, expr.span, type: expr.type, **operands(expr, :array, :value))
+          when HIR::ArraySet
+            define(ArraySet, expr.span, type: expr.type, **operands(expr, :array, :index, :value))
+          end
+        end
+
+        # 子の式を、フィールドの並び順(=評価順)に下げて、名前付きの値にする。
+        def operands(expr, *fields) = fields.to_h { |field| [field, lower_expr(expr.public_send(field))] }
 
         def lower_builtin(expr)
           source = lower_expr(expr.arguments.first)

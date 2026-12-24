@@ -76,8 +76,8 @@ class HIRStringM8Test < Minitest::Test
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 
-  def test_host_builtins_and_arrays_are_still_rejected
-    ["def main: Int\n  open_resource(\"x\")\nend\n", "def main: Int\n  a = [1]\n  1\nend\n"].each do |text|
+  def test_host_builtins_and_each_blocks_are_still_rejected
+    ["def main: Int\n  open_resource(\"x\")\nend\n", EACH_BLOCK].each do |text|
       assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code, text
     end
   end
