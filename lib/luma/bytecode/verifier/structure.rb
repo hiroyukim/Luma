@@ -23,12 +23,14 @@ module Luma
         include Reporting
         include Operands
 
-        TYPES = %i[Int Bool Unit].freeze
+        TYPES = %i[Int Bool Unit String Bytes].freeze
         # opcode => [オペランドの種別, 取り出す個数, 積む個数]。型は流れ検査で見る。CALLの個数は関数表で決まる。
         SHAPES = {
           CONST: [:constant, 0, 1], NEG: [nil, 1, 1],
           ADD: [nil, 2, 1], SUB: [nil, 2, 1], MUL: [nil, 2, 1], DIV: [nil, 2, 1], REM: [nil, 2, 1],
           EQ: [nil, 2, 1], NE: [nil, 2, 1], LT: [nil, 2, 1], LE: [nil, 2, 1], GT: [nil, 2, 1], GE: [nil, 2, 1],
+          TO_S: [nil, 1, 1], CONCAT: [:count, nil, 1],
+          STR_BYTESIZE: [nil, 1, 1], STR_SCALARS: [nil, 1, 1], STR_TO_BYTES: [nil, 1, 1], BYTES_SIZE: [nil, 1, 1],
           LOAD_LOCAL: [:slot, 0, 1], STORE_LOCAL: [:slot, 1, 0], POP: [nil, 1, 0],
           JUMP: [:target, 0, 0], JUMP_IF_FALSE: [:target, 1, 0],
           CALL: [:call, nil, 1], RETURN: [nil, 1, 0], HALT: [nil, 0, 0]

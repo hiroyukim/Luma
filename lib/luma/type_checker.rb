@@ -11,7 +11,7 @@ module Luma
     include Statements
     include Expressions
 
-    TYPES = { "Int" => :Int, "Bool" => :Bool, "Unit" => :Unit }.freeze
+    TYPES = { "Int" => :Int, "Bool" => :Bool, "Unit" => :Unit, "String" => :String, "Bytes" => :Bytes }.freeze
 
     Signature = Struct.new(:params, :return_type)
 
@@ -30,11 +30,16 @@ module Luma
 
     # 関数は前方参照・再帰を許すため、本体より先にシグネチャを集める。
     def collect_signatures(defs)
-      defs.each_with_object({}) do |d, table|
+      defs.each_with_object(builtin_signatures) do |d, table|
         fail_at("LUMA-T005", "function '#{d.name}' is already defined", d.span) if table.key?(d.name)
         params = d.params.map { |p| resolve_type(p.type) }
         table[d.name] = Signature.new(params, resolve_type(d.return_type))
       end
+    end
+
+    # 組込み関数(ADR 0012)は利用者の関数と同じ表に入れる。同名の定義はT005で拒否する。
+    def builtin_signatures
+      Builtins::FUNCTIONS.transform_values { |spec| Signature.new(spec.params, spec.return_type) }
     end
 
     def resolve_type(type_ref)
@@ -59,6 +64,8 @@ module Luma
       when AST::Int then leaf(node, :Int)
       when AST::Bool then leaf(node, :Bool)
       when AST::Unit then leaf(node, :Unit)
+      when AST::Str then leaf(node, :String)
+      when AST::Interp then check_interpolation(node)
       when AST::Var then check_var(node)
       when AST::Neg, AST::Pos then check_unary(node)
       when AST::Binary then check_binary(node)

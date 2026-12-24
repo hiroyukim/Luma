@@ -6,6 +6,8 @@ module Luma
     module Primaries
       include Cursor
 
+      STRING_ESCAPES = { "n" => "\n", "t" => "\t", "r" => "\r", '"' => '"', "\\" => "\\", "#" => "#" }.freeze
+
       private
 
       def parse_primary
@@ -17,11 +19,41 @@ module Luma
         when :true_literal, :false_literal
           advance
           AST::Bool.new(value: token.type == :true_literal, span: token.span)
+        when :string_begin then parse_string
         when :identifier then parse_name
         when :if then in_body { parse_if(advance) }
         when :lparen then parse_group
         else error("LUMA-P001", "expected expression but found #{describe(token)}", token)
         end
+      end
+
+      # 文字列リテラル。補間のないものはStr、あるものはテキストと式の並びのInterp(ADR 0012)。
+      def parse_string
+        open = advance
+        parts = []
+        interpolated = false
+        until peek.type == :string_end
+          token = advance
+          interpolated ||= token.type == :interp_begin
+          parts << (token.type == :string_text ? decode_text(token) : parse_interpolation)
+        end
+        span = join(open.span, advance.span)
+        return AST::Interp.new(parts: parts, span: span) if interpolated
+
+        # 補間が無ければテキストは高々1個(Lexerが連続するテキストを1つにする)。
+        AST::Str.new(value: (parts.first&.value || "").freeze, span: span)
+      end
+
+      def parse_interpolation
+        expr = parse_expression
+        expect(:interp_end, "'}' to close interpolation")
+        expr
+      end
+
+      # Lexerが検証済みなので、未知のエスケープは来ない。
+      def decode_text(token)
+        value = token.lexeme.gsub(/\\(.)/m) { STRING_ESCAPES.fetch(Regexp.last_match(1)) }
+        AST::Str.new(value: value.freeze, span: token.span)
       end
 
       # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。

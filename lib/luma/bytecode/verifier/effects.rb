@@ -7,6 +7,11 @@ module Luma
       module Effects
         ORDERING = %i[LT LE GT GE].freeze
         EQUALITY = %i[EQ NE].freeze
+        TEXT_SHAPES = {
+          STR_BYTESIZE: %i[String Int], STR_SCALARS: %i[String Int],
+          STR_TO_BYTES: %i[String Bytes], BYTES_SIZE: %i[Bytes Int]
+        }.freeze
+        TEXT_OPCODES = (TEXT_SHAPES.keys + %i[TO_S CONCAT]).freeze
 
         private
 
@@ -21,7 +26,7 @@ module Luma
           when :CALL then call(index, instruction, stack)
           when :RETURN, :HALT then check_final(index, opcode, stack)
           when :JUMP then nil
-          else operate(index, opcode, stack)
+          else operate(index, instruction, stack)
           end
         end
 
@@ -31,8 +36,16 @@ module Luma
           when Integer then :Int
           when true, false then :Bool
           when UNIT then :Unit
+          when String then string_constant_type(index, instruction, value)
           else fail_at(index, "LUMA-V002", "constant #{instruction.operand} has an unsupported value #{value.inspect}")
           end
+        end
+
+        # 文字列定数はUTF-8として正しいものだけ(BytesはBINARY。定数にはできない)。
+        def string_constant_type(index, instruction, value)
+          return :String if value.encoding == Encoding::UTF_8 && value.valid_encoding?
+
+          fail_at(index, "LUMA-V002", "constant #{instruction.operand} is not valid UTF-8 text")
         end
 
         def local_type(index, instruction, locals)
@@ -40,7 +53,10 @@ module Luma
             fail_at(index, "LUMA-V009", "local #{instruction.operand} may be read before it is assigned")
         end
 
-        def operate(index, opcode, stack)
+        def operate(index, instruction, stack)
+          opcode = instruction.opcode
+          return text_op(index, instruction, stack) if TEXT_OPCODES.include?(opcode)
+
           right = pop(index, stack, opcode)
           return unary(index, right, stack) if opcode == :NEG
 
@@ -53,6 +69,26 @@ module Luma
             expect(index, right, :Int, "right operand of #{opcode}")
           end
           stack.push((ORDERING + EQUALITY).include?(opcode) ? :Bool : :Int)
+        end
+
+        # 文字列/Bytes命令。CONCAT以外は引数1個・結果1個。TO_SはBytes以外の値(Int/Bool/Unit/String)を文字列にする。
+        def text_op(index, instruction, stack)
+          opcode = instruction.opcode
+          return concat(index, instruction, stack) if opcode == :CONCAT
+
+          operand = pop(index, stack, opcode)
+          if opcode == :TO_S
+            fail_at(index, "LUMA-V012", "TO_S cannot display #{operand}") unless Builtins::DISPLAYABLE.include?(operand)
+            return stack.push(:String)
+          end
+          takes, gives = TEXT_SHAPES.fetch(opcode)
+          expect(index, operand, takes, "operand of #{opcode}")
+          stack.push(gives)
+        end
+
+        def concat(index, instruction, stack)
+          instruction.operand.times { expect(index, pop(index, stack, :CONCAT), :String, "part of CONCAT") }
+          stack.push(:String)
         end
 
         def unary(index, operand, stack)

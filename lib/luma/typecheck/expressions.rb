@@ -44,6 +44,17 @@ module Luma
         TypedNode.new(node, :Bool, [left, right])
       end
 
+      # 各部分は左から右に検査・評価する(設計書3.6)。表示変換できる型はInt/Bool/Unit/String(Bytesは不可)。
+      def check_interpolation(node)
+        parts = node.parts.map do |part|
+          typed = check_expr(part)
+          next typed if typed.type == :Never || Builtins::DISPLAYABLE.include?(typed.type)
+
+          fail_at("LUMA-T001", "interpolated value must be Int, Bool, Unit or String, got #{typed.type}", part.span)
+        end
+        TypedNode.new(node, :String, parts)
+      end
+
       def check_call(node)
         sig = @functions[node.name]
         fail_at("LUMA-T002", "undefined function '#{node.name}'", node.span) unless sig

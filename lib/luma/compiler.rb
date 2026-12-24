@@ -3,6 +3,7 @@
 require_relative "bytecode/program"
 require_relative "entry"
 require_relative "compiler/statements"
+require_relative "compiler/text"
 
 module Luma
   # 型付きAST(TypedNode)から直接バイトコードを出す初期コンパイラ(設計書4節)。後置順に出すので左→右の評価順が
@@ -10,6 +11,7 @@ module Luma
   # すべての式は値を1個積む。文として捨てる位置ではPOPする(Assign/Declare/Whileは値のUnitを積まずに済ます)。
   class Compiler
     include Statements
+    include Text
 
     ARITHMETIC = {
       AST::Add => :ADD, AST::Sub => :SUB, AST::Mul => :MUL, AST::Div => :DIV, AST::Rem => :REM,
@@ -75,7 +77,8 @@ module Luma
     def emit_node(typed)
       node = typed.node
       case node
-      when AST::Int, AST::Bool then emit(:CONST, add_constant(node.value), node.span)
+      when AST::Int, AST::Bool, AST::Str then emit_constant(node)
+      when AST::Interp then emit_interpolation(typed)
       when AST::Unit then emit_unit(node.span)
       when AST::Var then emit(:LOAD_LOCAL, @slots.fetch(node.name), node.span)
       when AST::Pos then emit_node(typed.children.first) # 値を変えないので命令は出さない
