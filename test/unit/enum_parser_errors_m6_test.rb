@@ -33,7 +33,8 @@ class EnumParserErrorsM6Test < Minitest::Test
   def test_enum_declaration_errors
     assert_equal "LUMA-P004", parse_error_of("enum E\n  A\n").code
     assert_equal "LUMA-P005", parse_error_of("enum E\n  A(\n  end\n").code
-    assert_equal "LUMA-P005", parse_error_of("enum Option[T]\n  None\nend\n").code # ジェネリクスは後続の単位
+    # `enum Option[T]` は ADR 0019 で有効になった(型パラメータ)。空・小文字の型パラメータは構文エラー。
+    assert_equal "LUMA-P005", parse_error_of("enum Option[]\n  None\nend\n").code
     assert_equal "LUMA-P006", parse_error_of("def f: Int\n  enum E\n    A\n  end\n  0\nend\n").code
   end
 

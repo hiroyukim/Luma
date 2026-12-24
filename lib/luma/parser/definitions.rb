@@ -53,11 +53,12 @@ module Luma
         parse_type_arguments(name)
       end
 
-      # `Array[Int]` の `[` から `]` まで。型の位置の `[ ]` は添字ではなく型の構文(ADR 0016)。
+      # `Array[Int]`・`Result[Int, String]` の `[` から `]` まで。型の位置の `[ ]` は添字ではなく型の構文(ADR 0016)。
       def parse_type_arguments(name)
         advance
         @paren_depth += 1
         args = [parse_type]
+        args << parse_type while accept?(:comma)
         close = close_bracket("type arguments")
         AST::TypeRef.new(name: name.lexeme, args: args, span: join(name.span, close.span))
       end

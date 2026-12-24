@@ -57,7 +57,7 @@ module Luma
           apply(index, instruction, stack, locals)
           state = [stack, locals]
           case instruction.opcode
-          when :RETURN, :HALT then []
+          when :RETURN, :RETURN_UNWIND, :HALT then []
           when :JUMP then [[instruction.operand, state]]
           when :JUMP_IF_FALSE then fall_through(index, state) + [[instruction.operand, state]]
           else fall_through(index, state)

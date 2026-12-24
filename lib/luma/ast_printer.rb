@@ -22,7 +22,7 @@ module Luma
     def self.children_of(node)
       case node
       when AST::Program then node.items
-      when AST::Unary then [node.operand]
+      when AST::Unary, AST::Try then [node.operand]
       when AST::Binary then [node.left, node.right]
       when AST::Block then node.statements
       when AST::Call then node.arguments
@@ -85,6 +85,7 @@ module Luma
       case node
       when AST::Int then { value: node.value.to_s }
       when AST::Bool, AST::Str then { value: node.value }
+      when AST::EnumDef then { params: node.params }
       else {}
       end
     end

@@ -3,13 +3,14 @@
 module Luma
   module AST
     # 列挙型の宣言 `enum Name ... end`(ADR 0018)。variantsはVariantDeclの宣言順の列。
-    EnumDef = Struct.new(:name, :variants, :span, keyword_init: true) do
-      def initialize(**)
-        super
+    # paramsは型パラメータ名の列(`enum Option[T]` なら ["T"]。ジェネリックでなければ空。ADR 0019)。
+    EnumDef = Struct.new(:name, :variants, :span, :params, keyword_init: true) do
+      def initialize(name:, variants:, span:, params: [])
+        super(name: name, variants: variants, span: span, params: params.freeze)
         freeze
       end
 
-      def to_s = "EnumDef(#{name}, [#{variants.join(', ')}])"
+      def to_s = "EnumDef(#{[name, *params].join(', ')}, [#{variants.join(', ')}])"
     end
 
     # コンストラクタ(変種)の宣言。typesは引数の型(TypeRef)の列で、引数なしは空。
@@ -60,6 +61,16 @@ module Luma
       end
 
       def to_s = "Binding(#{name})"
+    end
+
+    # `try(operand)`。組込み構文で、通常の関数呼出しではない(設計書3.6、ADR 0019)。
+    Try = Struct.new(:operand, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Try(#{operand})"
     end
   end
 end

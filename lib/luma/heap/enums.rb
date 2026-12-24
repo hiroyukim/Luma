@@ -11,7 +11,7 @@ module Luma
       private
 
       def materialize_enum(object)
-        EnumValue.new(object.payload[0], object.payload[1], object.fields.map { |f| materialize(f) })
+        EnumValue.new(object.payload[0].split("[").first, object.payload[1], object.fields.map { |f| materialize(f) })
       end
     end
   end

@@ -7,13 +7,13 @@ module Luma
       # fieldsは宣言順の {フィールド名 => 型}。
       StructInfo = Struct.new(:fields)
 
-      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array].freeze
+      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array Option Result].freeze
       RESERVED_FIELD_NAMES = ["new"].freeze
 
       private
 
-      # 構造体名を先に全部登録するので、宣言順に関係なく前方参照できる。
-      def collect_structs(definitions)
+      # 構造体名を先に全部登録するので、宣言順に関係なく前方参照できる。フィールドの型は後で解決する。
+      def register_struct_names(definitions)
         names = {}
         definitions.each do |definition|
           if RESERVED_TYPE_NAMES.include?(definition.name) || names.key?(definition.name)
@@ -23,7 +23,10 @@ module Luma
           names[definition.name] = definition
         end
         @structs = names.transform_values { StructInfo.new({}) }
-        names.each { |name, definition| @structs.fetch(name).fields.merge!(resolve_fields(definition)) }
+      end
+
+      def resolve_struct_fields(definitions)
+        definitions.each { |definition| @structs.fetch(definition.name).fields.merge!(resolve_fields(definition)) }
         @structs.each_value { |info| info.fields.freeze }
       end
 
@@ -37,11 +40,11 @@ module Luma
         end
       end
 
-      def check_struct_expr(node)
+      def check_struct_expr(node, expected = nil)
         case node
         when AST::StructNew then check_struct_new(node)
         when AST::FieldGet then check_field_get(node)
-        else check_array_expr(node)
+        else check_array_expr(node, expected)
         end
       end
 
@@ -50,7 +53,7 @@ module Luma
         fail_at("LUMA-T002", "undefined struct '#{node.name}'", node.span) unless info
         check_init_names(node, info.fields.keys)
         values = node.inits.zip(info.fields.values).map do |init, type|
-          expect_type(check_expr(init.value), type, "field '#{init.name}' of #{node.name}")
+          expect_type(check_expr(init.value, type), type, "field '#{init.name}' of #{node.name}")
         end
         TypedNode.new(node, node.name.to_sym, values)
       end

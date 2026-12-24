@@ -18,11 +18,12 @@ module Luma
       end
 
       def pattern_ctor(pattern, info)
-        ctor = @ctors[pattern.name]
-        fail_at("LUMA-T018", "unknown constructor '#{pattern.name}'", pattern.span) unless ctor
-        return ctor if ctor.enum == info.name
+        decl = @ctors[pattern.name]
+        fail_at("LUMA-T018", "unknown constructor '#{pattern.name}'", pattern.span) unless decl
+        return info.variants.fetch(decl.name) if decl.template == info.template
 
-        fail_at("LUMA-T018", "constructor '#{ctor.name}' belongs to #{ctor.enum}, not #{info.name}", pattern.span)
+        fail_at("LUMA-T018", "constructor '#{decl.name}' belongs to #{decl.template}, not #{info.template}",
+                pattern.span)
       end
 
       # 束縛はその腕の中だけで有効。外側の同名ローカルは腕の間だけ隠し、終わったら元の型と代入状態に戻す。

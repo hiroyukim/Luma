@@ -24,9 +24,21 @@ module Luma
         when :if then in_body { parse_if(advance) }
         when :lparen then parse_group
         when :lbracket then parse_array_literal
-        when :case then in_body { parse_case(advance) }
+        when :case, :try then parse_case_or_try
         else error("LUMA-P001", "expected expression but found #{describe(token)}", token)
         end
+      end
+
+      def parse_case_or_try = peek.type == :try ? parse_try : in_body { parse_case(advance) }
+
+      # `try(expr)`(ADR 0019)。括弧は必須。`?` を伝播演算子にはしない(設計書3.6)。
+      def parse_try
+        keyword = advance
+        expect(:lparen, "'(' after 'try'")
+        @paren_depth += 1
+        operand = parse_expression
+        close = close_paren("'try'")
+        AST::Try.new(operand: operand, span: join(keyword.span, close.span))
       end
 
       # 文字列リテラル。補間のないものはStr、あるものはテキストと式の並びのInterp(ADR 0012)。

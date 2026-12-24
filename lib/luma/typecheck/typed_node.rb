@@ -5,9 +5,10 @@ module Luma
   # AST本体(M1)に型フィールドを足すと不変ASTの役割が混ざるため、別の木にする。
   # typeは :Int :Bool :Unit :String :Bytes のいずれか。:Never は return で終わる(値を生まない)ブロック専用の内部型。
   # Defの子は本体Blockだけ(引数・型注釈は型検査の入力であり、値を持つ式ではない)。
-  TypedNode = Struct.new(:node, :type, :children) do
-    def initialize(node, type, children = [])
-      super(node, type, children.freeze)
+  # enumsはプログラム全体の根だけが持つ、単相化済みの列挙型表([[型名, [[コンストラクタ名, 引数の型の列], ...]], ...])。
+  TypedNode = Struct.new(:node, :type, :children, :enums) do
+    def initialize(node, type, children = [], enums = nil)
+      super(node, type, children.freeze, enums&.freeze)
       freeze
     end
 

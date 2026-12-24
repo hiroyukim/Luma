@@ -12,10 +12,28 @@ module Luma
       def parse_enum
         keyword = advance
         name = expect(:identifier, "enum name")
+        params = @tokens[@pos].type == :lbracket ? parse_type_params : []
         require_separator("after the enum name")
         variants = in_body { parse_variants }
         last = expect_end("'enum'", keyword)
-        AST::EnumDef.new(name: name.lexeme, variants: variants, span: join(keyword.span, last.span))
+        AST::EnumDef.new(name: name.lexeme, params: params, variants: variants, span: join(keyword.span, last.span))
+      end
+
+      # `[T, U]`。型パラメータ名は大文字始まりの識別子(ADR 0016)。個数の上限は型検査が見る(T023)。
+      def parse_type_params
+        advance
+        @paren_depth += 1
+        params = [parse_type_param]
+        params << parse_type_param while accept?(:comma)
+        close_bracket("type parameters")
+        params
+      end
+
+      def parse_type_param
+        token = expect(:identifier, "a type parameter name")
+        return token.lexeme if token.lexeme.match?(/\A[A-Z]/)
+
+        error("LUMA-P005", "a type parameter name must start with an uppercase letter, got '#{token.lexeme}'", token)
       end
 
       def parse_variants

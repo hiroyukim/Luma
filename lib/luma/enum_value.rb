@@ -2,6 +2,7 @@
 
 module Luma
   # 列挙型の実行時の値(ADR 0018)。型名・コンストラクタ名・引数の値を持つ不変の値。
+  # type_nameはジェネリックな型の雛形名(`Option`。型引数は静的な情報で実行時の値には持たない。ADR 0019)。
   # 参照評価器の値であり、VMではヒープ上の :enum オブジェクトを実行結果へ戻すときにも同じクラスにする。
   EnumValue = Struct.new(:type_name, :variant, :fields) do
     def initialize(type_name, variant, fields)

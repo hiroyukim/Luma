@@ -16,12 +16,12 @@ module Luma
         when AST::Block then emit_block(typed)
         when AST::StructNew, AST::FieldGet then emit_struct(typed)
         when AST::ArrayLit, AST::Index, AST::MethodCall then emit_array(typed)
-        else emit_case(typed)
+        else emit_enum_expr(typed)
         end
       end
 
       def emit_call(typed)
-        variant = @variants[typed.node.name]
+        variant = variant_for(typed)
         return emit_variant_call(typed, variant) if variant
 
         typed.children.each { |arg| emit_node(arg) }

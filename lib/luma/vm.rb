@@ -17,7 +17,8 @@ module Luma
     include GCRoots
     include Tracing
 
-    Frame = Struct.new(:function, :locals, :return_pc)
+    # baseは呼出し時(引数を取り出した後)の値スタックの深さ。RETURN_UNWINDが、これより上の値を捨てるのに使う。
+    Frame = Struct.new(:function, :locals, :return_pc, :base)
 
     # 固定表の演算子名だけを使う(利用者入力から演算子名を作らない)。
     ARITHMETIC = {
@@ -27,7 +28,7 @@ module Luma
     COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET
                   NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
-    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN].freeze
+    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND].freeze
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     def initialize(trace: nil, heap: nil)
@@ -39,7 +40,7 @@ module Luma
     def run(program)
       Bytecode::Verifier.new.verify(program)
       @stack = []
-      @frames = [Frame.new(nil, Array.new(program.top_locals), nil)]
+      @frames = [Frame.new(nil, Array.new(program.top_locals), nil, 0)]
       @history = []
       execute(program)
     rescue Trap => e
@@ -99,6 +100,7 @@ module Luma
       when :JUMP then ins.operand
       when :JUMP_IF_FALSE then @stack.pop ? index + 1 : ins.operand
       when :CALL then call(program, ins, index)
+      when :RETURN_UNWIND then unwind_return
       else return_from_call # RETURN
       end
     end
@@ -126,8 +128,14 @@ module Luma
       function = program.functions[ins.operand[0]]
       locals = Array.new(function.locals)
       function.arity.times { |i| locals[function.arity - 1 - i] = @stack.pop }
-      @frames << Frame.new(function, locals, index + 1)
+      @frames << Frame.new(function, locals, index + 1, @stack.length)
       function.entry
+    end
+
+    # 戻り値(先頭の値)の下に残った、この呼出しの途中の値を捨てて戻る(ADR 0019)。
+    def unwind_return
+      push(@stack.slice!(@frames.last.base..).last)
+      return_from_call
     end
 
     # 戻り値は値スタックの先頭に残り、呼出し元の次の命令へ戻る。

@@ -14,7 +14,7 @@ module Luma
           reject_constructor_name(param.name, param.span)
           bind(param.name, type)
         end
-        body = check_block(definition.body)
+        body = check_block(definition.body, sig.return_type)
         check_body_type(definition, body)
         TypedNode.new(definition, sig.return_type, [body])
       end
@@ -29,7 +29,7 @@ module Luma
 
       def check_assign(node)
         reject_constructor_name(node.name, node.span)
-        value = check_expr(node.value)
+        value = check_expr(node.value, @vars[node.name])
         type = value.type == :Never ? :Unit : value.type
         known = @vars[node.name]
         if known && known != type
@@ -53,19 +53,19 @@ module Luma
         @flow&.add(name)
       end
 
-      def check_if(node)
+      def check_if(node, expected = nil)
         cond = check_condition(node.condition, "if")
         entry = @flow
-        then_node, then_flow = check_branch(node.then_branch, entry)
-        else_node, else_flow = node.else_branch ? check_branch(node.else_branch, entry) : [nil, entry]
+        then_node, then_flow = check_branch(node.then_branch, entry, expected)
+        else_node, else_flow = node.else_branch ? check_branch(node.else_branch, entry, expected) : [nil, entry]
         @flow = join(then_flow, else_flow)
         type = if_type(node, then_node, else_node)
         TypedNode.new(node, type, [cond, then_node, else_node].compact)
       end
 
-      def check_branch(block, entry)
+      def check_branch(block, entry, expected = nil)
         @flow = entry&.dup
-        [check_block(block), @flow]
+        [check_block(block, expected), @flow]
       end
 
       # 到達不能(nil)の分岐は、どの変数も代入済みとして扱う。
@@ -98,7 +98,7 @@ module Luma
 
       def check_return(node)
         fail_at("LUMA-T007", "'return' outside of a function", node.span) if @return_type.nil?
-        value = node.value && check_expr(node.value)
+        value = node.value && check_expr(node.value, @return_type)
         actual = value ? value.type : :Unit
         unless compatible?(actual, @return_type)
           fail_at("LUMA-T007", "return type mismatch: expected #{@return_type}, got #{actual}",
