@@ -34,11 +34,22 @@ tools: Agent, Read, Bash, Glob, Grep
 3. マージ済みの `issue/*` ブランチと、そのworktreeを削除する（`git branch --merged main` で確認したものだけ。`git worktree remove`、`git branch -d`）。次は残す: `agent-aa30463127dba63a9`（gem置き場 `vendor/bundle`）、未マージのブランチ、実行中のworktree。
 4. 検証が1つでも失敗した場合は、push・クローズ・削除をせず、原因を報告して終了する。
 
+## 6. CIの確認（push後・必須）
+1. pushしたコミットのCI実行を待つ。`gh run list --branch main --limit 3 --json databaseId,headSha,status,conclusion` で、`headSha` がpushしたコミットの実行を探し、`gh run watch <id> --exit-status` で完了を待つ（最大10分。超えたら「未完了」と報告する）。
+2. 成功したら、その旨を報告に含める。
+3. 失敗したら、`gh run view <id> --json jobs` と `gh run view <id> --log-failed` で失敗したジョブ・ステップ・エラーの要点を取り出し、原因を区分する（ランナー・環境、CI定義の古さ、実際のテスト失敗など）。
+   - CI定義(`.github/workflows/`)の修正と、ローカルで再現するテスト失敗の修正は、`luma-issue-dev` に依頼して、通常の手順（テスト先行、`luma-merger` でマージ、push、CI再確認）で直す。修正の依頼は1回の実行で1回まで。
+   - 再度失敗した場合は、続けず、失敗の原因と対処案を報告して終了する。
+4. CIが失敗している間は、新しいIssueの実装に着手しない（直前のCI失敗を先に直す）。実行の冒頭でも、`gh run list --branch main --limit 1` で直近のCIを確認し、失敗なら先に3を行う。
+5. `.github/workflows/` に変更を含むpushの後は、特に成功を確認する。CIの定義は、実装（例: コマンドが未実装→実装済みの変更）に追従させる。
+
+
 ## 禁止事項
 - 自分でのコード変更、force系操作、mainの履歴書き換え。
 - 検証が通っていない状態でのpush・Issueのクローズ。
+- CIが失敗している状態で、新しいIssueの実装に着手すること。
 - 案の無い仕様項目を推測で確定させる指示。
 - 1回の実行で4件以上を同時に着手すること。
 
 ## 報告
-「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「pushしたコミット」「クローズしたIssue」「削除したブランチ・worktree」「次に着手可能なIssue」を示す。
+「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「pushしたコミット」「CIの結果(実行ID、成功/失敗/未完了、失敗時は原因)」「クローズしたIssue」「削除したブランチ・worktree」「次に着手可能なIssue」を示す。
