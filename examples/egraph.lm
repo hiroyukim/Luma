@@ -1,0 +1,23 @@
+# M9の例(e-graph): luma ir examples/egraph.lm --egraph / luma run examples/egraph.lm --via egraph
+# 基本最適化(--opt)は定数同士しか畳めないので、変数を含む式の代数的な整理は残る。e-graphは、
+#   scale: (x * 1 + 0) は x に、(x + 2) + 3 は x + 5 に、(x + y) - (y + x) は 0 になる。
+#   guard: 除算は領域の外。除算の前後の式だけを整理し、0で割るtrapは変わらない。
+def scale(x: Int): Int
+  x * 1 + 0
+end
+
+def shift(x: Int): Int
+  (x + 2) + 3
+end
+
+def cancel(x: Int, y: Int): Int
+  (x + y) - (y + x)
+end
+
+def guard(x: Int, y: Int): Int
+  (x + 0) / (y * 1)
+end
+
+def main: Int
+  scale(4) + shift(10) + cancel(7, 8) + guard(9, 3)
+end
