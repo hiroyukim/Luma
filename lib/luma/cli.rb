@@ -72,6 +72,7 @@ module Luma
     # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。
     def run_program(source, trace: false)
       ast = Parser.new(Lexer.new(source).tokens).parse
+      TypeChecker.new.check(ast) # 型エラーは実行より先に報告する(ADR 0005)
       return unsupported_exit unless ASTPrinter.arithmetic_only?(ast)
 
       result = VM.new(trace: trace ? @stderr : nil).run(Compiler.new.compile(ast))
