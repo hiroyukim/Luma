@@ -73,6 +73,7 @@ module Luma
       # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。
       def parse_name
         return parse_struct_new if struct_new_ahead?
+        return parse_qualified_call if @tokens[@pos + 1].type == :colon_colon
 
         name = advance
         type_args = parse_type_application_if_any

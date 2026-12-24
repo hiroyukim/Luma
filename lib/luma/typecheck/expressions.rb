@@ -10,6 +10,8 @@ module Luma
 
       private
 
+      def compatible?(actual, expected) = actual == :Never || actual == expected
+
       def check_unary(node)
         operand = expect_type(check_expr(node.operand), :Int, "operand of unary operator")
         TypedNode.new(node, :Int, [operand])

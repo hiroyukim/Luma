@@ -8,7 +8,7 @@ module Luma
 
     # トップレベルが定義だけのプログラムか。単一式のプログラム(M1〜M3)はfalse。
     def definitions?(program)
-      program.items.all? { |item| [AST::Def, AST::StructDef, AST::EnumDef].any? { |type| item.is_a?(type) } }
+      program.items.all? { |item| [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef].any? { |type| item.is_a?(type) } }
     end
 
     # mainの定義を返す。無い・引数がある・戻り型がIntでないなら LUMA-T012 で拒否する(ADR 0011)。

@@ -47,6 +47,7 @@ module Luma
     end
 
     def evaluate(program)
+      program = Resolver.new.resolve(program) # 型検査と同じ名前解決(ADR 0023)
       @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
       @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
       @variants = variant_table(program)
