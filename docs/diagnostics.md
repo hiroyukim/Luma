@@ -112,3 +112,5 @@ L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッ�
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。
 重大度はerror。ただし `LUMA-W` で始まるcodeは警告(severity warning)で、実行を止めない。診断はstderr、終了コードはコンパイル・検証不正2、trap 1。
 警告は `file.lm:行:列: warning[LUMA-W002]: ...` の形でstderrに出し、続けて実行する(`run` と `build`)。
+
+e-graph(M9、ADR 0031・0032)は、利用者向けの新しい診断codeを持たない。探索の上限(ノード数・反復数・時間)による打切りは診断ではなく、`luma ir --egraph` の最適化ログの `search-stopped` 項目と `extract` 項目の理由に出る(誤コンパイルではなく「探索を終了した」だけで、結果は元のまま、または打切りまでに得た正しい等式による)。書き戻し後のMIRが検証に通らないのは実装バグで、既存の `LUMA-M001`〜`M013` で報告する。

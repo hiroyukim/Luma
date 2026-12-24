@@ -14,8 +14,9 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 | 自作ヒープ / マーク&スイープGC | あり(M5、[ADR 0014](docs/adr/0014-m5-heap-gc.md))。`luma run --gc-stress --gc-stats` |
 | `.lbc`(JSON) / `luma build` / `exec` / `disasm` | あり(M7、[ADR 0015](docs/adr/0015-m7-lbc-format.md)、暫定)。`luma build x.lm -o x.lbc` → `luma exec x.lbc` |
 | 型付きHIR / MIR(CFG) / `luma hir` / `luma ir` | あり(M8の最初の縦の1単位、[ADR 0027](docs/adr/0027-m8-hir-mir.md)、暫定)。Int/Bool/Unit・ローカル・if/while・関数が対象。`luma run --via mir`(MIR→バイトコード→VM)と `--via mir-interp`(MIRインタプリタ)で実行。範囲外は `LUMA-H001`。文字列(#31、ADR 0030)と配列(#32、[ADR 0033](docs/adr/0033-m8-array-mir.md)・0034、暫定。`xs[i]`・`push`/`set`・範囲外はtrap)と構造体(#33、[ADR 0035](docs/adr/0035-m8-struct-mir.md)・0036、暫定。`Name.new(...)`・`s.field`・入れ子・配列のフィールド)も対象 |
-| SSA・基本最適化 / `luma ir --ssa` / `--opt` | あり(M8の2つ目の縦の1単位、[ADR 0028](docs/adr/0028-m8-ssa-opt.md)、暫定)。支配木・phi・SSA検証器・定数畳み込み・到達不能削除・コピー伝播・不要計算削除(div/remとCallは消さない)・最適化ログ。`luma run --via ssa|opt`(と `-interp`)。対象範囲はMIRと同じ。e-graphはM9 |
-| e-graph(M9) / タスク など | 未実装 |
+| SSA・基本最適化 / `luma ir --ssa` / `--opt` | あり(M8の2つ目の縦の1単位、[ADR 0028](docs/adr/0028-m8-ssa-opt.md)、暫定)。支配木・phi・SSA検証器・定数畳み込み・到達不能削除・コピー伝播・不要計算削除(div/remとCallは消さない)・最適化ログ。`luma run --via ssa|opt`(と `-interp`)。対象範囲はMIRと同じ |
+| e-graph基盤 / 書換規則・抽出・`luma ir --egraph` | あり(M9、[ADR 0029](docs/adr/0029-m9-egraph-base.md)・[0031](docs/adr/0031-m9-egraph-rules.md)・[0032](docs/adr/0032-m9-egraph-cli.md)、暫定)。小さい純粋Int領域(定数・加減乗)だけ。規則12個・重み付き命令数でのコスト抽出・上限と適用理由のログ。`luma run --via egraph`。速度の最適性は主張しない |
+| タスク など | 未実装 |
 
 ## 検証した環境
 
@@ -37,6 +38,8 @@ ruby -Ilib bin/luma run examples/mir.lm --via mir
 ruby -Ilib bin/luma ir examples/opt.lm --ssa
 ruby -Ilib bin/luma ir examples/opt.lm --opt
 ruby -Ilib bin/luma run examples/opt.lm --via opt
+ruby -Ilib bin/luma ir examples/egraph.lm --egraph
+ruby -Ilib bin/luma run examples/egraph.lm --via egraph
 ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm   # gemなしスモーク
 ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
 

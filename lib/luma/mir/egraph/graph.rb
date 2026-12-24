@@ -10,7 +10,7 @@ module Luma
       # add_* は hashcons で同じe-nodeを共有する。union は即座に併合するだけで、合同閉包は rebuild でまとめて回復する。
       # 走査は明示的worklistで行い、Rubyの再帰を使わない。時間はHost::Clock互換(monotonic_ns)の時計から読む。
       class Graph
-        attr_reader :stop_reason
+        attr_reader :stop_reason, :limits
 
         def initialize(limits: Limits.new, clock: Host::Clock.new)
           @limits = limits
@@ -34,6 +34,11 @@ module Luma
         def equivalent?(left, right) = find(left) == find(right)
 
         def class_nodes(id) = @classes.fetch(find(id)).nodes.dup
+
+        # 代表のe-class IDの一覧(昇順。規則の適用・抽出の走査順を決定的にする)。
+        def class_ids = @classes.keys.sort
+
+        def time_exceeded? = @clock.monotonic_ns - @started_ns > @limits.max_time_ns
 
         # 上限で打ち切ったとき nil を返し、以後の追加も nil。既存e-nodeの参照は上限後も同じIDを返す。
         def add_const(value)
@@ -86,16 +91,12 @@ module Luma
 
         # add で打ち切られていれば :stopped、そうでなければ :saturated(rebuild前の暫定状態の報告用)。
         def outcome
-          return Outcome.new(status: :saturated, reason: nil, iterations: 0) unless @stop_reason
-
-          stopped(@stop_reason, 0)
+          @stop_reason ? stopped(@stop_reason, 0) : Outcome.new(status: :saturated, reason: nil, iterations: 0)
         end
 
         private
 
         def stopped(reason, iterations) = Outcome.new(status: :stopped, reason: reason, iterations: iterations)
-
-        def time_exceeded? = @clock.monotonic_ns - @started_ns > @limits.max_time_ns
 
         def add_node(node)
           return nil if @stop_reason

@@ -88,7 +88,9 @@ class SSACLIM8Test < Minitest::Test
   def test_unknown_via_lists_the_choices
     _out, err, code = run_luma("run", OPT, "--via", "jit")
     assert_equal 2, code
-    assert_match(/unknown --via value: jit \(ast, mir, mir-interp, ssa, ssa-interp, opt, opt-interp\)/, err)
+    assert_match(
+      /unknown --via value: jit \(ast, mir, mir-interp, ssa, ssa-interp, opt, opt-interp, egraph, egraph-interp\)/, err
+    )
   end
 
   def test_hir_does_not_take_ssa_flag

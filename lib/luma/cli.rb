@@ -20,8 +20,8 @@ module Luma
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]
              luma hir <source.lm>
-             luma ir <source.lm> [--ssa|--opt]
-             luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp] [--trace] [--gc-stress] [--gc-stats]
+             luma ir <source.lm> [--ssa|--opt|--egraph]
+             luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp|egraph|egraph-interp] [--trace] [--gc-stress] [--gc-stats]
              luma build <source.lm> -o <program.lbc>
              luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats]
              luma disasm <program.lbc>

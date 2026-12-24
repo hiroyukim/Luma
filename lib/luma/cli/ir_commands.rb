@@ -2,11 +2,12 @@
 
 module Luma
   class CLI
-    # `luma hir` / `luma ir [--ssa|--opt]` と、`luma run --via mir|mir-interp|ssa|ssa-interp|opt|opt-interp`
-    # (Issue #26・#27、ADR 0027・0028)。CLIが使う。
-    # 経路: 型付きAST → HIR → MIR → (MIR検証器) → [SSA構築 → [最適化]] → [バイトコード → VM | MIRインタプリタ]。
+    # `luma hir` / `luma ir [--ssa|--opt|--egraph]` と、`luma run --via mir|mir-interp|ssa|ssa-interp|opt|opt-interp|
+    # egraph|egraph-interp`(Issue #26・#27・#29、ADR 0027・0028・0031)。CLIが使う。
+    # 経路: 型付きAST → HIR → MIR → (MIR検証器) → [SSA構築 → [最適化 → [e-graph]]] → [バイトコード → VM | MIRインタプリタ]。
     module IrCommands
-      VIA = %w[ast mir mir-interp ssa ssa-interp opt opt-interp].freeze
+      VIA = %w[ast mir mir-interp ssa ssa-interp opt opt-interp egraph egraph-interp].freeze
+      SSA_MODES = %i[opt egraph].freeze
 
       private
 
@@ -18,7 +19,8 @@ module Luma
         arg == "--via" ? @argv.delete_at(index).to_s : arg.delete_prefix("--via=")
       end
 
-      # `luma ir` だけが --ssa / --opt を取る(--opt はSSA構築を含む。両方なら --opt)。
+      # `luma ir` だけが --ssa / --opt / --egraph を取る(--opt はSSA構築を、--egraph はSSA構築と基本最適化を含む。
+      # 複数あれば --egraph、--opt、--ssa の順に強いものを採る)。
       def ir_command(command)
         mode = command == "ir" ? take_ir_mode : :mir
         with_source { |source, _json| command == "hir" ? run_hir(source) : run_ir(source, mode) }
@@ -27,6 +29,8 @@ module Luma
       def take_ir_mode
         ssa = !@argv.delete("--ssa").nil?
         opt = !@argv.delete("--opt").nil?
+        egraph = !@argv.delete("--egraph").nil?
+        return :egraph if egraph
         return :opt if opt
 
         ssa ? :ssa : :mir
@@ -43,7 +47,7 @@ module Luma
       def run_ir(source, mode)
         result = optimize_mir(lower_to_mir(source, mode == :mir ? :mir : :ssa), mode)
         @stdout.puts(MIR::Printer.new.print(result.program).chomp)
-        print_optimization_log(result.log) if mode == :opt
+        print_optimization_log(result.log) if SSA_MODES.include?(mode)
         0
       rescue CompileError => e
         @stderr.puts(e.diagnostic.format(source_for(e.diagnostic, source)))
@@ -60,9 +64,10 @@ module Luma
       end
 
       def optimize_mir(program, mode)
-        return MIR::Optimizer::Result.new(program: program, log: []) unless mode == :opt
+        return MIR::Optimizer::Result.new(program: program, log: []) unless SSA_MODES.include?(mode)
 
-        MIR::Optimizer.new.optimize(program)
+        # e-graphは基本最適化の後に1回走らせ、結果をもう一度基本最適化に通す(ADR 0031)。
+        MIR::Optimizer.new(egraph: (MIR::EGraph::Pass.new if mode == :egraph)).optimize(program)
       end
 
       def print_optimization_log(log)
@@ -73,7 +78,7 @@ module Luma
       # 値・trap・終了コードの扱いは、既存の経路(ast)と同じ。違うのはコード生成までの道筋だけ。
       def run_via_mir(source, via, **)
         mode = via.delete_suffix("-interp").to_sym
-        mir = optimize_mir(lower_to_mir(source, mode == :opt ? :ssa : mode), mode).program
+        mir = optimize_mir(lower_to_mir(source, SSA_MODES.include?(mode) ? :ssa : mode), mode).program
         return finish_mir_interp(source, mir, **) if via.end_with?("-interp")
 
         finish_run(source, MIR::BytecodeGen.new.generate(mir), **)
