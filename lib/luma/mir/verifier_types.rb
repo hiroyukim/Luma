@@ -17,7 +17,20 @@ module Luma
           when LoadLocal then local_of(block, instruction, instruction.local)
           when StoreLocal then check_store(block, instruction)
           when Call then check_call(block, instruction)
+          when Phi then check_phi_types(block, instruction)
+          when Param then check_param(block, instruction)
           end
+        end
+
+        def check_phi_types(block, phi)
+          phi.sources.each_value { |value| expect_type(block, phi, @value_types.fetch(value), phi.type, "phi input") }
+        end
+
+        def check_param(block, param)
+          unless @function.params.include?(param.local)
+            fail_block(block, "LUMA-M007", "#{param.local} is not a parameter of #{@function.name}", param)
+          end
+          expect_type(block, param, param.type, local_of(block, param, param.local).type, "parameter")
         end
 
         def local_of(block, instruction, symbol)

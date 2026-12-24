@@ -20,8 +20,8 @@ module Luma
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]
              luma hir <source.lm>
-             luma ir <source.lm>
-             luma run <source.lm> [--via ast|mir|mir-interp] [--trace] [--gc-stress] [--gc-stats]
+             luma ir <source.lm> [--ssa|--opt]
+             luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp] [--trace] [--gc-stress] [--gc-stats]
              luma build <source.lm> -o <program.lbc>
              luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats]
              luma disasm <program.lbc>
@@ -39,7 +39,7 @@ module Luma
       case command
       when "tokens" then with_source { |source, json| run_tokens(source, json) }
       when "ast" then with_source { |source, json| run_ast(source, json) }
-      when "hir", "ir" then with_source { |source, _json| run_ir_command(command, source) }
+      when "hir", "ir" then ir_command(command)
       when "run" then run_command
       when "build" then run_build
       when "exec" then run_exec

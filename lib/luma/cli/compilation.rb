@@ -10,7 +10,9 @@ module Luma
         options = { trace: !@argv.delete("--trace").nil?, gc_stress: !@argv.delete("--gc-stress").nil?,
                     gc_stats: !@argv.delete("--gc-stats").nil? }
         via = take_via
-        return usage_error("unknown --via value: #{via} (ast, mir, mir-interp)") unless IrCommands::VIA.include?(via)
+        unless IrCommands::VIA.include?(via)
+          return usage_error("unknown --via value: #{via} (#{IrCommands::VIA.join(', ')})")
+        end
 
         with_source { |source, _json| run_program(source, via: via, **options) }
       end

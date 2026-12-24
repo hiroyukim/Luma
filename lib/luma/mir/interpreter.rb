@@ -8,6 +8,13 @@ module Luma
       COMPARE = { eq: :==, ne: :!=, lt: :<, le: :<=, gt: :>, ge: :>= }.freeze
       ARITHMETIC = { add: :+, sub: :-, mul: :* }.freeze
 
+      # 燃料(命令と終端の実行回数の上限)。差分テストで、無限ループを失敗にするために使う。nilなら無制限。
+      class OutOfFuel < StandardError; end
+
+      def initialize(fuel: nil)
+        @fuel = fuel
+      end
+
       def run(program)
         Verifier.new.verify(program)
         @functions = program.functions.to_h { |function| [function.symbol, function] }
@@ -34,13 +41,33 @@ module Luma
         blocks = function.blocks.to_h { |block| [block.id, block] }
         values = {}
         block = blocks.fetch(function.entry)
+        previous = nil
         loop do
-          block.instructions.each { |instruction| step(instruction, values, locals) }
+          enter_phis(block, previous, values)
+          block.instructions.each do |instruction|
+            burn_fuel
+            step(instruction, values, locals)
+          end
           terminator = block.terminator
+          burn_fuel
           return values.fetch(terminator.value) if terminator.is_a?(Return)
 
+          previous = block.id
           block = blocks.fetch(next_block(terminator, values))
         end
+      end
+
+      # ブロックに入るとき、phiは全て「入ってきた辺」の値を、同時に(並列に)読む。
+      def enter_phis(block, previous, values)
+        phis = block.instructions.take_while { |instruction| instruction.is_a?(Phi) }
+        incoming = phis.map { |phi| [phi.dest, values.fetch(phi.sources.fetch(previous))] }
+        incoming.each { |dest, value| values[dest] = value }
+      end
+
+      def burn_fuel
+        return unless @fuel
+
+        raise OutOfFuel, "fuel exhausted" if (@fuel -= 1).negative?
       end
 
       # 次に進むブロックのID。Trap終端はここでtrapする。
@@ -55,7 +82,7 @@ module Luma
       def step(instruction, values, locals)
         case instruction
         when Const then values[instruction.dest] = instruction.value
-        when LoadLocal then values[instruction.dest] = locals.fetch(instruction.local)
+        when LoadLocal, Param then values[instruction.dest] = locals.fetch(instruction.local)
         when StoreLocal then locals[instruction.local] = values.fetch(instruction.source)
         when Unary then values[instruction.dest] = -values.fetch(instruction.source)
         when Binary then values[instruction.dest] = binary(instruction, values)

@@ -100,6 +100,10 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-M006 | MIR検証 | 同じBlockIdのブロックが2つある(ADR 0027) |
 | LUMA-M007 | MIR検証 | 存在しないローカル・関数・エントリ関数への参照、呼出しの引数個数の不一致(ADR 0027) |
 | LUMA-M008 | MIR検証 | 型の不一致(branchの条件がBoolでない、returnの値が戻り型でない、代入先・引数の型違い)(ADR 0027) |
+| LUMA-M009 | MIR検証 | 関数の形式に合わない命令(SSA形式に LoadLocal/StoreLocal、可変ローカル形式に Phi/Param)(ADR 0028) |
+| LUMA-M010 | MIR検証 | SSAのphiの入力が、そのブロックの前任ブロックとちょうど1対1でない(不足・余分)(ADR 0028) |
+| LUMA-M011 | MIR検証 | SSAのphiがブロックの先頭にない、またはentryブロックにある(ADR 0028) |
+| LUMA-M012 | MIR検証 | SSAで、値の使用がその定義に支配されていない(同じブロックでは定義が先。phiの入力は前任ブロックの出口での使用)(ADR 0028) |
 
 L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッセージが正。ここでは区分のみ示す。
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。

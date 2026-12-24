@@ -33,7 +33,9 @@ module Luma
 
       private
 
+      # SSAのphiは、辺上のコピーへ戻す(設計書6節、ADR 0028 第5節)。先にcritical edgeを分割しておく。
       def generate_function(function)
+        function = prepare(function)
         entry = @instructions.length
         assign_slots(function)
         @starts = {}
@@ -45,6 +47,12 @@ module Luma
         end
         @patches.each { |at, target| patch(at, @starts.fetch(target)) }
         bytecode_function(function, entry)
+      end
+
+      def prepare(function)
+        split = CriticalEdges.split(function)
+        @blocks = split.blocks.to_h { |block| [block.id, block] }
+        split
       end
 
       def bytecode_function(function, entry)
@@ -75,7 +83,8 @@ module Luma
         span = instruction.span
         case instruction
         when Const then emit(:CONST, add_constant(instruction.value), span)
-        when LoadLocal then emit(:LOAD_LOCAL, @slots.fetch(instruction.local), span)
+        when LoadLocal, Param then emit(:LOAD_LOCAL, @slots.fetch(instruction.local), span)
+        when Phi then return # 値は、前任ブロックの末尾(辺上)のコピーで入る
         when StoreLocal
           emit(:LOAD_LOCAL, @slots.fetch(instruction.source), span)
           return emit(:STORE_LOCAL, @slots.fetch(instruction.local), span)
