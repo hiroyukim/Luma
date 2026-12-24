@@ -2,15 +2,17 @@
 
 require_relative "lowering_statements"
 require_relative "lowering_arrays"
+require_relative "lowering_structs"
 
 module Luma
   module HIR
-    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)、ローカル、算術・比較・短絡、if/while、
-    # トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
+    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)・構造体(ADR 0035)、
+    # ローカル、算術・比較・短絡、if/while、トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
     # 型検査済みの入力を前提にするので、型の食い違いはここでは検査しない。
     class Lowering
       include Statements
       include Arrays
+      include Structs
 
       BINARY = {
         AST::Add => :add, AST::Sub => :sub, AST::Mul => :mul, AST::Div => :div, AST::Rem => :rem,
@@ -18,7 +20,7 @@ module Luma
       }.freeze
 
       def lower(typed)
-        @types = TypeTable.new
+        @types = TypeTable.new(struct_declarations(typed.node))
         @next_symbol = 0
         definitions = typed.children.select { |child| child.node.is_a?(AST::Def) }
         if Entry.definitions?(typed.node)
@@ -32,6 +34,7 @@ module Luma
 
       def lower_definitions(typed, definitions)
         reject_unsupported_items(typed.node)
+        intern_structs(typed.node)
         @function_symbols = definitions.to_h { |d| [d.node.name, new_symbol] }
         functions = definitions.map { |definition| lower_function(definition) }
         main = functions.find { |function| function.name == "main" }
@@ -49,13 +52,6 @@ module Luma
                                 return_type: type_id(typed.type, typed.span), body: body, span: typed.span)
         Program.new(types: @types, functions: [function], main: function.symbol, symbol_count: @next_symbol,
                     span: typed.span)
-      end
-
-      def reject_unsupported_items(program)
-        program.items.each do |item|
-          unsupported!(item.class.name.split("::").last, item.span) unless item.is_a?(AST::Def)
-          unsupported!("generic function '#{item.name}'", item.span) unless item.type_params.empty?
-        end
       end
 
       def lower_function(definition)

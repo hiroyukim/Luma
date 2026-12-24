@@ -10,16 +10,25 @@ module Luma
   # - 式は必ずtype(TypeId)とspanを持つ。`Never` は値を生まない式(returnなど)の型。
   module HIR
     # 型表。名前とTypeIdの対応を持つ。組込みの割当ては固定(Int=t0, Bool=t1, Unit=t2, Never=t3, String=t4)で、
-    # HIRとMIRが共有する。String と配列はヒープ値で、MIRでは即値ではなくObjRefを指す参照型 `Ref[String]` /
-    # `Ref[Array[Int]]` として扱う(ADR 0030・0033)。即値型(Int/Bool/Unit/Never)とは heap_ref? で区別する。
-    # 配列型(`Array[T]`、型の記号はTypesの規則)は、HIRへ下げる途中で最初に現れた順に t5 から割り当てる(要素の型が先)。
-    # 要素の型が表に無い(Bytes・構造体など)配列は、id_of が nil を返す(= HIRが H001 で拒否する)。
+    # HIRとMIRが共有する。String・配列・構造体はヒープ値で、MIRでは即値ではなくObjRefを指す参照型 `Ref[String]` /
+    # `Ref[Array[Int]]` / `Ref[User]` として扱う(ADR 0030・0033・0035)。即値型(Int/Bool/Unit/Never)とは heap_ref? で区別する。
+    # 配列型(`Array[T]`、型の記号はTypesの規則)と構造体型(公称型の名前の記号)は、HIRへ下げる途中で最初に現れた順に
+    # t5 から割り当てる(要素・フィールドの型が先)。要素・フィールドの型が表に無い(Bytes・列挙型など)型や、直接の自己参照を
+    # 持つ構造体は、id_of が nil を返す(= HIRが H001 で拒否する)。
+    # structs は宣言された構造体の {名前 => [[フィールド名, 型の名前], ...]}(宣言順)。表に載るのは id_of で引かれたものだけ。
     class TypeTable
       NAMES = %i[Int Bool Unit Never String].freeze
       HEAP_REFS = %i[String].freeze
 
-      def initialize
+      def initialize(structs = {})
         @names = NAMES.dup
+        @declared = structs.to_h do |name, fields|
+          [name.to_sym, fields.map do |field, type|
+            [field.to_s, type.to_sym]
+          end]
+        end
+        @fields = {}
+        @interning = []
       end
 
       def id_of(name)
@@ -27,7 +36,7 @@ module Luma
         index = @names.index(name)
         return TypeId.new(index) if index
 
-        intern_array(name)
+        intern_array(name) || intern_struct(name)
       end
 
       def name_of(id) = @names.fetch(id.index)
@@ -35,7 +44,7 @@ module Luma
       # ヒープ値(ObjRefで指す型)か。即値(Int/Bool/Unit)はfalse。
       def heap_ref?(id)
         name = name_of(id)
-        HEAP_REFS.include?(name) || Types.array?(name)
+        HEAP_REFS.include?(name) || Types.array?(name) || @fields.key?(name)
       end
 
       # 配列型の要素の型のID。配列型でなければnil。
@@ -43,6 +52,17 @@ module Luma
         element = Types.element(name_of(id))
         element && id_of(element)
       end
+
+      def struct?(id) = @fields.key?(name_of(id))
+
+      # 構造体型の宣言順の [フィールド名, 型のID] の列。構造体型でなければnil。
+      def fields_of(id) = @fields[name_of(id)]
+
+      # フィールドの宣言順の位置。無ければnil。
+      def field_index(id, field) = fields_of(id)&.index { |name, _type| name == field }
+
+      # 表にある構造体型のID(表に載った順。フィールドの型が先)。
+      def struct_ids = entries.filter_map { |id, name| id if @fields.key?(name) }
 
       # 観察出力用の名前。ヒープ値は `Ref[String]` / `Ref[Array[Int]]` のように参照であることを示す。
       def display_name(id) = heap_ref?(id) ? "Ref[#{name_of(id)}]" : name_of(id).to_s
@@ -56,6 +76,22 @@ module Luma
         return nil unless Types.array?(name) && id_of(Types.element(name))
 
         @names << name
+        TypeId.new(@names.length - 1)
+      end
+
+      # 宣言済みで、全フィールドの型が表にある構造体だけを、末尾に追加する(フィールドの型を先に追加する)。
+      # 解決中の構造体を再び引く(直接・間接の自己参照)と値を作れない型なので、nilにする。
+      def intern_struct(name)
+        fields = @declared[name]
+        return nil if fields.nil? || @interning.include?(name)
+
+        @interning.push(name)
+        ids = fields.map { |_field, type| id_of(type) }
+        @interning.pop
+        return nil if ids.any?(&:nil?)
+
+        @names << name
+        @fields[name] = fields.map(&:first).zip(ids).freeze
         TypeId.new(@names.length - 1)
       end
     end
@@ -91,6 +127,10 @@ module Luma
     # `array.push(value)`(末尾へ追加。Unit)と `array.set(index, value)`(置換。範囲外はtrap。Unit)。
     ArrayPush = Data.define(:array, :value, :type, :span)
     ArraySet = Data.define(:array, :index, :value, :type, :span)
+    # 構造体の生成 `Name.new(...)`(ADR 0013)。fieldsは宣言順(=左から右の評価順)の式。結果は新しい構造体(型は構造体型)。
+    StructNew = Data.define(:name, :fields, :type, :span)
+    # フィールド参照 `object.name`。objectを評価してから読む。構造体は不変なので、値は生成時のものから変わらない。
+    FieldGet = Data.define(:object, :name, :type, :span)
     # 文字列補間。partsは左から右に評価する式(テキストはString型のConst)。結果はString。
     Interp = Data.define(:parts, :type, :span)
     # 組込み関数の呼出し(ADR 0012のbytesize/scalar_countだけ)。nameは文字列、argumentsは1個。

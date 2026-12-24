@@ -20,17 +20,24 @@ module Luma
 
       def replace_lists(node, map)
         case node
-        when Concat then node.with(parts: node.parts.map { |value| map.fetch(value, value) }.freeze)
-        when NewArray then node.with(elements: node.elements.map { |value| map.fetch(value, value) }.freeze)
-        when ArrayGet, ArrayPush, ArraySet then replace_array_operands(node, map)
+        when Concat, NewArray, NewStruct then replace_list(node, map)
+        when ArrayGet, ArrayPush, ArraySet, FieldGet then replace_array_operands(node, map)
         when Phi then node.with(sources: node.sources.transform_values { |value| map.fetch(value, value) })
         else replace_terminator(node, map)
         end
       end
 
-      # 配列命令の、値を読むフィールド(array・index・value)のうち、その命令が持つものだけを置き換える。
+      # 値の列を持つ命令(Concatの部分・NewArrayの要素・NewStructのフィールド)。列のフィールド名は命令ごとに違う。
+      LIST_FIELDS = { Concat => :parts, NewArray => :elements, NewStruct => :fields }.freeze
+
+      def replace_list(node, map)
+        field = LIST_FIELDS.fetch(node.class)
+        node.with(field => node.public_send(field).map { |value| map.fetch(value, value) }.freeze)
+      end
+
+      # 配列・構造体の読み出し命令の、値を読むフィールド(array・index・value・object)のうち、その命令が持つものだけを置き換える。
       def replace_array_operands(node, map)
-        fields = %i[array index value].select { |field| node.respond_to?(field) }
+        fields = %i[array index value object].select { |field| node.respond_to?(field) }
         node.with(**fields.to_h { |field| [field, map.fetch(node.public_send(field), node.public_send(field))] })
       end
 

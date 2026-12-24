@@ -84,8 +84,9 @@ class HIRArrayM8Test < Minitest::Test
     assert_equal text.index("b: Array"), diagnostic.primary_span.start_byte
   end
 
-  def test_array_of_structs_is_rejected
-    text = "struct P\n  x: Int\nend\ndef main: Int\n  a = [P.new(x: 1)]\n  1\nend\n"
+  # 構造体は #33(ADR 0035)で対応した。Bytes を持つ構造体の配列は引き続き範囲外。
+  def test_array_of_structs_with_a_bytes_field_is_rejected
+    text = "struct P\n  x: Bytes\nend\ndef main: Int\n  a = [1]\n  1\nend\n"
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 
