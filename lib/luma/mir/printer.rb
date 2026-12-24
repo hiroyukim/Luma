@@ -73,6 +73,16 @@ module Luma
         when Concat then "concat #{instruction.parts.join(', ')}"
         when ToS then "to_s #{instruction.source}"
         when StrMeasure then "str_measure #{instruction.op} #{instruction.source}"
+        else array_text(instruction)
+        end
+      end
+
+      def array_text(instruction)
+        case instruction
+        when NewArray then ["new_array", instruction.elements.join(", ")].reject(&:empty?).join(" ")
+        when ArrayGet then "array_get #{instruction.array}, #{instruction.index}"
+        when ArrayPush then "array_push #{instruction.array}, #{instruction.value}"
+        when ArraySet then "array_set #{instruction.array}, #{instruction.index}, #{instruction.value}"
         end
       end
 

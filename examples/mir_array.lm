@@ -1,0 +1,29 @@
+# M8の例(配列): HIR・MIRで観察できる配列(Ref[Array[Int]] など)。リテラル・添字・push/set・関数・文字列の配列。
+# luma hir examples/mir_array.lm / luma ir examples/mir_array.lm --ssa
+# luma run examples/mir_array.lm --via mir-interp --gc-stress --gc-stats
+def squares(n: Int): Array[Int]
+  xs: Array[Int] = []
+  i = 0
+  while i < n
+    xs.push(i * i)
+    i = i + 1
+  end
+  xs
+end
+
+def sum(xs: Array[Int], n: Int): Int
+  i = 0
+  total = 0
+  while i < n
+    total = total + xs[i]
+    i = i + 1
+  end
+  total
+end
+
+def main: Int
+  names = ["a", "bb", "世界"]
+  values = squares(5)
+  values.set(0, 100)
+  sum(values, 5) * 100 + bytesize(names[2])
+end

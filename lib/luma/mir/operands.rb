@@ -21,9 +21,17 @@ module Luma
       def replace_lists(node, map)
         case node
         when Concat then node.with(parts: node.parts.map { |value| map.fetch(value, value) }.freeze)
+        when NewArray then node.with(elements: node.elements.map { |value| map.fetch(value, value) }.freeze)
+        when ArrayGet, ArrayPush, ArraySet then replace_array_operands(node, map)
         when Phi then node.with(sources: node.sources.transform_values { |value| map.fetch(value, value) })
         else replace_terminator(node, map)
         end
+      end
+
+      # 配列命令の、値を読むフィールド(array・index・value)のうち、その命令が持つものだけを置き換える。
+      def replace_array_operands(node, map)
+        fields = %i[array index value].select { |field| node.respond_to?(field) }
+        node.with(**fields.to_h { |field| [field, map.fetch(node.public_send(field), node.public_send(field))] })
       end
 
       def replace_terminator(node, map)

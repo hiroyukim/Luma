@@ -10,6 +10,9 @@ module Luma
       #   trapしないが、最適化器は「消さない」側に倒す。Call は呼び先のtrapを含む)。
       # - reads_state / writes_state: 可変な状態(ローカル、将来の可変ヒープ)を読む/書く。Stringは不変なので、文字列の
       #   内容を読むStrMeasureはreads_stateではない(参照そのものは引数の値として渡る)。
+      # - 配列(ADR 0033): ArrayGet は範囲外でtrapし可変な配列の中身を読む(may_trap・reads_state。結果が未使用でも消さない)。
+      #   ArrayPush は配列を書き換える(writes_state)。ArraySet は範囲外でtrapし、書き換える(may_trap・writes_state)。
+      #   NewArray の割当てだけが、未使用なら消せる(要素を作る式は別の命令なので、その副作用・trapは残る)。
       # - io: Host(ファイル・時計・ネットワーク・プロセス・出力)に触れる。
       # - allocates: ヒープにオブジェクトを割り当てる。割当ては、trapせず、状態もHostも書かず、言語から同一性を観察
       #   できない(Stringに ==・参照比較は無い)。観察できるのはGC統計だけなので、結果が未使用なら削除してよい。
@@ -36,7 +39,9 @@ module Luma
         TABLE = {
           Const => PURE, Unary => FOLDABLE, Binary => FOLDABLE, Phi => PURE, Param => PURE,
           LoadLocal => PURE.with(reads_state: true), StoreLocal => PURE.with(writes_state: true), Call => CALL,
-          NewString => ALLOCATES, Concat => ALLOCATES, ToS => ALLOCATES, StrMeasure => PURE
+          NewString => ALLOCATES, Concat => ALLOCATES, ToS => ALLOCATES, StrMeasure => PURE,
+          NewArray => ALLOCATES, ArrayGet => PURE.with(may_trap: true, reads_state: true),
+          ArrayPush => PURE.with(writes_state: true), ArraySet => PURE.with(may_trap: true, writes_state: true)
         }.freeze
 
         DIVISION = %i[div rem].freeze
