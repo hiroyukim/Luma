@@ -47,10 +47,27 @@ module Luma
       end
 
       def parse_type
+        return parse_function_type if peek.type == :lparen
+
         name = expect(:identifier, "type name")
         return AST::TypeRef.new(name: name.lexeme, span: name.span) unless @tokens[@pos].type == :lbracket
 
         parse_type_arguments(name)
+      end
+
+      # 関数型 `(Int, Bool) -> String`(ADR 0016 第3節、ADR 0021)。どこに置けるかは型検査が決める(T043)。
+      def parse_function_type
+        open = advance
+        @paren_depth += 1
+        params = []
+        unless peek.type == :rparen
+          params << parse_type
+          params << parse_type while accept?(:comma)
+        end
+        close_paren("function type")
+        expect(:arrow, "'->' and a return type after the parameter types")
+        return_type = parse_type
+        AST::FuncTypeRef.new(params: params, return_type: return_type, span: join(open.span, return_type.span))
       end
 
       # `Array[Int]`・`Result[Int, String]` の `[` から `]` まで。型の位置の `[ ]` は添字ではなく型の構文(ADR 0016)。

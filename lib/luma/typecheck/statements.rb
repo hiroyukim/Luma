@@ -29,6 +29,7 @@ module Luma
 
       def check_assign(node)
         reject_constructor_name(node.name, node.span)
+        reject_function_value(node.name, node.span) if block_local?(node.name)
         value = check_expr(node.value, @vars[node.name])
         type = value.type == :Never ? :Unit : value.type
         known = @vars[node.name]
@@ -98,6 +99,7 @@ module Luma
 
       def check_return(node)
         fail_at("LUMA-T028", "'return' is not allowed in a defer body", node.span) if @in_defer
+        fail_at("LUMA-T042", "'return' is not allowed in a do block", node.span) if @in_block
         fail_at("LUMA-T007", "'return' outside of a function", node.span) if @return_type.nil?
         value = node.value && check_expr(node.value, @return_type)
         actual = value ? value.type : :Unit

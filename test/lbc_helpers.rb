@@ -22,6 +22,7 @@ module LbcHelpers
     enums: File.read(File.join(LumaTestHelper::ROOT, "examples/enums.lm")),
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
+    blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)
     expression: "1 + 2 * 3 - 4 / 2",
     trap: "def main: Int\n  1 / 0\nend\n"
   }.freeze
@@ -64,12 +65,12 @@ module LbcHelpers
     [program, src, Luma::Bytecode::Serializer.dump(program, source: src)]
   end
 
+  TABLES = %i[instructions spans functions structs enums array_types block_types top_locals].freeze
+
   # 構造・型まで含めて等しいか(1 と true、String と Bytes を区別する)。
   def same_program?(left, right)
-    left.instructions == right.instructions && left.spans == right.spans &&
-      left.functions == right.functions && left.structs == right.structs && left.enums == right.enums &&
-      left.array_types == right.array_types && left.top_locals == right.top_locals && same_constants?(left.constants,
-                                                                                                      right.constants)
+    TABLES.all? { |table| left.public_send(table) == right.public_send(table) } &&
+      same_constants?(left.constants, right.constants)
   end
 
   def same_constants?(left, right)

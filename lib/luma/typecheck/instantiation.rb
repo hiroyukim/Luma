@@ -61,6 +61,7 @@ module Luma
 
       # 型名を型の記号へ。ジェネリックな列挙型は、型引数ごとに具体的な型へ単相化する。
       def resolve_type(type_ref)
+        reject_function_type(type_ref) if type_ref.is_a?(AST::FuncTypeRef)
         name = type_ref.name
         return resolve_type_param(type_ref) if @tparams&.key?(name)
         return resolve_array_type(type_ref) if name == "Array"

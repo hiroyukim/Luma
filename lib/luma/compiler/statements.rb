@@ -8,7 +8,7 @@ module Luma
 
       def emit_statement(typed)
         case typed.node
-        when AST::Call then emit_call(typed)
+        when AST::Call, AST::BlockInvoke then emit_call(typed)
         when AST::Assign, AST::Declare then emit_store(typed).then { emit_unit(typed.span) }
         when AST::If then emit_if(typed)
         when AST::While then emit_while(typed).then { emit_unit(typed.span) }
@@ -21,6 +21,8 @@ module Luma
       end
 
       def emit_call(typed)
+        return emit_block_invoke(typed) if typed.node.is_a?(AST::BlockInvoke)
+
         variant = variant_for(typed)
         return emit_variant_call(typed, variant) if variant
 

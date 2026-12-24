@@ -7,7 +7,7 @@ module Luma
       # fieldsは宣言順の {フィールド名 => 型}。
       StructInfo = Struct.new(:fields)
 
-      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array Option Result].freeze
+      RESERVED_TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array Fn Option Result].freeze
       RESERVED_FIELD_NAMES = ["new"].freeze
 
       private

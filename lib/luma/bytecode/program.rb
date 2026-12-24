@@ -54,10 +54,11 @@ module Luma
     # 関数モードでは `CALL main; HALT`。top_localsは入口コードが使うローカルslot数。
     # array_types は配列型の記号(:"Array[Int]" など)の表で、NEW_ARRAY が空配列の型を持つために参照する(ADR 0017)。
     # enums は列挙型表で、NEW_VARIANT・IS_VARIANT・GET_VARIANT_FIELD が添字で参照する(ADR 0018)。
+    # block_types は関数型(ブロックの型、:"Fn[Int,Int]" など)の表で、MAKE_BLOCK が添字で参照する(ADR 0021)。
     Program = Struct.new(:instructions, :constants, :spans, :functions, :top_locals, :structs, :array_types, :enums,
-                         keyword_init: true) do
+                         :block_types, keyword_init: true) do
       def initialize(instructions:, constants:, spans:, functions: [], top_locals: 0, structs: [], array_types: [], # rubocop:disable Metrics/ParameterLists -- 表の数だけ必要
-                     enums: [])
+                     enums: [], block_types: [])
         super
         instructions.freeze
         constants.freeze
@@ -66,6 +67,7 @@ module Luma
         structs.freeze
         array_types.freeze
         enums.freeze
+        block_types.freeze
         freeze
       end
 

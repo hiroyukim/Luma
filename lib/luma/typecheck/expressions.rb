@@ -58,12 +58,18 @@ module Luma
       def check_call(node)
         sig = @functions[node.name]
         fail_at("LUMA-T002", "undefined function '#{node.name}'", node.span) unless sig
-        if node.arguments.length != sig.params.length
-          fail_at("LUMA-T009", "function '#{node.name}' takes #{sig.params.length} argument(s), " \
+        args = check_arguments(node, explicit_params(node, sig), "function")
+        args << check_do_block(node.block, sig.params.last) if node.block
+        TypedNode.new(node, sig.return_type, args)
+      end
+
+      # 引数の個数と型を検査して、型付きの引数の列を返す。whatは診断の文言(関数かブロックか)。
+      def check_arguments(node, params, what)
+        if node.arguments.length != params.length
+          fail_at("LUMA-T009", "#{what} '#{node.name}' takes #{params.length} argument(s), " \
                                "got #{node.arguments.length}", node.span)
         end
-        args = node.arguments.zip(sig.params).map { |arg, type| expect_type(check_expr(arg, type), type, "argument") }
-        TypedNode.new(node, sig.return_type, args)
+        node.arguments.zip(params).map { |arg, type| expect_type(check_expr(arg, type), type, "argument") }
       end
 
       def check_condition(node, keyword)

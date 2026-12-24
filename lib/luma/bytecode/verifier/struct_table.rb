@@ -6,7 +6,7 @@ module Luma
       # 構造体表の検査(ADR 0013)。Structureが使う。名前は空でなく重複せず組込み型名と衝突しない。
       # フィールド名は文字列で重複せず、型は組込み型か表の構造体。
       module StructTable
-        RESERVED_NAMES = %w[Int Bool Unit String Bytes Never Array].freeze
+        RESERVED_NAMES = %w[Int Bool Unit String Bytes Never Array Fn].freeze
 
         private
 

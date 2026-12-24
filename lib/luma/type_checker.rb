@@ -13,6 +13,7 @@ require_relative "typecheck/patterns"
 require_relative "typecheck/cases"
 require_relative "typecheck/try"
 require_relative "typecheck/defer"
+require_relative "typecheck/blocks"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -30,11 +31,16 @@ module Luma
     include Cases
     include Try
     include Defer
+    include Blocks
 
     # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
     # 型注釈(TypeRef)から型の記号へ。型引数を持つ型は `Array[T]` を :"Array[T]"、`Result[T, E]` を
     # :"Result[T,E]" にする(ADR 0017・0019)。検査済みの注釈だけを渡す。
     def self.type_symbol(type_ref)
+      if type_ref.is_a?(AST::FuncTypeRef)
+        return Types.function_of(type_ref.params.map { |param| type_symbol(param) }, type_symbol(type_ref.return_type))
+      end
+
       TYPES.fetch(type_ref.name) { Types.applied(type_ref.name, type_ref.args.map { |arg| type_symbol(arg) }) }
     end
 
@@ -63,7 +69,7 @@ module Luma
     def collect_signatures(defs)
       defs.each_with_object(builtin_signatures) do |d, table|
         fail_at("LUMA-T005", "function '#{d.name}' is already defined", d.span) if table.key?(d.name)
-        params = d.params.map { |p| resolve_type(p.type) }
+        params = resolve_param_types(d)
         table[d.name] = Signature.new(params, resolve_type(d.return_type))
       end
     end
@@ -79,6 +85,7 @@ module Luma
       @vars = {}
       @flow = Set.new
       @return_type = return_type
+      @in_block = false
     end
 
     # 末尾の式だけが期待される型を受ける(ブロックの値になる)。
@@ -126,6 +133,7 @@ module Luma
 
       type = @vars[node.name]
       fail_at("LUMA-T002", "undefined variable '#{node.name}'", node.span) unless type
+      reject_function_value(node.name, node.span) if Types.function?(type)
       if @flow && !@flow.include?(node.name)
         fail_at("LUMA-T003", "variable '#{node.name}' is not assigned on every path before this read", node.span)
       end

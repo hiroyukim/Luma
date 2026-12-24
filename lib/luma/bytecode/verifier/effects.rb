@@ -4,6 +4,8 @@ require_relative "struct_effects"
 require_relative "text_effects"
 require_relative "array_effects"
 require_relative "enum_effects"
+require_relative "block_effects"
+require_relative "value_effects"
 
 module Luma
   module Bytecode
@@ -14,6 +16,8 @@ module Luma
         include TextEffects
         include ArrayEffects
         include EnumEffects
+        include BlockEffects
+        include ValueEffects
 
         ORDERING = %i[LT LE GT GE].freeze
         EQUALITY = %i[EQ NE].freeze
@@ -30,36 +34,14 @@ module Luma
           when :JUMP_IF_FALSE then expect(index, pop(index, stack, opcode), :Bool, "branch condition")
           when :CALL then call(index, instruction, stack)
           when :RETURN, :RETURN_UNWIND, :HALT then check_final(index, opcode, stack)
-          when :JUMP, :DEFER, :DEFER_END then nil
-          else operate(index, instruction, stack)
+          when :JUMP, :DEFER, :DEFER_END, :BLOCK_END then nil
+          else operate(index, instruction, stack, locals)
           end
         end
 
-        def constant_type(index, instruction)
-          value = @program.constants[instruction.operand]
-          case value
-          when Integer then :Int
-          when true, false then :Bool
-          when UNIT then :Unit
-          when String then string_constant_type(index, instruction, value)
-          else fail_at(index, "LUMA-V002", "constant #{instruction.operand} has an unsupported value #{value.inspect}")
-          end
-        end
-
-        # 文字列定数はUTF-8として正しいものだけ(BytesはBINARY。定数にはできない)。
-        def string_constant_type(index, instruction, value)
-          return :String if value.encoding == Encoding::UTF_8 && value.valid_encoding?
-
-          fail_at(index, "LUMA-V002", "constant #{instruction.operand} is not valid UTF-8 text")
-        end
-
-        def local_type(index, instruction, locals)
-          locals[instruction.operand] ||
-            fail_at(index, "LUMA-V009", "local #{instruction.operand} may be read before it is assigned")
-        end
-
-        def operate(index, instruction, stack)
+        def operate(index, instruction, stack, locals)
           case instruction.opcode
+          when *BlockEffects::OPCODES then block_op(index, instruction, stack, locals)
           when *TextEffects::OPCODES then text_op(index, instruction, stack)
           when *StructEffects::OPCODES then struct_op(index, instruction, stack)
           when *ArrayEffects::OPCODES then array_op(index, instruction, stack)
@@ -82,9 +64,9 @@ module Luma
           stack.push((ORDERING + EQUALITY).include?(opcode) ? :Bool : :Int)
         end
 
-        # Unit・構造体・配列・列挙型は比較できない(ADR 0013・0017・0018)。
+        # Unit・構造体・配列・列挙型・関数型は比較できない(ADR 0013・0017・0018・0021)。
         def comparable?(left, right)
-          left == right && left != :Unit && !struct_type?(left) && !Types.array?(left) && !enum_type?(left)
+          left == right && left != :Unit && !opaque_type?(left)
         end
 
         def unary(index, operand, stack)

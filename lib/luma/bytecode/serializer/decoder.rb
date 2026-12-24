@@ -34,10 +34,15 @@ module Luma
             spans: instructions.map { |h| decode_span(h) },
             functions: list(document, "functions").each_with_index.map { |h, i| decode_function(h, i) },
             top_locals: natural(document, "top_locals", "top_locals"),
-            structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) },
-            array_types: decode_array_types(document),
-            enums: decode_enums(document)
+            **decode_type_tables(document)
           )
+        end
+
+        # 構造体表・配列型表・列挙型表・ブロック型表。
+        def decode_type_tables(document)
+          { structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) },
+            array_types: decode_array_types(document), enums: decode_enums(document),
+            block_types: decode_block_types(document) }
         end
 
         # JSON::NestingErrorはParserErrorの下位クラス。

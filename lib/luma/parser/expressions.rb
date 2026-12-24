@@ -69,13 +69,21 @@ module Luma
         end
       end
 
-      # `.name` の直後(同じ行)に `(` があればメソッド呼出し、無ければフィールド参照。
+      # `.name` の直後(同じ行)に `(` があればメソッド呼出し、`do` があれば引数なしのブロック付き呼出し
+      # (`items.each do |x| ... end`)、どちらも無ければフィールド参照。
       def parse_member(object)
         advance
         name = expect(:identifier, "field name after '.'")
-        return AST::FieldGet.new(object: object, name: name.lexeme, span: join(object.span, name.span)) unless
-          @tokens[@pos].type == :lparen
+        return parse_method_call(object, name) if @tokens[@pos].type == :lparen
 
+        block = parse_trailing_block
+        return AST::FieldGet.new(object: object, name: name.lexeme, span: join(object.span, name.span)) unless block
+
+        AST::MethodCall.new(object: object, name: name.lexeme, arguments: [], block: block,
+                            span: join(object.span, block.span))
+      end
+
+      def parse_method_call(object, name)
         advance
         @paren_depth += 1
         args = []
@@ -84,7 +92,9 @@ module Luma
           args << parse_expression while accept?(:comma)
         end
         close = close_paren("method call")
-        AST::MethodCall.new(object: object, name: name.lexeme, arguments: args, span: join(object.span, close.span))
+        block = parse_trailing_block
+        AST::MethodCall.new(object: object, name: name.lexeme, arguments: args, block: block,
+                            span: join(object.span, (block || close).span))
       end
 
       # ParserはIndexとして読み、添字か型適用かは型検査が名前解決で決める(ADR 0016)。

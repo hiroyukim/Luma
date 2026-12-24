@@ -7,6 +7,7 @@ require_relative "vm/value_ops"
 require_relative "vm/gc_roots"
 require_relative "vm/defers"
 require_relative "vm/calls"
+require_relative "vm/blocks"
 require_relative "vm/host_ops"
 require_relative "vm/tracing"
 
@@ -20,6 +21,7 @@ module Luma
     include GCRoots
     include Defers
     include Calls
+    include Blocks
     include HostOps
     include Tracing
 
@@ -36,10 +38,10 @@ module Luma
       ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
 
-    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET
+    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN
                   NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
-    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND DEFER].freeze
+    CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND DEFER MAKE_BLOCK CALL_BLOCK BLOCK_END].freeze
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
@@ -123,6 +125,7 @@ module Luma
       when :CALL then call(program, ins, index)
       when :RETURN_UNWIND then unwind_return(program)
       when :DEFER then register_defer(ins, index)
+      when :MAKE_BLOCK, :CALL_BLOCK, :BLOCK_END then block_control(program, ins, index)
       else return_from_call(program) # RETURN
       end
     end

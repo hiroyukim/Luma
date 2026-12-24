@@ -13,12 +13,13 @@ module Luma
     SYMBOLS = {
       "+" => :plus, "-" => :minus, "*" => :star, "/" => :slash, "%" => :percent,
       "(" => :lparen, ")" => :rparen, ";" => :semicolon, ":" => :colon, "," => :comma,
-      "=" => :assign, "<" => :lt, ">" => :gt, "." => :dot, "[" => :lbracket, "]" => :rbracket
+      "=" => :assign, "<" => :lt, ">" => :gt, "." => :dot, "[" => :lbracket, "]" => :rbracket,
+      "|" => :pipe
     }.freeze
 
-    # 2文字の記号。1文字より先に最長一致で試す。単独の `!` `&` `|` は未導入なのでL002になる。
+    # 2文字の記号。1文字より先に最長一致で試す。`->` は関数型、`|` はブロック引数の囲み(ADR 0021)。単独の `!` `&` は未導入なのでL002になる。
     TWO_CHAR_SYMBOLS = {
-      "==" => :eq, "!=" => :ne, "<=" => :le, ">=" => :ge, "&&" => :and_and, "||" => :or_or
+      "==" => :eq, "!=" => :ne, "<=" => :le, ">=" => :ge, "&&" => :and_and, "||" => :or_or, "->" => :arrow
     }.freeze
 
     # 予約語。識別子としては使えない(ADR 0008)。

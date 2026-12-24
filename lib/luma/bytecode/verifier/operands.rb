@@ -30,11 +30,15 @@ module Luma
         end
 
         def check_compound_operand(instruction, index, kind, region)
-          return check_defer_operand(index, instruction.operand, region) if kind == :defer
-          return check_array_operand(instruction.operand, index) if kind == :array
-          return check_variant_operand(instruction.operand, index, kind) if %i[variant variant_field].include?(kind)
-
-          check_struct_operand(instruction, index, kind)
+          operand = instruction.operand
+          case kind
+          when :defer then check_defer_operand(index, operand, region)
+          when :block then check_block_operand(index, operand, region)
+          when :call_block then check_call_block_operand(index, operand, region)
+          when :array then check_array_operand(operand, index)
+          when :variant, :variant_field then check_variant_operand(operand, index, kind)
+          else check_struct_operand(instruction, index, kind)
+          end
         end
 
         # NEW_STRUCTは構造体表の添字、GET_FIELDは [構造体表の添字, フィールドの添字]。

@@ -85,7 +85,8 @@ module Luma
           args << parse_expression while accept?(:comma)
         end
         close = close_paren("call")
-        AST::Call.new(name: name.lexeme, arguments: args, span: join(name.span, close.span))
+        block = parse_trailing_block
+        AST::Call.new(name: name.lexeme, arguments: args, block: block, span: join(name.span, (block || close).span))
       end
 
       # `if`/`elsif` から `end` まで。elsifは else 側に入れた入れ子のIfとして表し、endは最も内側が消費する。
