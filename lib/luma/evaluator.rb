@@ -45,7 +45,8 @@ module Luma
 
     def eval_node(node)
       case node
-      when AST::Int, AST::Bool then node.value
+      when AST::Int, AST::Bool, AST::Str then node.value
+      when AST::Interp then Builtins.concat(node.parts.map { |part| Builtins.display(eval_node(part)) }) # 左から右
       when AST::Unit then UNIT
       when AST::Var then @env.fetch(node.name)
       when AST::Unary then eval_unary(node)

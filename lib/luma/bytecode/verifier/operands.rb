@@ -16,6 +16,7 @@ module Luma
           when :constant then check_index(instruction, index, @program.constants.length, "constants")
           when :slot then check_index(instruction, index, region.locals, "locals")
           when :target then check_target(index, operand, region)
+          when :count then check_count(instruction, index)
           when :call then check_call_operand(operand, index)
           end
         end
@@ -25,6 +26,14 @@ module Luma
           return if operand.is_a?(Integer) && operand >= 0 && operand < limit
 
           fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} is outside #{what}")
+        end
+
+        # CONCATの部分の個数。1以上の整数。
+        def check_count(instruction, index)
+          operand = instruction.operand
+          return if operand.is_a?(Integer) && operand >= 1
+
+          fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} must be a positive integer")
         end
 
         # 分岐先は同じコード領域の命令番号だけ(命令境界)。関数の外・負数・整数でない値は拒否する。

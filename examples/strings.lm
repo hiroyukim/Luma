@@ -1,0 +1,6 @@
+# 文字列(M5): 補間は左から右。バイト長とUnicodeスカラー値数は別の数
+def main: Int
+  name = "世界"
+  greeting = "こんにちは, #{name}!"
+  bytesize(greeting) + scalar_count(greeting)
+end

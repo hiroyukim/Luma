@@ -7,13 +7,12 @@ module Luma
       @source = source
     end
 
-    # {type, span, line, column, children} の木。Intは value(任意精度なので10進文字列)、
-    # Boolは value(JSON真偽値)、名前を持つノード(Var/Call/Assign/Declare/Param/TypeRef/Def)は name を足す(ADR 0009)。
+    # {type, span, line, column, children} の木。Int/Bool/Strは value(ADR 0012)、
+    # 名前を持つノード(Var/Call/Assign/Declare/Param/TypeRef/Def)は name を足す(ADR 0009)。
     def to_h(node)
       loc = @source.location(node.span.start_byte)
       hash = { type: type_name(node), span: node.span.to_h, line: loc.line, column: loc.column }
-      hash[:value] = node.value.to_s if node.is_a?(AST::Int)
-      hash[:value] = node.value if node.is_a?(AST::Bool)
+      hash.merge!(value_field(node))
       hash[:name] = node.name if node.respond_to?(:name)
       hash[:children] = self.class.children_of(node).map { |child| to_h(child) }
       hash
@@ -27,6 +26,7 @@ module Luma
       when AST::Binary then [node.left, node.right]
       when AST::Block then node.statements
       when AST::Call then node.arguments
+      when AST::Interp then node.parts
       else structural_children(node)
       end
     end
@@ -45,6 +45,15 @@ module Luma
     end
 
     private
+
+    # Intは任意精度なので10進文字列、Bool(JSON真偽値)とStr(復号済み)はそのまま。
+    def value_field(node)
+      case node
+      when AST::Int then { value: node.value.to_s }
+      when AST::Bool, AST::Str then { value: node.value }
+      else {}
+      end
+    end
 
     def type_name(node) = node.class.name.split("::").last
   end

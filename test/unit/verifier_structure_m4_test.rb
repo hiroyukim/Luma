@@ -52,7 +52,7 @@ class VerifierStructureM4Test < Minitest::Test
     assert_equal "LUMA-V011", code_of(program(body, functions: [fn(0)])) # 入口が最初の命令
     assert_equal "LUMA-V011", code_of(program(body, functions: [fn(50)]))
     assert_equal "LUMA-V011", code_of(program(body, functions: [fn(2, params: [:Int], locals: 0)]))
-    assert_equal "LUMA-V011", code_of(program(body, functions: [fn(2, ret: :String)]))
+    assert_equal "LUMA-V011", code_of(program(body, functions: [fn(2, ret: :Float)])) # M5でStringは既知の型になった
     assert_equal "LUMA-V011", code_of(program(body + body, functions: [fn(4), fn(2, name: "g")]))
   end
 

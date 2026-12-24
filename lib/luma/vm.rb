@@ -76,9 +76,17 @@ module Luma
       when :NEG then push(-@stack.pop)
       when :ADD, :SUB, :MUL, :EQ, :NE, :LT, :LE, :GT, :GE then binary(ARITHMETIC.fetch(ins.opcode))
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
+      when :CONCAT then concat(ins.operand)
+      when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE
+        push(Builtins.apply(ins.opcode, @stack.pop))
       else local_or_pop(ins)
       end
       index + 1
+    end
+
+    # 積まれた順(左から右)のn個を連結する。
+    def concat(count)
+      push(Builtins.concat(@stack.pop(count)))
     end
 
     def local_or_pop(ins)

@@ -20,6 +20,9 @@ module Luma
 
       def emit_call(typed)
         typed.children.each { |arg| emit_node(arg) }
+        builtin = Builtins::FUNCTIONS[typed.node.name]
+        return emit(builtin.opcode, nil, typed.span) if builtin
+
         emit(:CALL, [@indices.fetch(typed.node.name), typed.children.length], typed.span)
       end
 

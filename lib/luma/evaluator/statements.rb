@@ -46,6 +46,9 @@ module Luma
 
       def eval_call(node)
         arguments = node.arguments.map { |argument| eval_node(argument) }
+        builtin = Builtins::FUNCTIONS[node.name]
+        return Builtins.apply(builtin.opcode, arguments.first) if builtin
+
         call_function(@functions.fetch(node.name), arguments, node.span)
       end
 
