@@ -81,3 +81,25 @@ class M4CLITest < Minitest::Test
     refute_match(/\.rb:\d+/, err)
   end
 end
+
+# Issue #12: run は型エラーを実行より先に報告する(ADR 0005)。根拠: ADR 0010、diagnostics.md。
+class TypecheckCLITest < Minitest::Test
+  include LumaTestHelper
+
+  def test_run_reports_type_error_with_code_and_span
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "bad.lm")
+      File.write(path, "def main: Int\n  true\nend\n")
+      out, err, code = run_luma("run", path)
+      assert_equal 2, code
+      assert_equal "", out
+      assert_match(/bad\.lm:2:3: error\[LUMA-T007\]:/, err)
+    end
+  end
+
+  def test_run_still_computes_arithmetic
+    out, _err, code = run_luma("run", "examples/arithmetic.lm")
+    assert_equal 0, code
+    assert_equal "7\n", out
+  end
+end

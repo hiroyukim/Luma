@@ -1,0 +1,66 @@
+# frozen_string_literal: true
+
+module Luma
+  class TypeChecker
+    # 演算子と呼出しの検査。状態(@vars/@flow)はTypeCheckerが持つ。
+    module Expressions
+      ORDERING = [AST::Lt, AST::Le, AST::Gt, AST::Ge].freeze
+      EQUALITY = [AST::Eq, AST::Ne].freeze
+      LOGICAL = [AST::And, AST::Or].freeze
+
+      private
+
+      def check_unary(node)
+        operand = expect_type(check_expr(node.operand), :Int, "operand of unary operator")
+        TypedNode.new(node, :Int, [operand])
+      end
+
+      def check_binary(node)
+        case node
+        when *LOGICAL then check_logical(node)
+        when *EQUALITY then check_equality(node)
+        else
+          left = expect_type(check_expr(node.left), :Int, "left operand")
+          right = expect_type(check_expr(node.right), :Int, "right operand")
+          TypedNode.new(node, ORDERING.include?(node.class) ? :Bool : :Int, [left, right])
+        end
+      end
+
+      # 右辺は条件付きで評価される(短絡)ので、右辺内の代入は事前代入に数えない。
+      def check_logical(node)
+        left = expect_type(check_expr(node.left), :Bool, "left operand")
+        after_left = @flow&.dup
+        right = expect_type(check_expr(node.right), :Bool, "right operand")
+        @flow = after_left
+        TypedNode.new(node, :Bool, [left, right])
+      end
+
+      # 設計書3.1: 等値比較はIntとBoolで、両辺の型を一致させる。
+      def check_equality(node)
+        left = check_expr(node.left)
+        right = check_expr(node.right)
+        expect_type(left, :Int, "operand of ==/!=") unless %i[Int Bool].include?(left.type)
+        expect_type(right, left.type, "right operand")
+        TypedNode.new(node, :Bool, [left, right])
+      end
+
+      def check_call(node)
+        sig = @functions[node.name]
+        fail_at("LUMA-T002", "undefined function '#{node.name}'", node.span) unless sig
+        if node.arguments.length != sig.params.length
+          fail_at("LUMA-T009", "function '#{node.name}' takes #{sig.params.length} argument(s), " \
+                               "got #{node.arguments.length}", node.span)
+        end
+        args = node.arguments.zip(sig.params).map { |arg, type| expect_type(check_expr(arg), type, "argument") }
+        TypedNode.new(node, sig.return_type, args)
+      end
+
+      def check_condition(node, keyword)
+        typed = check_expr(node)
+        return typed if compatible?(typed.type, :Bool)
+
+        fail_at("LUMA-T006", "'#{keyword}' condition must be Bool, got #{typed.type}", node.span)
+      end
+    end
+  end
+end
