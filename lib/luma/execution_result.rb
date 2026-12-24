@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 module Luma
+  # 対象言語のUnit値。Rubyのnilは使わない(nilは「値が無い」の意味で混ざるため)。
+  UNIT = :unit
+
+  # 再帰の深さ上限(呼出しフレーム数。mainを含む)。ADR 0008-6の暫定値。評価器とVMで共有する。
+  MAX_CALL_DEPTH = 1000
+
   # 実行結果。値とtrapを区別する。コンパイルエラー(CompileError)や実装バグ(Rubyの例外)とは別物。
   # stack_historyはVMだけが埋める(各命令実行後の値スタックの写し)。
   ExecutionResult = Struct.new(:value, :trap, :stack_history, keyword_init: true) do
@@ -23,6 +29,12 @@ module Luma
 
     def self.division_by_zero(span, operator)
       new(Diagnostic.new(code: "LUMA-R001", message: "division by zero (#{operator})", primary_span: span))
+    end
+
+    # 再帰が上限に達した呼出し式のSpanで報告する(ADR 0008-6)。
+    def self.stack_overflow(span)
+      new(Diagnostic.new(code: "LUMA-R002", message: "stack overflow: call depth exceeds #{MAX_CALL_DEPTH}",
+                         primary_span: span))
     end
   end
 end

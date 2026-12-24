@@ -1,49 +1,132 @@
 # frozen_string_literal: true
 
 require_relative "bytecode/program"
+require_relative "entry"
+require_relative "compiler/statements"
 
 module Luma
-  # ASTから直接バイトコードを出す初期コンパイラ(設計書4節)。後置順に出すので左→右の評価順が保たれる。
+  # 型付きAST(TypedNode)から直接バイトコードを出す初期コンパイラ(設計書4節)。後置順に出すので左→右の評価順が
+  # 保たれる。ASTを渡した場合は先に型検査する(M2の呼出しとの互換)。
+  # すべての式は値を1個積む。文として捨てる位置ではPOPする(Assign/Declare/Whileは値のUnitを積まずに済ます)。
   class Compiler
-    BINARY_OPS = {
-      AST::Add => :ADD, AST::Sub => :SUB, AST::Mul => :MUL, AST::Div => :DIV, AST::Rem => :REM
+    include Statements
+
+    ARITHMETIC = {
+      AST::Add => :ADD, AST::Sub => :SUB, AST::Mul => :MUL, AST::Div => :DIV, AST::Rem => :REM,
+      AST::Eq => :EQ, AST::Ne => :NE, AST::Lt => :LT, AST::Le => :LE, AST::Gt => :GT, AST::Ge => :GE
     }.freeze
 
-    def compile(program)
+    def compile(input)
+      typed = input.is_a?(TypedNode) ? input : TypeChecker.new.check(input)
       @instructions = []
       @constants = []
       @spans = []
-      emit_node(program.expression)
-      emit(:HALT, nil, program.span)
-      Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans)
+      @functions = []
+      if Entry.definitions?(typed.node)
+        compile_definitions(typed)
+      else
+        compile_expression(typed)
+      end
     end
 
     private
 
-    def emit_node(node)
+    def program(top_locals)
+      Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
+                            functions: @functions, top_locals: top_locals)
+    end
+
+    def compile_expression(typed)
+      start_function(nil)
+      emit_node(typed.children.first)
+      emit(:HALT, nil, typed.span)
+      program(@slots.length)
+    end
+
+    # 入口は `CALL main; HALT`。続けて各関数の本体を、定義順に1本の命令列へ並べる。
+    def compile_definitions(typed)
+      main = Entry.find_main(typed.node)
+      @indices = typed.children.each_with_index.to_h { |d, i| [d.node.name, i] }
+      emit(:CALL, [@indices.fetch("main"), 0], main.span)
+      emit(:HALT, nil, typed.span)
+      typed.children.each { |definition| compile_function(definition) }
+      program(0)
+    end
+
+    def compile_function(definition)
+      node = definition.node
+      entry = @instructions.length
+      start_function(node.params.map(&:name))
+      emit_node(definition.children.first)
+      emit(:RETURN, nil, node.body.span)
+      @functions << Bytecode::Function.new(
+        name: node.name, params: node.params.map { |p| TypeChecker::TYPES.fetch(p.type.name) },
+        return_type: TypeChecker::TYPES.fetch(node.return_type.name), locals: @slots.length, entry: entry
+      )
+    end
+
+    def start_function(param_names)
+      @slots = {}
+      param_names&.each { |name| slot_for(name) }
+    end
+
+    def slot_for(name) = @slots[name] ||= @slots.length
+
+    def emit_node(typed)
+      node = typed.node
       case node
-      when AST::Int then emit(:CONST, add_constant(node.value), node.span)
-      when AST::Pos then emit_node(node.operand) # 値を変えないので命令は出さない
-      when AST::Neg then emit_node(node.operand).then { emit(:NEG, nil, node.span) }
-      when AST::Binary then emit_binary(node)
-      else raise ArgumentError, "unknown AST node: #{node.class}"
+      when AST::Int, AST::Bool then emit(:CONST, add_constant(node.value), node.span)
+      when AST::Unit then emit_unit(node.span)
+      when AST::Var then emit(:LOAD_LOCAL, @slots.fetch(node.name), node.span)
+      when AST::Pos then emit_node(typed.children.first) # 値を変えないので命令は出さない
+      when AST::Neg then emit_node(typed.children.first).then { emit(:NEG, nil, node.span) }
+      when AST::And, AST::Or then emit_logical(typed)
+      when AST::Binary then emit_binary(typed)
+      else emit_statement(typed)
       end
     end
 
-    def emit_binary(node)
-      emit_node(node.left)
-      emit_node(node.right)
-      emit(BINARY_OPS.fetch(node.class), nil, node.span)
+    def emit_binary(typed)
+      emit_node(typed.children[0])
+      emit_node(typed.children[1])
+      emit(ARITHMETIC.fetch(typed.node.class), nil, typed.span)
     end
 
+    # a && b: aがfalseなら右辺を評価せずfalse。a || b: aがtrueなら右辺を評価せずtrue。
+    def emit_logical(typed)
+      and_op = typed.node.is_a?(AST::And)
+      emit_node(typed.children[0])
+      to_other = emit(:JUMP_IF_FALSE, nil, typed.span)
+      and_op ? emit_node(typed.children[1]) : emit_bool(true, typed.span)
+      to_end = emit(:JUMP, nil, typed.span)
+      patch(to_other)
+      and_op ? emit_bool(false, typed.span) : emit_node(typed.children[1])
+      patch(to_end)
+    end
+
+    def emit_unit(span) = emit(:CONST, add_constant(UNIT), span)
+
+    def emit_bool(value, span) = emit(:CONST, add_constant(value), span)
+
+    # 同じ値の定数は共有する(trueとfalseは別。Integerの 1 と true も別物として扱う)。
     def add_constant(value)
+      found = @constants.index { |c| c.instance_of?(value.class) && c == value }
+      return found if found
+
       @constants << value
       @constants.length - 1
     end
 
+    # 命令を足してその番号を返す。分岐先が未定の命令は patch で後から埋める。
     def emit(opcode, operand, span)
       @instructions << Bytecode::Instruction.new(opcode: opcode, operand: operand)
       @spans << span
+      @instructions.length - 1
+    end
+
+    def patch(index)
+      old = @instructions[index]
+      @instructions[index] = Bytecode::Instruction.new(opcode: old.opcode, operand: @instructions.length)
     end
   end
 end

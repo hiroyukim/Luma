@@ -72,14 +72,6 @@ class M4CLITest < Minitest::Test
       assert_match(/bad\.lm:3:1: error\[LUMA-P004\]/, err)
     end
   end
-
-  def test_run_reports_unsupported_syntax_instead_of_crashing
-    out, err, code = run_luma("run", EXAMPLE)
-    assert_equal 2, code
-    assert_equal "", out
-    assert_match(/does not support/, err)
-    refute_match(/\.rb:\d+/, err)
-  end
 end
 
 # Issue #12: run は型エラーを実行より先に報告する(ADR 0005)。根拠: ADR 0010、diagnostics.md。

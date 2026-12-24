@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+module Luma
+  class Compiler
+    # 文(代入・宣言・if・while・return・ブロック)と呼出しのコード生成。状態(@instructions等)はCompilerが持つ。
+    module Statements
+      private
+
+      def emit_statement(typed)
+        case typed.node
+        when AST::Call then emit_call(typed)
+        when AST::Assign, AST::Declare then emit_store(typed).then { emit_unit(typed.span) }
+        when AST::If then emit_if(typed)
+        when AST::While then emit_while(typed).then { emit_unit(typed.span) }
+        when AST::Return then emit_return(typed)
+        when AST::Block then emit_block(typed)
+        else raise ArgumentError, "unknown AST node: #{typed.node.class}"
+        end
+      end
+
+      def emit_call(typed)
+        typed.children.each { |arg| emit_node(arg) }
+        emit(:CALL, [@indices.fetch(typed.node.name), typed.children.length], typed.span)
+      end
+
+      def emit_store(typed)
+        value = typed.children.first
+        emit_node(value)
+        emit(:STORE_LOCAL, slot_for(typed.node.name), typed.span)
+      end
+
+      def emit_if(typed)
+        condition, then_branch, else_branch = typed.children
+        emit_node(condition)
+        to_else = emit(:JUMP_IF_FALSE, nil, typed.span)
+        emit_node(then_branch)
+        to_end = emit(:JUMP, nil, typed.span)
+        patch(to_else)
+        else_branch ? emit_node(else_branch) : emit_unit(typed.span)
+        patch(to_end)
+      end
+
+      def emit_while(typed)
+        condition, body = typed.children
+        start = @instructions.length
+        emit_node(condition)
+        to_end = emit(:JUMP_IF_FALSE, nil, typed.span)
+        emit_node(body)
+        emit(:POP, nil, typed.span)
+        emit(:JUMP, start, typed.span)
+        patch(to_end)
+      end
+
+      def emit_return(typed)
+        value = typed.children.first
+        value ? emit_node(value) : emit_unit(typed.span)
+        emit(:RETURN, nil, typed.span)
+      end
+
+      # 末尾の文の値がブロックの値。途中の文の値は捨てる。空ブロックはUnit。
+      def emit_block(typed)
+        return emit_unit(typed.span) if typed.children.empty?
+
+        typed.children.each_with_index do |statement, i|
+          last = i == typed.children.length - 1
+          last ? emit_node(statement) : emit_discarded(statement)
+        end
+      end
+
+      def emit_discarded(typed)
+        case typed.node
+        when AST::Assign, AST::Declare then emit_store(typed)
+        when AST::While then emit_while(typed)
+        else emit_node(typed).then { emit(:POP, nil, typed.span) }
+        end
+      end
+    end
+  end
+end

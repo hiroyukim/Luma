@@ -1,0 +1,77 @@
+# frozen_string_literal: true
+
+module Luma
+  class Evaluator
+    # 文・制御構造・関数呼出しの評価。状態(@env/@depth/@functions)はEvaluatorが持つ。
+    module Statements
+      private
+
+      def eval_statement(node)
+        case node
+        when AST::Block then eval_block(node)
+        when AST::Assign, AST::Declare then assign(node)
+        when AST::If then eval_if(node)
+        when AST::While then eval_while(node)
+        when AST::Return then raise ReturnSignal, node.value ? eval_node(node.value) : UNIT
+        when AST::Call then eval_call(node)
+        else raise ArgumentError, "unknown AST node: #{node.class}" # 実装バグ。trapにはしない
+        end
+      end
+
+      # 末尾の文の値がブロックの値(falseも値)。空ブロックはUnit。
+      def eval_block(node)
+        values = node.statements.map { |statement| eval_node(statement) }
+        values.empty? ? UNIT : values.last
+      end
+
+      def assign(node)
+        @env[node.name] = eval_node(node.value)
+        UNIT
+      end
+
+      def eval_if(node)
+        if eval_node(node.condition)
+          eval_node(node.then_branch)
+        elsif node.else_branch
+          eval_node(node.else_branch)
+        else
+          UNIT
+        end
+      end
+
+      def eval_while(node)
+        eval_node(node.body) while eval_node(node.condition)
+        UNIT
+      end
+
+      def eval_call(node)
+        arguments = node.arguments.map { |argument| eval_node(argument) }
+        call_function(@functions.fetch(node.name), arguments, node.span)
+      end
+
+      # spanは呼出し式(R002の位置)。mainの起動にはSpanが無く、深さ0なので上限に達しない。
+      # 各呼出しを専用のFiberで実行する。Rubyの1本のVMスタックは約1万フレームで尽きるため、1000段の再帰を
+      # 素直に再帰すると上限(MAX_CALL_DEPTH)より先にSystemStackErrorになる。Fiberは自前のスタックを持つので、
+      # 呼出しの深さがRubyのスタック上限に縛られない。並行実行の意味(スケジューラ)には使っていない。
+      def call_function(definition, arguments, span)
+        raise Trap.stack_overflow(span) if @depth >= MAX_CALL_DEPTH
+
+        saved = @env
+        @env = definition.params.map(&:name).zip(arguments).to_h
+        @depth += 1
+        begin
+          Fiber.new { run_body(definition) }.resume
+        ensure
+          @depth -= 1
+          @env = saved
+        end
+      end
+
+      def run_body(definition)
+        eval_node(definition.body)
+      rescue ReturnSignal => e
+        e.value
+      end
+    end
+  end
+end

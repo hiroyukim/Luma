@@ -1,0 +1,51 @@
+# frozen_string_literal: true
+
+module Luma
+  module Bytecode
+    class Verifier
+      # オペランドの形と範囲の検査(定数表・ローカルslot・分岐先・CALL)。Structureが使う。
+      module Operands
+        private
+
+        def check_operand(instruction, index, kind, region)
+          operand = instruction.operand
+          return if kind.nil? && operand.nil?
+
+          fail_at(index, "LUMA-V002", "#{instruction.opcode} takes no operand") if kind.nil?
+          case kind
+          when :constant then check_index(instruction, index, @program.constants.length, "constants")
+          when :slot then check_index(instruction, index, region.locals, "locals")
+          when :target then check_target(index, operand, region)
+          when :call then check_call_operand(operand, index)
+          end
+        end
+
+        def check_index(instruction, index, limit, what)
+          operand = instruction.operand
+          return if operand.is_a?(Integer) && operand >= 0 && operand < limit
+
+          fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} is outside #{what}")
+        end
+
+        # 分岐先は同じコード領域の命令番号だけ(命令境界)。関数の外・負数・整数でない値は拒否する。
+        def check_target(index, target, region)
+          return if target.is_a?(Integer) && region.range.cover?(target)
+
+          fail_at(index, "LUMA-V007", "branch target #{target.inspect} is not an instruction of the same function")
+        end
+
+        def check_call_operand(operand, index)
+          unless operand.is_a?(Array) && operand.length == 2 && operand.all?(Integer)
+            fail_at(index, "LUMA-V002", "CALL operand must be [function, argc]")
+          end
+          function = @program.functions[operand[0]] if operand[0] >= 0
+          fail_at(index, "LUMA-V002", "CALL function #{operand[0]} is not in the function table") unless function
+          return if operand[1] == function.arity
+
+          fail_at(index, "LUMA-V010",
+                  "CALL argc #{operand[1]} differs from #{function.name.inspect} arity #{function.arity}")
+        end
+      end
+    end
+  end
+end
