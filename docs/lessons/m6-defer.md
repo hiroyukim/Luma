@@ -39,7 +39,7 @@ DEFER_END      ; 本体の終わりの印(通常は到達しない)
 | 概念 | 場所 |
 |---|---|
 | 構文 `defer do ... end` | `Parser::Statements#parse_defer`、`AST::Defer`(`lib/luma/ast/defer.rb`) |
-| 本体の制約(Unit・return/try禁止) | `TypeChecker::Defer`(T027・T028・T029)、`TypeChecker::Try`(T020)、`Statements#check_return`(T028) |
+| 本体の制約(Unit・return/try禁止) | `TypeChecker::Defer`(T027・T028・T029)、`TypeChecker::Try`(T040)、`Statements#check_return`(T028) |
 | 登録(実行時) | VM: `DEFER` 命令と `Frame#defers`(`Deferred` = 入口 + ローカルの写し)、`VM::Defers#register_defer`。評価器: `Evaluator::Defers#eval_defer` |
 | 終了時の逆順実行(return・Err伝播) | `VM::Defers#return_from_call`・`run_defers`、評価器の `run_body` |
 | trapの巻き戻し | `VM::Defers#unwind`(内側のフレームから)、`VM#run` の `rescue Trap` |
@@ -77,7 +77,7 @@ file.lm:..: error[LUMA-R001]: division by zero (/)
 
 意図的な型エラー:
 - `defer do return 1 end` → `LUMA-T028`
-- `defer do y = try(f()) end` → `LUMA-T020`
+- `defer do y = try(f()) end` → `LUMA-T040`
 - `defer do x + 1 end`(Intの値) → `LUMA-T027`
 - 式だけのプログラムの `defer`、`defer` の中の `defer` → `LUMA-T029`
 

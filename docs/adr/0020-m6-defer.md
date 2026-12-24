@@ -24,7 +24,7 @@ Issue #17: `defer do ... end` を実装し、return・Err伝播(`try`)・trapの
 5. **診断code(`docs/diagnostics.md`)。**
    - T027: 本体がUnitでない(Spanは本体の最後の文)。
    - T028: 本体に `return`(Span は `return` 文)。
-   - T020: 本体に `try`(ADR 0016が予約していた「`do` ブロック内の `try`」を、deferの本体で出す。Resultを返さない関数でも T019 より先に T020)。
+   - T040: 本体に `try`(Resultを返さない関数でも T019 より先に T040)。当初はADR 0016のT020(`do` ブロック内の `try`)を流用したが、診断codeは意味を変えないため、defer専用に新しいT040を振り直した(T020は `do` ブロック内の `try` のまま、実装はIssue #23)。
    - T029: `defer` が関数の外、または別の `defer` の本体の中にある(本体の中のdeferのネストは初版では禁止)。
    - R005: 開いていないハンドルのclose。
    - V016: バイトコードの `DEFER` 領域の不正(後述)。

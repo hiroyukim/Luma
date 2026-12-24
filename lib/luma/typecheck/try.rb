@@ -16,7 +16,7 @@ module Luma
       end
 
       def check_try(node)
-        fail_at("LUMA-T020", "'try' is not allowed in a defer body", node.span) if @in_defer
+        fail_at("LUMA-T040", "'try' is not allowed in a defer body", node.span) if @in_defer
         function = result_parts(@return_type)
         fail_at("LUMA-T019", "'try' can only be used in a function that returns a Result", node.span) unless function
         operand = check_expr(node.operand)
