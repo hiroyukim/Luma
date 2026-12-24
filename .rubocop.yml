@@ -1,0 +1,28 @@
+AllCops:
+  TargetRubyVersion: 3.2
+  NewCops: enable
+  SuggestExtensions: false
+  Exclude:
+    - vendor/**/*
+    - Gemfile.lock
+
+Style/Documentation:
+  Enabled: false
+
+Metrics/MethodLength:
+  Max: 20
+
+Metrics/AbcSize:
+  Max: 25
+
+Layout/LineLength:
+  Max: 120
+
+Style/FormatStringToken:
+  EnforcedStyle: unannotated
+
+Metrics/CyclomaticComplexity:
+  Max: 9
+
+Style/StringLiterals:
+  EnforcedStyle: double_quotes

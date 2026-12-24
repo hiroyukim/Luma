@@ -1,0 +1,82 @@
+# frozen_string_literal: true
+
+require "json"
+require_relative "host/file_system"
+
+module Luma
+  # 終了コード: 成功0、コンパイル・CLI不正2(設計書10節)。
+  class CLI
+    USAGE = <<~TEXT
+      usage: luma tokens <source.lm> [--json]
+             luma ast <source.lm> [--json]   (M1で実装予定。現在は未対応)
+    TEXT
+
+    def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new)
+      @argv = argv.dup
+      @stdout = stdout
+      @stderr = stderr
+      @fs = file_system
+    end
+
+    def run
+      command = @argv.shift
+      case command
+      when "tokens" then with_source { |source, json| run_tokens(source, json) }
+      when "ast" then not_implemented("ast", "M1")
+      else usage_error(command ? "unknown command: #{command}" : "no command given")
+      end
+    end
+
+    private
+
+    def with_source
+      json = !@argv.delete("--json").nil?
+      return usage_error("expected exactly one source path") unless @argv.length == 1
+
+      path = @argv.first
+      begin
+        text = @fs.read(path)
+      rescue SystemCallError => e
+        @stderr.puts("luma: cannot read #{path}: #{e.message}")
+        return 2
+      end
+      yield SourceFile.new(path: path, text: text), json
+    end
+
+    def run_tokens(source, json)
+      tokens = Lexer.new(source).tokens
+      json ? print_tokens_json(source, tokens) : print_tokens_text(source, tokens)
+      0
+    rescue CompileError => e
+      @stderr.puts(e.diagnostic.format(source))
+      2
+    end
+
+    def print_tokens_text(source, tokens)
+      tokens.each do |t|
+        loc = source.location(t.span.start_byte)
+        @stdout.puts(format("%-9s %d:%d [%d,%d) %s", t.type.to_s.upcase, loc.line, loc.column,
+                            t.span.start_byte, t.span.end_byte, t.lexeme.inspect))
+      end
+    end
+
+    def print_tokens_json(source, tokens)
+      list = tokens.map do |t|
+        loc = source.location(t.span.start_byte)
+        t.to_h.merge(line: loc.line, column: loc.column)
+      end
+      @stdout.puts(JSON.pretty_generate(list))
+    end
+
+    def not_implemented(name, milestone)
+      @stderr.puts("luma: '#{name}' is not implemented yet (planned for #{milestone})")
+      2
+    end
+
+    def usage_error(message)
+      @stderr.puts("luma: #{message}")
+      @stderr.print(USAGE)
+      2
+    end
+  end
+end
