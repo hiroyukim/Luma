@@ -8,6 +8,11 @@ module Luma
       def read(path)
         File.binread(path)
       end
+
+      # 成果物(.lbc)の書出し。テストで差し替えられるようここを窓口にする。
+      def write(path, content)
+        File.binwrite(path, content)
+      end
     end
   end
 end

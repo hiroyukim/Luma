@@ -41,6 +41,11 @@ jobs:
         run: ruby --disable-gems -Ilib bin/luma tokens --json examples/arithmetic.lm > /dev/null
       - name: run (--disable-gems)
         run: ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
+      - name: build / exec / disasm (--disable-gems)
+        run: |
+          ruby --disable-gems -Ilib bin/luma build examples/structs.lm -o "$RUNNER_TEMP/s.lbc"
+          ruby --disable-gems -Ilib bin/luma exec "$RUNNER_TEMP/s.lbc"
+          ruby --disable-gems -Ilib bin/luma disasm "$RUNNER_TEMP/s.lbc" > /dev/null
       - name: ast (--disable-gems)
         run: |
           out="$(ruby --disable-gems -Ilib bin/luma ast examples/arithmetic.lm)"

@@ -3,14 +3,22 @@
 require "json"
 require_relative "host/file_system"
 require_relative "ast_printer"
+require_relative "cli/lbc_commands"
+require_relative "cli/execution"
 
 module Luma
   # 終了コード: 成功0、プログラムtrap1、コンパイル・CLI不正2(設計書10節)。
   class CLI
+    include LbcCommands
+    include Execution
+
     USAGE = <<~TEXT
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]
              luma run <source.lm> [--trace] [--gc-stress] [--gc-stats]
+             luma build <source.lm> -o <program.lbc>
+             luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats]
+             luma disasm <program.lbc>
     TEXT
 
     def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new)
@@ -26,6 +34,9 @@ module Luma
       when "tokens" then with_source { |source, json| run_tokens(source, json) }
       when "ast" then with_source { |source, json| run_ast(source, json) }
       when "run" then run_command
+      when "build" then run_build
+      when "exec" then run_exec
+      when "disasm" then run_disasm
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
     end
@@ -73,36 +84,18 @@ module Luma
     # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。mainの戻り値はOS終了コードに使わない。
     # 工程: 構文解析 → 型検査(実行より先に報告する、ADR 0005) → エントリ検査 → コード生成 → Verifier → VM。
     # --gc-stressは毎割当てで回収し、--gc-statsはGC統計をstderrへ出す(ADR 0014)。結果は変わらない。
-    def run_program(source, trace: false, gc_stress: false, gc_stats: false)
-      ast = Parser.new(Lexer.new(source).tokens).parse
-      typed = TypeChecker.new.check(ast)
-      Entry.find_main(ast) if Entry.definitions?(ast)
-      result, heap = execute(Compiler.new.compile(typed), trace, gc_stress)
-      print_gc_stats(heap) if gc_stats
-      return trap_exit(source, result.trap) if result.trapped?
-
-      @stdout.puts(format_value(result.value))
-      0
+    def run_program(source, **)
+      finish_run(source, compile_source(source), **)
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
       2
     end
 
-    def execute(program, trace, gc_stress)
-      vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress))
-      [vm.run(program), vm.heap]
-    end
-
-    def print_gc_stats(heap)
-      @stderr.puts("gc: #{heap.stats}")
-      heap.stats.cycles.each_with_index { |cycle, i| @stderr.puts("gc[#{i}]: #{cycle}") }
-    end
-
-    def format_value(value) = value == UNIT ? "()" : value.to_s
-
-    def trap_exit(source, diagnostic)
-      @stderr.puts(diagnostic.format(source))
-      1
+    def compile_source(source)
+      ast = Parser.new(Lexer.new(source).tokens).parse
+      typed = TypeChecker.new.check(ast)
+      Entry.find_main(ast) if Entry.definitions?(ast)
+      Compiler.new.compile(typed)
     end
 
     def print_tokens_text(source, tokens)
