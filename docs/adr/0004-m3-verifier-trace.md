@@ -1,6 +1,6 @@
 # ADR 0004: M3 Verifier・診断code・traceの暫定選択
 
-日付: 2026-12-24 / 状態: 暫定(Issue #6・#10の決定待ち)
+日付: 2026-12-24 / 状態: 承認済み(ADR 0005、2026-12-24。#10の未決項目は除く)
 
 ## 決定
 - `Bytecode::Verifier#verify(program)` は成功時に同じProgramを返し、失敗時は最初の違反を `CompileError`(Diagnostic)で中断する。設計書5節の「検証済みProgram / Diagnostic」に対応する。複数診断の収集は将来拡張。
