@@ -1,0 +1,15 @@
+# M4の構文例(設計書3.3)。`luma ast` で観察する。実行は未対応。
+def square(x: Int): Int
+  x * x
+end
+
+def main: Int
+  a = square(3)
+  total = 0
+
+  while total < a
+    total = total + 1
+  end
+
+  total
+end

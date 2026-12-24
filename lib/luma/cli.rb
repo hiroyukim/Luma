@@ -72,6 +72,8 @@ module Luma
     # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。
     def run_program(source, trace: false)
       ast = Parser.new(Lexer.new(source).tokens).parse
+      return unsupported_exit unless ASTPrinter.arithmetic_only?(ast)
+
       result = VM.new(trace: trace ? @stderr : nil).run(Compiler.new.compile(ast))
       return trap_exit(source, result.trap) if result.trapped?
 
@@ -79,6 +81,13 @@ module Luma
       0
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
+      2
+    end
+
+    # M4の構文は観察(tokens/ast)のみ。型検査と実行は未実装なので、成功を装わず未対応と伝える。
+    def unsupported_exit
+      @stderr.puts("luma: run does not support this syntax yet (only arithmetic expressions; " \
+                   "M4 execution is not implemented)")
       2
     end
 

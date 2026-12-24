@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+module Luma
+  module AST
+    # M4で加わったノード: 比較・論理、リテラル、変数・呼出し、文、関数定義。
+    class Eq < Binary; end
+    class Ne < Binary; end
+    class Lt < Binary; end
+    class Le < Binary; end
+    class Gt < Binary; end
+    class Ge < Binary; end
+    class And < Binary; end
+    class Or < Binary; end
+
+    Bool = Struct.new(:value, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Bool(#{value})"
+    end
+
+    Unit = Struct.new(:span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Unit"
+    end
+
+    # ローカル変数の参照。裸の識別子は呼出しではない(設計書3.3)。
+    Var = Struct.new(:name, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Var(#{name})"
+    end
+
+    # 関数呼出し。括弧が必須なので、引数なしでも Call になる。
+    Call = Struct.new(:name, :arguments, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Call(#{[name, *arguments].join(', ')})"
+    end
+
+    # 型注釈。M4では名前だけ(Int/Bool/Unit)。名前が実在するかは型検査の責務。
+    TypeRef = Struct.new(:name, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = name
+    end
+
+    # 文の並び。最後の式がブロックの値になる(設計書3.3)。空ブロックはUnit。
+    Block = Struct.new(:statements, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Block(#{statements.join(', ')})"
+    end
+
+    Assign = Struct.new(:name, :value, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Assign(#{name}, #{value})"
+    end
+
+    # 明示的ローカル宣言 `name: Type = expr`。初期値は必須(ADR 0008)。
+    Declare = Struct.new(:name, :type, :value, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Declare(#{name}, #{type}, #{value})"
+    end
+
+    # elsifは else 側のBlockに入れたIfとして表す(ADR 0008)。else_branchはnilなら省略。
+    If = Struct.new(:condition, :then_branch, :else_branch, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "If(#{[condition, then_branch, else_branch].compact.join(', ')})"
+    end
+
+    While = Struct.new(:condition, :body, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "While(#{condition}, #{body})"
+    end
+
+    # valueがnilなら値なしreturn(Unitを返す)。
+    Return = Struct.new(:value, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Return(#{value})"
+    end
+
+    Param = Struct.new(:name, :type, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Param(#{name}, #{type})"
+    end
+
+    Def = Struct.new(:name, :params, :return_type, :body, :span, keyword_init: true) do
+      def initialize(**)
+        super
+        freeze
+      end
+
+      def to_s = "Def(#{name}, [#{params.join(', ')}], #{return_type}, #{body})"
+    end
+  end
+end

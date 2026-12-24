@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module Luma
+  class Parser
+    # トップレベルの関数定義 `def name(params): Type ... end`(設計書3.3)。
+    module Definitions
+      include Cursor
+
+      private
+
+      def parse_def
+        keyword = advance
+        name = expect(:identifier, "function name")
+        params = peek.type == :lparen ? parse_params : []
+        expect(:colon, "':' and a return type")
+        return_type = parse_type
+        require_separator("after the function header")
+        body = in_body { parse_body }
+        last = expect_end("'def'", keyword)
+        AST::Def.new(name: name.lexeme, params: params, return_type: return_type, body: body,
+                     span: join(keyword.span, last.span))
+      end
+
+      def parse_params
+        @paren_depth += 1
+        advance
+        params = []
+        unless peek.type == :rparen
+          params << parse_param
+          params << parse_param while accept?(:comma)
+        end
+        close = peek
+        unless close.type == :rparen
+          error("LUMA-P002", "expected ')' to close the parameters but found #{describe(close)}",
+                close)
+        end
+        @paren_depth -= 1
+        advance
+        params
+      end
+
+      def parse_param
+        name = expect(:identifier, "parameter name")
+        expect(:colon, "':' and a parameter type")
+        type = parse_type
+        AST::Param.new(name: name.lexeme, type: type, span: join(name.span, type.span))
+      end
+
+      def parse_type
+        name = expect(:identifier, "type name")
+        AST::TypeRef.new(name: name.lexeme, span: name.span)
+      end
+    end
+  end
+end
