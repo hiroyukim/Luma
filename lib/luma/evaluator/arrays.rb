@@ -28,6 +28,8 @@ module Luma
 
         array = eval_node(node.object)
         args = node.arguments.map { |argument| eval_node(argument) }
+        return call_method(node, array, args) unless array.is_a?(Array)
+
         if node.name == "push"
           array.push(args.first)
         else
@@ -35,6 +37,23 @@ module Luma
           array[args.first] = args.last
         end
         UNIT
+      end
+
+      # 実装のメソッド `value.name(args)`。型検査済みなので、値の型名と名前から実装が一意に決まる(ADR 0026)。
+      # 値は先頭の仮引数 `self` として渡す。
+      def call_method(node, receiver, args)
+        function = @methods.fetch([receiver.type_name, node.name])
+        call_function(@functions.fetch(function), [receiver, *args], node.span)
+      end
+
+      # [型名, メソッド名] => 下げた関数の名前。曖昧な呼出しは型検査が拒否するので、先頭の実装を使う。
+      def method_table(program)
+        program.items.grep(AST::ImplDef).each_with_object({}) do |impl, table|
+          impl.defs.each do |definition|
+            table[[impl.type.name,
+                   definition.name]] ||= Interfaces.function_name(impl.type.name, impl.interface, definition.name)
+          end
+        end
       end
 
       def checked_index(array, index, span)

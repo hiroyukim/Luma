@@ -16,6 +16,8 @@ require_relative "typecheck/cases"
 require_relative "typecheck/try"
 require_relative "typecheck/defer"
 require_relative "typecheck/blocks"
+require_relative "typecheck/interfaces"
+require_relative "typecheck/impls"
 
 module Luma
   # ローカル推論と関数シグネチャに基づく型検査(Issue #12、設計書3.1・3.3・6、ADR 0008・0010)。
@@ -35,6 +37,8 @@ module Luma
     include Try
     include Defer
     include Blocks
+    include Interfaces
+    include Impls
 
     # 型名(検査済み)から型のシンボルへ。構造体は名前そのもの(:User)で、組込み型の名前とは衝突しない。
     # 型注釈(TypeRef)から型の記号へ。型引数を持つ型は `Array[T]` を :"Array[T]"、`Result[T, E]` を
@@ -55,6 +59,7 @@ module Luma
     def check(program)
       @warnings = []
       program = Resolver.new.resolve(program) # モジュールを平らにし、修飾名を解決する(ADR 0023)
+      register_interface_names(program)
       collect_declarations(program)
       plain = collect_functions(program)
       if Entry.definitions?(program)
@@ -130,18 +135,6 @@ module Luma
     end
 
     def leaf(node, type) = TypedNode.new(node, type)
-
-    def check_var(node, expected)
-      return check_ctor_var(node, expected) if @ctors.key?(node.name)
-
-      type = @vars[node.name]
-      fail_at("LUMA-T002", "undefined variable '#{node.name}'", node.span) unless type
-      reject_function_value(node.name, node.span) if Types.function?(type)
-      if @flow && !@flow.include?(node.name)
-        fail_at("LUMA-T003", "variable '#{node.name}' is not assigned on every path before this read", node.span)
-      end
-      leaf(node, type)
-    end
 
     def expect_type(typed, expected, what)
       return typed if compatible?(typed.type, expected)

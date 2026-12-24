@@ -12,7 +12,7 @@ module Luma
     STD = "std"
     EXTENSION = ".lm"
     # ライブラリファイルのトップレベルに置ける項目(設計書3.3節)。式文などの任意処理は置けない。
-    DEFINITIONS = [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef].freeze
+    DEFINITIONS = [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef, AST::InterfaceDef, AST::ImplDef].freeze
 
     # 読み込んだファイル(失敗した場合も、そこまでの分)。診断のSpanのsource_idで引く。
     attr_reader :sources

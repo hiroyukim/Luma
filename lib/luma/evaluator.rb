@@ -52,9 +52,7 @@ module Luma
 
     def evaluate(program)
       program = Resolver.new.resolve(program) # 型検査と同じ名前解決(ADR 0023)
-      @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
-      @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
-      @variants = variant_table(program)
+      declare(program)
       @depth = 0
       @env = {}
       @defers = []
@@ -69,6 +67,14 @@ module Luma
     end
 
     private
+
+    # 関数・構造体・コンストラクタ・実装のメソッドの表を作る。
+    def declare(program)
+      @functions = (program.items.grep(AST::Def) + Interfaces.lower_all(program)).to_h { |d| [d.name, d] }
+      @methods = method_table(program)
+      @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
+      @variants = variant_table(program)
+    end
 
     def eval_node(node)
       case node

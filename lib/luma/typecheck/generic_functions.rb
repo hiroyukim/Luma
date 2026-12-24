@@ -15,7 +15,10 @@ module Luma
       # 関数の署名を集める(普通の関数は @functions、ジェネリックな関数は @generic_fns)。普通の関数の定義の列を返す。
       def collect_functions(program)
         plain, generic = program.items.grep(AST::Def).partition { |d| d.type_params.empty? }
+        lowered = register_interfaces(program) # 実装のメソッドは `Type@Iface.method` という通常の関数になる(ADR 0026)
+        plain += lowered
         @functions = collect_signatures(plain)
+        check_impl_conformance(program)
         @generic_fns = {}
         @fn_instances = {}
         @fn_queue = []

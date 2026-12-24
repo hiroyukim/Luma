@@ -5,11 +5,13 @@ module Luma
   # M7以降は `def main: Unit` と `def main: Result[Unit, Error]` も許可する(設計書104行、ADR 0025)。
   # Unit/Okは値を表示せず終了0、Errは `error: メッセージ` をstderrへ出して終了1(CLI)。
   module Entry
+    DEFINITIONS = [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef, AST::InterfaceDef, AST::ImplDef].freeze
+
     module_function
 
     # トップレベルが定義だけのプログラムか。単一式のプログラム(M1〜M3)はfalse。
     def definitions?(program)
-      program.items.all? { |item| [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef].any? { |type| item.is_a?(type) } }
+      program.items.all? { |item| DEFINITIONS.any? { |type| item.is_a?(type) } }
     end
 
     # mainの戻り型の種類(:int / :unit / :result)。find_mainが検査済みの前提。

@@ -72,7 +72,16 @@ module Luma
       end
 
       def check_method_call(node)
-        object = array_target(node.object, "method '#{node.name}'")
+        object = check_expr(node.object)
+        return check_impl_call(node, object) if @methods.key?(object.type.to_s) # 実装を持つ型(ADR 0026)
+
+        unless Types.array?(object.type)
+          fail_at("LUMA-T001", "method '#{node.name}' needs an Array value, got #{object.type}", node.object.span)
+        end
+        check_array_method(node, object)
+      end
+
+      def check_array_method(node, object)
         return check_each(node, object) if node.name == "each"
 
         params = method_params(node, object.type)

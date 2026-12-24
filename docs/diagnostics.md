@@ -79,6 +79,15 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-T050 | 読込み | require循環(自己require・入口ファイルへのrequireを含む)。Spanは循環を閉じる `require` 文、メッセージに経路 `a -> b -> a`(ADR 0024) |
 | LUMA-T051 | 読込み | requireされたファイルのトップレベルに、`def`・`struct`・`enum`・`module`・`require` 以外(式文など)がある。実行はしない。Spanはその項目(ADR 0024) |
 | LUMA-T052 | 読込み | Loaderを通していないProgramに `require` が残っている(型検査・評価器へ直接渡した)。Spanは `require` 文(ADR 0024) |
+| LUMA-T060 | 型検査 | `impl` のインターフェースが未定義(構造体・列挙型の名前を書いた場合も)。Spanは `impl` の直後のインターフェース名(ADR 0026) |
+| LUMA-T061 | 型検査 | `impl` の対象の型が、利用者の構造体・型パラメータなしの列挙型でない(`Int`・`String`・`Array[T]`・`Option`・`Result` など。暫定の孤児規則)。Spanは対象の型(ADR 0026) |
+| LUMA-T062 | 型検査 | 同じ型とインターフェースの組に `impl` が2つある。Spanは2つ目の `impl` 全体(ADR 0026) |
+| LUMA-T063 | 型検査 | `impl` のメソッドがインターフェースに宣言されていない。Spanはメソッドの `def` 全体(ADR 0026) |
+| LUMA-T064 | 型検査 | `impl` がインターフェースのメソッドを実装していない(不足するメソッド名をメッセージに列挙)。Spanは `impl` 全体(ADR 0026) |
+| LUMA-T065 | 型検査 | `impl` のメソッドの署名(`self` を除く仮引数の型・戻り型)がインターフェースと一致しない。Spanはメソッドの `def` 全体(ADR 0026) |
+| LUMA-T066 | 型検査 | 型が実装する複数のインターフェースに同名のメソッドがあり、`value.name(...)` が曖昧。Spanはメソッド呼出し全体(ADR 0026) |
+| LUMA-T067 | 型検査 | インターフェースの名前を型として使った(仮引数・戻り型・フィールド・ローカルの型注釈・`impl` の対象)。Spanは型の記述(ADR 0026) |
+| LUMA-T068 | 型検査 | `impl` のメソッドが型パラメータを持つ。Spanはメソッドの `def` 全体(ADR 0026) |
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |

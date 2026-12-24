@@ -85,6 +85,16 @@ module Luma
       case node
       when AST::DoBlock then [*node.params, node.body]
       when AST::FuncTypeRef then [*node.params, node.return_type]
+      else interface_children(node)
+      end
+    end
+
+    # インターフェースと実装(ADR 0026)。
+    def self.interface_children(node)
+      case node
+      when AST::InterfaceDef then node.signatures
+      when AST::MethodSig then [*node.params, node.return_type]
+      when AST::ImplDef then [node.type, *node.defs]
       else []
       end
     end
@@ -98,6 +108,7 @@ module Luma
       when AST::Bool, AST::Str then { value: node.value }
       when AST::Require then { value: node.path }
       when AST::EnumDef then { params: node.params }
+      when AST::ImplDef then { interface: node.interface }
       else {}
       end
     end

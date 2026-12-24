@@ -76,6 +76,11 @@ module Luma
         return TYPES.fetch(name) if TYPES.key?(name)
         return name.to_sym if @structs.key?(name)
 
+        if @interface_names.include?(name)
+          fail_at("LUMA-T067", "interface '#{name}' cannot be used as a type (resolution is static; " \
+                               "write the implementing type)", type_ref.span)
+        end
+
         fail_at("LUMA-T002", "undefined type '#{name}'", type_ref.span)
       end
     end
