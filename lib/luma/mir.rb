@@ -39,6 +39,27 @@ module Luma
       def used = arguments
     end
 
+    # ヒープ命令(#31、ADR 0030)。結果はRef型(ObjRefを指す値)。値はdestに入るObjRefで、中身の文字列は不変。
+    # NewStringは実行のたびに新しいオブジェクトを割り当てる(リテラルを共有しない。VMのCONSTと同じ)。
+    NewString = Data.define(:dest, :type, :value, :span) do
+      def used = []
+    end
+
+    # partsは左から右に評価済みの Ref[String] を連結する(1個以上)。バイトコードの CONCAT n に対応する。
+    Concat = Data.define(:dest, :type, :parts, :span) do
+      def used = parts
+    end
+
+    # Int/Bool/Unit/Ref[String] の表示変換(TO_S)。結果は新しい Ref[String]。
+    ToS = Data.define(:dest, :type, :source, :span) do
+      def used = [source]
+    end
+
+    # 文字列の長さ(即値のIntを返す)。opは :bytesize(UTF-8のバイト数)か :scalar_count(Unicodeスカラー値の数)。
+    StrMeasure = Data.define(:dest, :type, :op, :source, :span) do
+      def used = [source]
+    end
+
     # SSA形式(#27、ADR 0028)の命令。Phiはブロックの先頭だけに置き、sourcesは「前任ブロックのBlockId → その辺で
     # 流れ込む値」(辺ごとに1つ)。PhiのusedはPhiが属するブロックの入口ではなく、各辺の前任ブロックの出口で読まれる。
     Phi = Data.define(:dest, :type, :sources, :span) do

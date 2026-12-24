@@ -1,0 +1,20 @@
+# M8の例(文字列): HIR・MIRで観察できる文字列(Ref[String])。補間・文字列を返す関数・if の合流・ループ。
+# luma hir examples/mir_string.lm / luma ir examples/mir_string.lm --ssa
+# luma run examples/mir_string.lm --via mir-interp --gc-stress --gc-stats
+def label(n: Int, big: Bool): String
+  if big
+    "大きい数 #{n}"
+  else
+    "small #{n}"
+  end
+end
+
+def main: Int
+  s = ""
+  i = 0
+  while i < 3
+    s = "#{s}[#{label(i * 5, i > 1)}]"
+    i = i + 1
+  end
+  bytesize(s) * 1000 + scalar_count(s)
+end

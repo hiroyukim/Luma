@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module Luma
+  module MIR
+    class Optimizer
+      # 命令の副作用の分類表(設計書6節の may_trap / reads_state / writes_state / io、ADR 0030 第4節)。
+      # 最適化passは、命令の種類ごとの判断をここに集める(passの中に命令クラスの一覧を散らさない)。
+      # 新しい命令を足したら、この表にも足す(無い命令は KeyError で、分類を忘れたまま最適化されない)。
+      # - may_trap: 実行すると言語上のtrapを起こしうる(Binary の div/rem は、0判定の分岐が前にあるので命令自体は
+      #   trapしないが、最適化器は「消さない」側に倒す。Call は呼び先のtrapを含む)。
+      # - reads_state / writes_state: 可変な状態(ローカル、将来の可変ヒープ)を読む/書く。Stringは不変なので、文字列の
+      #   内容を読むStrMeasureはreads_stateではない(参照そのものは引数の値として渡る)。
+      # - io: Host(ファイル・時計・ネットワーク・プロセス・出力)に触れる。
+      # - allocates: ヒープにオブジェクトを割り当てる。割当ては、trapせず、状態もHostも書かず、言語から同一性を観察
+      #   できない(Stringに ==・参照比較は無い)。観察できるのはGC統計だけなので、結果が未使用なら削除してよい。
+      # - foldable: 入力が全て定数なら、実行せずに定数へ畳める(const-fold)。
+      Effect = Data.define(:may_trap, :reads_state, :writes_state, :io, :allocates, :foldable) do
+        # 検査・表示用に、フラグだけ(foldableを除く)を並べる。
+        def to_a = [may_trap, reads_state, writes_state, io, allocates]
+
+        # 結果が使われないとき、削除しても言語上の振る舞い(値・trap・状態・出力)が変わらない。
+        def removable? = !may_trap && !writes_state && !io
+
+        def foldable? = foldable
+      end
+
+      module Effects
+        PURE = Effect.new(may_trap: false, reads_state: false, writes_state: false, io: false, allocates: false,
+                          foldable: false)
+        FOLDABLE = PURE.with(foldable: true)
+        ALLOCATES = PURE.with(allocates: true)
+        # 呼出しは、呼び先が何をするか分からないので、全て起こりうるとして扱う。
+        CALL = Effect.new(may_trap: true, reads_state: true, writes_state: true, io: true, allocates: true,
+                          foldable: false)
+
+        TABLE = {
+          Const => PURE, Unary => FOLDABLE, Binary => FOLDABLE, Phi => PURE, Param => PURE,
+          LoadLocal => PURE.with(reads_state: true), StoreLocal => PURE.with(writes_state: true), Call => CALL,
+          NewString => ALLOCATES, Concat => ALLOCATES, ToS => ALLOCATES, StrMeasure => PURE
+        }.freeze
+
+        DIVISION = %i[div rem].freeze
+
+        module_function
+
+        def of(instruction)
+          effect = TABLE.fetch(instruction.class)
+          return effect unless instruction.is_a?(Binary) && DIVISION.include?(instruction.op)
+
+          effect.with(may_trap: true)
+        end
+      end
+    end
+  end
+end

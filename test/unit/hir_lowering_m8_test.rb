@@ -76,8 +76,9 @@ class HIRLoweringM8Test < Minitest::Test
   end
 
   # 範囲外は、安定したcode付きの「未対応」診断。常に成功するスタブにしない。
-  def test_string_literal_is_rejected_with_h001_at_its_span
-    text = "def main: Int\n  s = \"hi\"\n  1\nend\n"
+  # 文字列は #31 で対応した(hir_string_m8_test.rb)。Bytesを返す組込みは引き続き H001。
+  def test_bytes_value_is_rejected_with_h001_at_its_span
+    text = "def main: Int\n  s = to_bytes(\"hi\")\n  1\nend\n"
     diagnostic = diagnostic_of { hir(text) }
     assert_equal "LUMA-H001", diagnostic.code
     assert_operator diagnostic.primary_span.start_byte, :>=, text.index("s =")
@@ -89,7 +90,7 @@ class HIRLoweringM8Test < Minitest::Test
   end
 
   def test_builtin_call_is_rejected_at_the_call
-    text = "def main: Int\n  bytesize(\"a\")\nend\n"
+    text = "def main: Int\n  byte_length(to_bytes(\"a\"))\nend\n"
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 

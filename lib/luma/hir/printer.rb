@@ -14,7 +14,7 @@ module Luma
 
       private
 
-      def type_list = @types.entries.map { |id, name| "#{id}=#{name}" }.join(", ")
+      def type_list = @types.entries.map { |id, _name| "#{id}=#{@types.display_name(id)}" }.join(", ")
 
       def function_lines(function)
         names = function.locals.to_h { |local| [local.symbol, local] }
@@ -28,10 +28,10 @@ module Luma
       def local_text(symbol, with_type: false)
         local = @names.fetch(symbol)
         text = "#{local.name}##{symbol}"
-        with_type ? "#{text}: #{@types.name_of(local.type)}" : text
+        with_type ? "#{text}: #{@types.display_name(local.type)}" : text
       end
 
-      def type_text(type) = "#{@types.name_of(type)}(#{type})"
+      def type_text(type) = "#{@types.display_name(type)}(#{type})"
 
       def expr_lines(expr, depth)
         label, children = describe(expr)
@@ -42,11 +42,22 @@ module Luma
       # [ノードの見出し, 子の式の列]
       def describe(expr)
         case expr
-        when Const then ["const #{expr.value == UNIT ? '()' : expr.value}", []]
+        when Const then ["const #{const_text(expr.value)}", []]
         when LocalGet then ["local.get #{local_text(expr.symbol)}", []]
         when LocalSet then ["local.set #{local_text(expr.symbol)}", [expr.value]]
         when Call then ["call #{expr.name}##{expr.callee}", expr.arguments]
+        when Interp then ["interp", expr.parts]
+        when BuiltinCall then ["builtin #{expr.name}", expr.arguments]
         else describe_compound(expr)
+        end
+      end
+
+      # 文字列は引用符付き(Rubyのinspectで、改行などを見える形にする)。
+      def const_text(value)
+        case value
+        when UNIT then "()"
+        when String then value.inspect
+        else value.to_s
         end
       end
 

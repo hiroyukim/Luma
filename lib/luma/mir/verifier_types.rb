@@ -19,7 +19,51 @@ module Luma
           when Call then check_call(block, instruction)
           when Phi then check_phi_types(block, instruction)
           when Param then check_param(block, instruction)
+          else check_heap_types(block, instruction)
           end
+        end
+
+        # Ref型と即値型の取り違え(M013、ADR 0030)。値の型の不一致(代入・引数・phi・returnなど)は従来どおりM008。
+        def check_heap_types(block, instruction)
+          case instruction
+          when Const then expect_immediate(block, instruction, instruction.type, "const")
+          when Unary, Binary then check_operands_immediate(block, instruction)
+          when NewString then expect_string(block, instruction, instruction.type, "new_string result")
+          when Concat then check_concat(block, instruction)
+          when ToS then expect_string(block, instruction, instruction.type, "to_s result")
+          when StrMeasure then check_str_measure(block, instruction)
+          end
+        end
+
+        def check_operands_immediate(block, instruction)
+          instruction.used.each { |value| expect_immediate(block, instruction, @value_types.fetch(value), "operand") }
+        end
+
+        def check_concat(block, instruction)
+          expect_string(block, instruction, instruction.type, "concat result")
+          instruction.parts.each { |part| expect_string(block, instruction, @value_types.fetch(part), "concat part") }
+        end
+
+        def check_str_measure(block, instruction)
+          expect_string(block, instruction, @value_types.fetch(instruction.source), "str_measure source")
+          return if instruction.type == @types.id_of(:Int)
+
+          fail_block(block, "LUMA-M013", "str_measure result has type #{@types.display_name(instruction.type)}, " \
+                                         "expected Int", instruction)
+        end
+
+        def expect_immediate(block, instruction, type, what)
+          return unless @types.heap_ref?(type)
+
+          fail_block(block, "LUMA-M013", "#{what} has heap reference type #{@types.display_name(type)}, " \
+                                         "expected an immediate type", instruction)
+        end
+
+        def expect_string(block, instruction, type, what)
+          return if type == @types.id_of(:String)
+
+          fail_block(block, "LUMA-M013", "#{what} has type #{@types.display_name(type)}, expected Ref[String]",
+                     instruction)
         end
 
         def check_phi_types(block, phi)

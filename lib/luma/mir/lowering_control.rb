@@ -46,9 +46,9 @@ module Luma
           jump(join, span)
         end
 
-        # 値を持つif(Int/Bool)は隠しローカルへ代入して合流する。Unit・Neverのifは、合流で値を作る。
+        # 値を持つif(Int/Bool/Ref[String])は隠しローカルへ代入して合流する。Unit・Neverのifは、合流で値を作る。
         def lower_if(expr)
-          result = [@int, @bool].include?(expr.type) ? new_temp(expr.type) : nil
+          result = [@int, @bool].include?(expr.type) || @types.heap_ref?(expr.type) ? new_temp(expr.type) : nil
           condition = lower_expr(expr.condition)
           then_block, else_block, join = Array.new(3) { new_block }
           branch(condition, then_block, else_block, expr.span)

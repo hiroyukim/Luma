@@ -30,6 +30,15 @@ module M8Helpers
 
   def run_interp_of(program, fuel: nil) = Luma::MIR::Interpreter.new(fuel: fuel).run(program)
 
+  # gc-stress(毎割当てで回収)で実行する。[結果, ヒープ]を返す(Issue #31)。
+  def run_mir_interp_gc(text, program: nil, stress: true, heap: Luma::Heap.new(stress: stress))
+    [Luma::MIR::Interpreter.new(heap: heap).run(program || mir(text)), heap]
+  end
+
+  def run_mir_vm_gc(text, program: nil, stress: true, heap: Luma::Heap.new(stress: stress))
+    [Luma::VM.new(heap: heap).run(Luma::MIR::BytecodeGen.new.generate(program || mir(text))), heap]
+  end
+
   def run_reference(text) = Luma::Evaluator.new.evaluate(parse(text))
 
   def run_ast_vm(text) = run_vm(text)
@@ -61,7 +70,14 @@ module M8Helpers
     when Luma::HIR::If then [node.condition, node.then_branch, node.else_branch].compact
     when Luma::HIR::While then [node.condition, node.body]
     when Luma::HIR::Block then node.statements
-    when Luma::HIR::Call then node.arguments
+    else more_children(node)
+    end
+  end
+
+  def more_children(node)
+    case node
+    when Luma::HIR::Call, Luma::HIR::BuiltinCall then node.arguments
+    when Luma::HIR::Interp then node.parts
     when Luma::HIR::Return then [node.value].compact
     else []
     end

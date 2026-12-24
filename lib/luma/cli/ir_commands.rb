@@ -74,7 +74,7 @@ module Luma
       def run_via_mir(source, via, **)
         mode = via.delete_suffix("-interp").to_sym
         mir = optimize_mir(lower_to_mir(source, mode == :opt ? :ssa : mode), mode).program
-        return finish_mir_interp(source, mir) if via.end_with?("-interp")
+        return finish_mir_interp(source, mir, **) if via.end_with?("-interp")
 
         finish_run(source, MIR::BytecodeGen.new.generate(mir), **)
       rescue CompileError => e
@@ -82,8 +82,11 @@ module Luma
         2
       end
 
-      def finish_mir_interp(source, mir)
-        result = MIR::Interpreter.new.run(mir)
+      # MIRインタプリタはバイトコードを介さないので --trace は使わない。--gc-stress・--gc-stats は自作Heapに効く(ADR 0030)。
+      def finish_mir_interp(source, mir, gc_stress: false, gc_stats: false, **)
+        interpreter = MIR::Interpreter.new(heap: Heap.new(stress: gc_stress))
+        result = interpreter.run(mir)
+        print_gc_stats(interpreter.heap) if gc_stats
         return trap_exit(source, result.trap) if result.trapped?
 
         main = mir.functions.find { |function| function.symbol == mir.main }
