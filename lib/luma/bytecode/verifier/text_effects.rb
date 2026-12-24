@@ -8,7 +8,10 @@ module Luma
         TEXT_SHAPES = {
           STR_BYTESIZE: %i[String Int], STR_SCALARS: %i[String Int],
           STR_TO_BYTES: %i[String Bytes], BYTES_SIZE: %i[Bytes Int],
-          RES_OPEN: %i[String Int], RES_CLOSE: %i[Int Unit] # 資源の窓口(ADR 0020)
+          RES_OPEN: %i[String Int], RES_CLOSE: %i[Int Unit], # 資源の窓口(ADR 0020)
+          BYTES_TO_ARRAY: %i[Bytes Array[Int]],
+          HOST_WRITE: %i[String Unit], HOST_READ: %i[String Int], # 出力・テキスト読込みの窓口(ADR 0025)
+          HOST_TAKE: %i[Int String], HOST_ERROR: %i[Int String]
         }.freeze
         OPCODES = (TEXT_SHAPES.keys + %i[TO_S CONCAT]).freeze
 

@@ -1,0 +1,20 @@
+# 行数(設計書9節): 空は0行、LFの数、末尾がLFでなければ+1。CRLFのLFが1つの改行(CRは数えない)。
+module LineCount
+  def count(text: String): Int
+    raw = to_bytes(text)
+    size = byte_length(raw)
+    bytes = byte_array(raw)
+    lines = 0
+    i = 0
+    while i < size
+      if bytes[i] == 10
+        lines = lines + 1
+      end
+      i = i + 1
+    end
+    if size > 0 && bytes[size - 1] != 10
+      lines = lines + 1
+    end
+    lines
+  end
+end
