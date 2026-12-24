@@ -31,6 +31,7 @@ module Luma
 
         def check_compound_operand(instruction, index, kind)
           return check_array_operand(instruction.operand, index) if kind == :array
+          return check_variant_operand(instruction.operand, index, kind) if %i[variant variant_field].include?(kind)
 
           check_struct_operand(instruction, index, kind)
         end
@@ -57,6 +58,27 @@ module Luma
           return if valid
 
           fail_at(index, "LUMA-V002", "NEW_ARRAY operand #{operand.inspect} is not [array type, count]")
+        end
+
+        # NEW_VARIANT・IS_VARIANTは [列挙型表の添字, コンストラクタの添字]、GET_VARIANT_FIELDはさらに引数の添字(ADR 0018)。
+        def check_variant_operand(operand, index, kind)
+          size = kind == :variant ? 2 : 3
+          return if variant_operand?(operand, size)
+
+          fail_at(index, "LUMA-V002", "variant operand #{operand.inspect} is not valid " \
+                                      "(#{kind == :variant ? '[enum, variant]' : '[enum, variant, field]'})")
+        end
+
+        def variant_operand?(operand, size)
+          return false unless operand.is_a?(Array) && operand.length == size && operand.all?(Integer)
+
+          variant = variant_at(operand)
+          !variant.nil? && (size == 2 || operand[2].between?(0, variant[1].length - 1))
+        end
+
+        def variant_at(operand)
+          enum = @program.enums[operand[0]] if operand[0] >= 0
+          enum.variants[operand[1]] if enum && operand[1] >= 0
         end
 
         # CONCATの部分の個数。1以上の整数。

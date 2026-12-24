@@ -24,7 +24,8 @@ module Luma
       ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
 
-    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET].freeze
+    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET
+                  NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
     CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN].freeze
 

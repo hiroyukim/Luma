@@ -2,6 +2,7 @@
 
 require "json"
 require_relative "fields"
+require_relative "tables"
 
 module Luma
   module Bytecode
@@ -9,6 +10,7 @@ module Luma
       # JSON -> Program。形の検査だけを行い、意味(範囲・型・スタック)はVerifierに任せる。
       class Decoder
         include Fields
+        include Tables
 
         OPCODE_FORMAT = /\A[A-Z][A-Z_]{0,31}\z/
 
@@ -33,17 +35,9 @@ module Luma
             functions: list(document, "functions").each_with_index.map { |h, i| decode_function(h, i) },
             top_locals: natural(document, "top_locals", "top_locals"),
             structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) },
-            array_types: decode_array_types(document)
+            array_types: decode_array_types(document),
+            enums: decode_enums(document)
           )
-        end
-
-        # 配列型表(ADR 0017)。キーが無い文書は空の表として読む(後から足した互換の項目)。
-        def decode_array_types(document)
-          return [] unless document.key?("array_types")
-
-          types = list(document, "array_types")
-          malformed("array_types must be strings") unless types.all?(String)
-          types.map { |type| type_symbol(type) }
         end
 
         # JSON::NestingErrorはParserErrorの下位クラス。
@@ -83,12 +77,12 @@ module Luma
           Instruction.new(opcode: opcode.to_sym, operand: decode_operand(entry["operand"], index))
         end
 
-        # オペランドはnil・整数・整数2個の配列(CALLとGET_FIELD)のどれか。範囲はVerifierが見る。
+        # オペランドはnil・整数・整数2〜3個の配列(CALL・GET_FIELD・列挙型命令)のどれか。範囲はVerifierが見る。
         def decode_operand(operand, index)
           return operand if operand.nil? || operand.is_a?(Integer)
-          return operand.freeze if operand.is_a?(Array) && operand.length == 2 && operand.all?(Integer)
+          return operand.freeze if operand.is_a?(Array) && [2, 3].include?(operand.length) && operand.all?(Integer)
 
-          malformed("instruction #{index} operand must be null, an integer or a pair of integers")
+          malformed("instruction #{index} operand must be null, an integer or a list of two or three integers")
         end
 
         def decode_span(entry)
@@ -110,16 +104,6 @@ module Luma
                        return_type: type_symbol(string(entry, "return_type", "function #{index} return_type")),
                        locals: natural(entry, "locals", "function #{index} locals"),
                        entry: natural(entry, "entry", "function #{index} entry"))
-        end
-
-        def decode_struct(entry, index)
-          entry = object(entry, "struct #{index}")
-          fields = list(entry, "fields").map do |field|
-            field = object(field, "struct #{index} field")
-            [string(field, "name", "struct #{index} field name"),
-             type_symbol(string(field, "type", "struct #{index} field type"))]
-          end
-          StructType.new(name: string(entry, "name", "struct #{index} name"), fields: fields)
         end
 
         def decode_source(entry)

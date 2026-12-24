@@ -4,6 +4,8 @@ module Luma
   class VM
     # 文字列の連結(ADR 0012)と構造体命令(ADR 0013)。VMが使う。
     module ValueOps
+      ENUM_OPCODES = %i[NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
+
       private
 
       # 文字列・Bytes定数は実行時にヒープへ割り当てる(定数表自体はRubyの値のまま)。
@@ -35,6 +37,7 @@ module Luma
 
       def compound_op(program, ins, index)
         return struct_op(program, ins) if %i[NEW_STRUCT GET_FIELD].include?(ins.opcode)
+        return enum_op(program, ins, program.spans[index]) if ENUM_OPCODES.include?(ins.opcode)
 
         array_op(ins, program.spans[index])
       end
@@ -81,6 +84,36 @@ module Luma
         raise Trap.index_out_of_range(span, position, length) unless position.between?(0, length - 1)
 
         position
+      end
+
+      # 列挙型命令(ADR 0018)。生成は引数の値をn個取り出し、判定と引数の読み出しは値を1個取り出す。
+      def enum_op(program, ins, span)
+        enum = program.enums[ins.operand[0]]
+        variant = enum.variants[ins.operand[1]]
+        case ins.opcode
+        when :NEW_VARIANT then new_variant(enum, variant)
+        when :IS_VARIANT then push(variant_of(@stack.pop) == [enum.name, variant[0]])
+        else push(variant_field(enum, variant, ins.operand[2], span))
+        end
+      end
+
+      def new_variant(enum, variant)
+        count = variant[1].length
+        ref = @heap.allocate_enum(enum.name, variant[0], @stack.last(count))
+        @stack.pop(count)
+        push(ref)
+      end
+
+      def variant_of(ref) = @heap.fetch(ref).payload
+
+      # 検証は変種までは証明できない。コンパイラは判定の後にだけ読むが、手書きの列でも安全にtrapする。
+      def variant_field(enum, variant, position, span)
+        object = @heap.fetch(@stack.pop)
+        unless object.payload == [enum.name, variant[0]]
+          raise Trap.variant_mismatch(span, "#{enum.name}.#{variant[0]}", object.payload.join("."))
+        end
+
+        object.fields.fetch(position)
       end
 
       # 生成: 宣言順のフィールド値をn個取り出す。参照: 値のフィールドを、宣言順の添字で読む。

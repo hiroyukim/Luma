@@ -20,8 +20,19 @@ module Luma
           end
         end
 
+        # 構造体表・配列型表・列挙型表。
+        def type_tables(program)
+          { structs: program.structs.map { |s| struct_type(s) }, array_types: program.array_types.map(&:to_s),
+            enums: program.enums.map { |e| enum_type(e) } }
+        end
+
         def struct_type(struct)
           { name: struct.name, fields: struct.fields.map { |name, type| { name: name, type: type.to_s } } }
+        end
+
+        def enum_type(enum)
+          { name: enum.name,
+            variants: enum.variants.map { |name, types| { name: name, fields: types.map(&:to_s) } } }
         end
 
         def function(function)

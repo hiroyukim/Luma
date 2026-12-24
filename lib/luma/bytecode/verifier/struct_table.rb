@@ -12,7 +12,8 @@ module Luma
 
         # 組込み型、構造体表の名前、または要素の型が既知の配列型(ADR 0017)。
         def known_type?(type)
-          return true if %i[Int Bool Unit String Bytes].include?(type) || @struct_names.include?(type)
+          return true if %i[Int Bool Unit String Bytes].include?(type) || @struct_names.include?(type) ||
+                         @enum_names.include?(type)
 
           Types.array?(type) && known_type?(Types.element(type))
         end

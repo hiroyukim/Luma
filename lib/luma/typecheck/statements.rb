@@ -11,6 +11,7 @@ module Luma
         start_scope(sig.return_type)
         definition.params.zip(sig.params).each do |param, type|
           fail_at("LUMA-T005", "parameter '#{param.name}' is already declared", param.span) if @vars.key?(param.name)
+          reject_constructor_name(param.name, param.span)
           bind(param.name, type)
         end
         body = check_block(definition.body)
@@ -27,6 +28,7 @@ module Luma
       end
 
       def check_assign(node)
+        reject_constructor_name(node.name, node.span)
         value = check_expr(node.value)
         type = value.type == :Never ? :Unit : value.type
         known = @vars[node.name]
@@ -38,6 +40,7 @@ module Luma
       end
 
       def check_declare(node)
+        reject_constructor_name(node.name, node.span)
         declared = resolve_type(node.type)
         fail_at("LUMA-T005", "'#{node.name}' is already declared in this scope", node.span) if @vars.key?(node.name)
         value = expect_type(check_initial_value(node.value, declared), declared, "initial value of '#{node.name}'")

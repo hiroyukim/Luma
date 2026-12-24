@@ -14,6 +14,7 @@ module Luma
         when AST::While then eval_while(node)
         when AST::Return then raise ReturnSignal, node.value ? eval_node(node.value) : UNIT
         when AST::Call then eval_call(node)
+        when AST::Case then eval_case(node)
         else eval_struct(node)
         end
       end
@@ -94,6 +95,8 @@ module Luma
 
       def eval_call(node)
         arguments = node.arguments.map { |argument| eval_node(argument) }
+        return eval_constructor(node, arguments) if @variants.key?(node.name)
+
         builtin = Builtins::FUNCTIONS[node.name]
         return Builtins.apply(builtin.opcode, arguments.first) if builtin
 

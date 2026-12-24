@@ -1,0 +1,35 @@
+# 列挙型と case/in(ADR 0016・0018)。公称型で、case は式。網羅していなければコンパイルエラー。
+enum Shape
+  Circle(Int)
+  Rect(Int, Int)
+  Empty
+end
+
+enum List
+  Nil
+  Cons(Int, List)
+end
+
+def area(s: Shape): Int
+  case s
+  in Circle(r)
+    3 * r * r
+  in Rect(w, h)
+    w * h
+  in Empty
+    0
+  end
+end
+
+def sum(l: List): Int
+  case l
+  in Nil
+    0
+  in Cons(head, tail)
+    head + sum(tail)
+  end
+end
+
+def main: Int
+  area(Circle(2)) + area(Rect(3, 4)) + sum(Cons(1, Cons(2, Nil)))
+end

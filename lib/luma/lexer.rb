@@ -25,7 +25,7 @@ module Luma
     KEYWORDS = {
       "def" => :def, "if" => :if, "elsif" => :elsif, "else" => :else, "while" => :while,
       "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal,
-      "struct" => :struct
+      "struct" => :struct, "enum" => :enum, "case" => :case, "in" => :in
     }.freeze
 
     def initialize(source_file)
