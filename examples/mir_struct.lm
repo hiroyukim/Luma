@@ -1,0 +1,32 @@
+# M8の例(構造体): HIR・MIRで観察できる構造体(Ref[User] など)。生成・フィールド読み・入れ子・配列のフィールド。
+# luma hir examples/mir_struct.lm / luma ir examples/mir_struct.lm --ssa
+# luma run examples/mir_struct.lm --via mir-interp --gc-stress --gc-stats
+struct User
+  name: String
+  age: Int
+end
+
+struct Team
+  lead: User
+  scores: Array[Int]
+end
+
+def older(u: User): User
+  User.new(name: u.name, age: u.age + 1)
+end
+
+def total(t: Team): Int
+  i = 0
+  sum = 0
+  while i < 3
+    sum = sum + t.scores[i]
+    i = i + 1
+  end
+  sum
+end
+
+def main: Int
+  team = Team.new(lead: older(User.new(name: "世界", age: 30)), scores: [1, 2, 3])
+  team.scores.push(10)
+  total(team) * 1000 + team.lead.age * 10 + bytesize(team.lead.name) + team.scores[3]
+end

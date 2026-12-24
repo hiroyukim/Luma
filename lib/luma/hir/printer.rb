@@ -8,6 +8,7 @@ module Luma
       def print(program)
         @types = program.types
         lines = ["hir program (main = #{program.main})", "types: #{type_list}"]
+        lines << "structs: #{struct_list}" unless @types.struct_ids.empty?
         program.functions.each { |function| lines.concat(function_lines(function)) }
         "#{lines.join("\n")}\n"
       end
@@ -15,6 +16,13 @@ module Luma
       private
 
       def type_list = @types.entries.map { |id, _name| "#{id}=#{@types.display_name(id)}" }.join(", ")
+
+      def struct_list
+        @types.struct_ids.map do |id|
+          fields = @types.fields_of(id).map { |name, type| "#{name}: #{@types.display_name(type)}" }
+          "#{@types.name_of(id)}(#{fields.join(', ')})"
+        end.join("; ")
+      end
 
       def function_lines(function)
         names = function.locals.to_h { |local| [local.symbol, local] }
@@ -70,6 +78,14 @@ module Luma
         when While then ["while", [expr.condition, expr.body]]
         when Block then ["block", expr.statements]
         when Return then ["return", [expr.value].compact]
+        else describe_heap(expr)
+        end
+      end
+
+      def describe_heap(expr)
+        case expr
+        when StructNew then ["struct_new #{expr.name}", expr.fields]
+        when FieldGet then ["field_get #{expr.name}", [expr.object]]
         else describe_array(expr)
         end
       end
