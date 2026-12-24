@@ -20,15 +20,15 @@ module Luma
 
       def replace_lists(node, map)
         case node
-        when Concat, NewArray, NewStruct then replace_list(node, map)
-        when ArrayGet, ArrayPush, ArraySet, FieldGet then replace_array_operands(node, map)
+        when Concat, NewArray, NewStruct, NewVariant then replace_list(node, map)
+        when ArrayGet, ArrayPush, ArraySet, FieldGet, IsVariant, VariantField then replace_array_operands(node, map)
         when Phi then node.with(sources: node.sources.transform_values { |value| map.fetch(value, value) })
         else replace_terminator(node, map)
         end
       end
 
-      # 値の列を持つ命令(Concatの部分・NewArrayの要素・NewStructのフィールド)。列のフィールド名は命令ごとに違う。
-      LIST_FIELDS = { Concat => :parts, NewArray => :elements, NewStruct => :fields }.freeze
+      # 値の列を持つ命令(Concatの部分・NewArrayの要素・NewStruct・NewVariantのフィールド)。列のフィールド名は命令ごとに違う。
+      LIST_FIELDS = { Concat => :parts, NewArray => :elements, NewStruct => :fields, NewVariant => :fields }.freeze
 
       def replace_list(node, map)
         field = LIST_FIELDS.fetch(node.class)

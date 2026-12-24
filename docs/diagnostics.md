@@ -28,7 +28,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-V013 | Verifier | 構造体表の不正(名前の重複・組込み型名との衝突・フィールド名の重複・未知の型)(ADR 0013) |
 | LUMA-V014 | Verifier | 配列型表の不正(配列型でない項目、要素型が未知)(ADR 0017) |
 | LUMA-V015 | Verifier | 列挙型表の不正(名前の重複・組込み型名や構造体名との衝突・コンストラクタ名の重複・未知の型)(ADR 0018) |
-| LUMA-R004 | 実行時trap | 検証を通った列で、別のコンストラクタの引数を読んだ(`GET_VARIANT_FIELD`)。コンパイラは出さない列を守る(ADR 0018) |
+| LUMA-R004 | 実行時trap | 検証を通った列で、別のコンストラクタの引数を読んだ(`GET_VARIANT_FIELD`、MIRの `VariantField`)。コンパイラは出さない列を守る(ADR 0018・0039) |
 | LUMA-W001 | 警告 | パターンの束縛が外側のローカルを隠す。Spanは束縛の名前(ADR 0016) |
 | LUMA-W002 | 警告 | 網羅済みなのに `else` がある。Spanは `else` の腕(ADR 0016) |
 | LUMA-W003 | 警告 | ブロック引数が外側のローカルを隠す。Spanは引数の名前(ADR 0021) |
@@ -91,7 +91,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |
-| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、列挙型、ブロック付きメソッド・`Bytes`/列挙型の配列、ジェネリクス、`do` ブロック、`defer`、組込み関数、`interface`/`impl`/`module` など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes`・列挙型・`Option`などを持つフィールド、直接の自己参照の構造体は引き続き対象外 |
+| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、`try`、`Bytes` をpayloadに持つ列挙型、利用者のジェネリックな列挙型、ブロック付きメソッド・`Bytes` の配列、ジェネリクス、`do` ブロック、`defer`、組込み関数、`interface`/`impl`/`module` など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes` を持つフィールド、列挙型を挟まない自己参照の構造体は引き続き対象外。列挙型(宣言・コンストラクタ・`case/in`・`Option`/`Result`の生成と照合。`try`・`defer` は除く)は #34 で対応した(ADR 0039) |
 | LUMA-M001 | MIR検証 | ブロックに終端(jump/branch/return/trap)が無い(ADR 0027) |
 | LUMA-M002 | MIR検証 | entryから到達できないブロックがある(ADR 0027) |
 | LUMA-M003 | MIR検証 | jump/branchの先、またはentryのブロックが存在しない(ADR 0027) |
@@ -104,9 +104,10 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-M010 | MIR検証 | SSAのphiの入力が、そのブロックの前任ブロックとちょうど1対1でない(不足・余分)(ADR 0028) |
 | LUMA-M011 | MIR検証 | SSAのphiがブロックの先頭にない、またはentryブロックにある(ADR 0028) |
 | LUMA-M012 | MIR検証 | SSAで、値の使用がその定義に支配されていない(同じブロックでは定義が先。phiの入力は前任ブロックの出口での使用)(ADR 0028) |
-| LUMA-M013 | MIR検証 | ヒープ参照型(`Ref[String]`・`Ref[Array[T]]`・`Ref[構造体]`)と即値型の取り違え: `Const`の型・`Unary`/`Binary`のオペランドがRef型、`NewString`/`Concat`/`ToS`の結果型が`Ref[String]`でない、`Concat`の部分・`StrMeasure`の入力が`Ref[String]`でない、`StrMeasure`の結果が`Int`でない、`NewArray`の結果型が配列型でない、`ArrayGet`/`ArrayPush`/`ArraySet`の対象が配列型でない、`NewStruct`の結果型・`FieldGet`の対象が構造体型でない(ADR 0030・0033・0035)。値の型の不一致(代入・引数・return・phi・branch)は従来どおりM008 |
+| LUMA-M013 | MIR検証 | ヒープ参照型(`Ref[String]`・`Ref[Array[T]]`・`Ref[構造体]`)と即値型の取り違え: `Const`の型・`Unary`/`Binary`のオペランドがRef型、`NewString`/`Concat`/`ToS`の結果型が`Ref[String]`でない、`Concat`の部分・`StrMeasure`の入力が`Ref[String]`でない、`StrMeasure`の結果が`Int`でない、`NewArray`の結果型が配列型でない、`ArrayGet`/`ArrayPush`/`ArraySet`の対象が配列型でない、`NewStruct`の結果型・`FieldGet`の対象が構造体型でない、`NewVariant`の結果型・`IsVariant`/`VariantField`の対象が列挙型でない(ADR 0030・0033・0035・0039)。値の型の不一致(代入・引数・return・phi・branch)は従来どおりM008 |
 | LUMA-M014 | MIR検証 | 配列の要素型の不一致: `NewArray` の要素・`ArrayPush`/`ArraySet` の値の型が配列の要素型と違う、`ArrayGet` の結果型が要素型と違う(ADR 0033)。対象が配列型でない・`NewArray` の結果型が配列型でないのは M013(Ref型と即値型の取り違え)、添字が `Int` でない・push/setの結果がUnitでないのは M008 |
 | LUMA-M015 | MIR検証 | 構造体のフィールドの不一致: `NewStruct` のフィールド値の個数・型が宣言と違う、`FieldGet` の添字が範囲外・名前が宣言と違う・結果の型がフィールドの型と違う(ADR 0035)。対象が構造体型でない・`NewStruct` の結果型が構造体型でないのは M013 |
+| LUMA-M016 | MIR検証 | 列挙型のコンストラクタ・payloadの不一致: `NewVariant` のpayloadの個数・型が宣言と違う、`NewVariant`/`IsVariant`/`VariantField` の `variant` が範囲外・`constructor` が宣言の名前と違う、`VariantField` の添字が範囲外・結果の型がpayloadの型と違う(ADR 0039)。対象が列挙型でない・`NewVariant` の結果型が列挙型でないのは M013。`IsVariant` の結果がBoolでないのは M008 |
 
 L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッセージが正。ここでは区分のみ示す。
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。

@@ -93,6 +93,25 @@ module Luma
       def used = [object]
     end
 
+    # 列挙型のヒープ命令(#34、ADR 0039)。列挙値はObjRefで指す不変のオブジェクト(payloadの更新手段は言語に無い)。
+    # NewVariantは実行のたびに新しい列挙値を割り当てる。variantは列挙型の宣言順のコンストラクタの位置、constructorはその名前
+    # (表示と検証用)、fieldsはpayload(左から右に評価済みの値。引数なしは空)。destの型は列挙型(Ref[Shape]・Ref[Option[Int]]など)。
+    NewVariant = Data.define(:dest, :type, :variant, :constructor, :fields, :span) do
+      def used = fields
+    end
+
+    # 列挙値が指定のコンストラクタかの判定。destはBool。trapしない。case/in の腕の判定にだけ使い、分岐はCFGのBranchで行う。
+    IsVariant = Data.define(:dest, :type, :value, :variant, :constructor, :span) do
+      def used = [value]
+    end
+
+    # payloadの読み出し(indexは0始まりの位置)。値が指定のコンストラクタでなければこの命令がtrap(LUMA-R004、Spanは命令のspan)する。
+    # コンパイラは IsVariant の判定で真になった腕にだけ置くので、検証済みのMIRでは起きない(手書きのMIRでも安全にtrapする)。
+    # CFGの辺にはしない(ADR 0039 第4節)。destの型はpayloadの型。
+    VariantField = Data.define(:dest, :type, :value, :variant, :constructor, :index, :span) do
+      def used = [value]
+    end
+
     # SSA形式(#27、ADR 0028)の命令。Phiはブロックの先頭だけに置き、sourcesは「前任ブロックのBlockId → その辺で
     # 流れ込む値」(辺ごとに1つ)。PhiのusedはPhiが属するブロックの入口ではなく、各辺の前任ブロックの出口で読まれる。
     Phi = Data.define(:dest, :type, :sources, :span) do

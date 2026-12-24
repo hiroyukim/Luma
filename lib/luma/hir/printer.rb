@@ -1,14 +1,19 @@
 # frozen_string_literal: true
 
+require_relative "printer_enums"
+
 module Luma
   module HIR
     # HIRの観察用の表示(`luma hir`)。インデントで式の木を示し、各行に型(TypeIdと名前)とバイト範囲を付ける。
     # 例: `binary add : Int(t0) [4,9)`。名前は `x#s2` のように、SymbolIdと対で出す。
     class Printer
+      include EnumText
+
       def print(program)
         @types = program.types
         lines = ["hir program (main = #{program.main})", "types: #{type_list}"]
         lines << "structs: #{struct_list}" unless @types.struct_ids.empty?
+        lines << "enums: #{enum_list}" unless @types.enum_ids.empty?
         program.functions.each { |function| lines.concat(function_lines(function)) }
         "#{lines.join("\n")}\n"
       end
@@ -86,7 +91,7 @@ module Luma
         case expr
         when StructNew then ["struct_new #{expr.name}", expr.fields]
         when FieldGet then ["field_get #{expr.name}", [expr.object]]
-        else describe_array(expr)
+        else describe_enum(expr)
         end
       end
 

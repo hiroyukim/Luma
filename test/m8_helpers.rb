@@ -83,6 +83,16 @@ module M8Helpers
     when Luma::HIR::Call, Luma::HIR::BuiltinCall then node.arguments
     when Luma::HIR::Interp then node.parts
     when Luma::HIR::Return then [node.value].compact
+    else enum_children(node)
+    end
+  end
+
+  # 列挙型のHIR(Issue #34)。caseは対象と腕、腕は本体、生成はpayload。
+  def enum_children(node)
+    case node
+    when Luma::HIR::Case then [node.subject, *node.arms]
+    when Luma::HIR::CaseArm then [node.body]
+    when Luma::HIR::VariantNew then node.fields
     else []
     end
   end

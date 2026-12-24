@@ -1,0 +1,56 @@
+# M8の例(列挙型): HIR・MIRで観察できる列挙型(Ref[Shape] など)。生成・case/in・Option/Result・入れ子・配列のpayload。
+# luma hir examples/mir_enum.lm / luma ir examples/mir_enum.lm --ssa
+# luma run examples/mir_enum.lm --via mir-interp --gc-stress --gc-stats
+enum Shape
+  Circle(Int)
+  Rect(Int, Int)
+  Empty
+end
+
+def area(s: Shape): Int
+  case s
+  in Circle(r)
+    3 * r * r
+  in Rect(w, h)
+    w * h
+  in Empty
+    0
+  end
+end
+
+def find(xs: Array[Int], target: Int): Option[Int]
+  i = 0
+  while i < 3
+    if xs[i] == target
+      return Some(i)
+    end
+    i = i + 1
+  end
+  None
+end
+
+def safe_div(a: Int, b: Int): Result[Int, String]
+  if b == 0
+    Err("div0")
+  else
+    Ok(a / b)
+  end
+end
+
+def main: Int
+  shapes = [Circle(2), Rect(3, 4), Empty]
+  total = area(shapes[0]) + area(shapes[1]) + area(shapes[2])
+  index = case find([5, 6, 7], 6)
+  in Some(i)
+    i
+  in None
+    0 - 1
+  end
+  quotient = case safe_div(total, 4)
+  in Ok(v)
+    v
+  in Err(message)
+    bytesize(message)
+  end
+  total * 100 + index * 10 + quotient
+end

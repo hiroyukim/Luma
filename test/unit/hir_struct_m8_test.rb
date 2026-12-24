@@ -106,8 +106,10 @@ class HIRStructM8Test < Minitest::Test
     reject("struct B\n  data: Array[Bytes]\nend\ndef main: Int\n  1\nend\n")
   end
 
-  def test_struct_with_an_option_field_is_rejected
-    reject("struct B\n  o: Option[Int]\nend\ndef main: Int\n  1\nend\n")
+  # 列挙型は #34(ADR 0039)で対応した。列挙型のフィールドを持つ構造体は通り、中身が範囲外(Bytes)の列挙型を持つ場合はH001。
+  def test_struct_with_an_option_field_is_now_lowered_and_one_with_option_of_bytes_is_rejected
+    assert hir("struct B\n  o: Option[Int]\nend\ndef main: Int\n  1\nend\n")
+    reject("struct B\n  o: Option[Bytes]\nend\ndef main: Int\n  1\nend\n")
   end
 
   def test_directly_self_referential_struct_is_rejected

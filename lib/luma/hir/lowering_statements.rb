@@ -6,7 +6,7 @@ module Luma
       # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
       module Statements
         BUILTINS = %w[bytesize scalar_count].freeze
-        SUPPORTED = "Int/Bool/Unit/String/Array/struct, locals, if/while, functions"
+        SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case, functions"
 
         private
 
@@ -21,18 +21,30 @@ module Luma
           when AST::Call then lower_call(typed, type)
           when AST::ArrayLit, AST::Index, AST::MethodCall then lower_array(typed, type)
           when AST::StructNew, AST::FieldGet then lower_struct(typed, type)
-          else unsupported!(node.class.name.split("::").last, node.span)
+          else lower_other_statement(typed, type)
           end
         end
 
-        # トップレベルは関数と構造体の宣言だけを受ける。その他(列挙型・module・impl・ジェネリクスなど)は範囲外。
+        # トップレベルは関数・構造体・列挙型の宣言だけを受ける。その他(module・impl・ジェネリクスなど)は範囲外。
+        # 利用者が宣言したジェネリックな列挙型(`enum Box[T]`)は範囲外(単相化済みのOption/Resultは型表を通して使える)。
         def reject_unsupported_items(program)
           program.items.each do |item|
             next if item.is_a?(AST::StructDef)
+            next reject_generic_enum(item) if item.is_a?(AST::EnumDef)
 
             unsupported!(item.class.name.split("::").last, item.span) unless item.is_a?(AST::Def)
             unsupported!("generic function '#{item.name}'", item.span) unless item.type_params.empty?
           end
+        end
+
+        def lower_other_statement(typed, type)
+          return lower_case(typed, type) if typed.node.is_a?(AST::Case)
+
+          unsupported!(typed.node.class.name.split("::").last, typed.node.span)
+        end
+
+        def reject_generic_enum(item)
+          unsupported!("generic enum '#{item.name}'", item.span) unless item.params.empty?
         end
 
         def lower_all(typed_nodes) = typed_nodes.map { |child| lower_expr(child) }.freeze
@@ -62,6 +74,8 @@ module Luma
 
         def lower_call(typed, type)
           node = typed.node
+          variant = @types.variant_index(type, node.name)
+          return lower_variant_new(typed, type, variant) if variant
           return lower_builtin(typed, type) if BUILTINS.include?(node.name)
 
           unsupported!("call to builtin '#{node.name}'", node.span) if Builtins::FUNCTIONS.key?(node.name)

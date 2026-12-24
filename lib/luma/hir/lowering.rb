@@ -3,16 +3,19 @@
 require_relative "lowering_statements"
 require_relative "lowering_arrays"
 require_relative "lowering_structs"
+require_relative "lowering_enums"
 
 module Luma
   module HIR
-    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)・構造体(ADR 0035)、
-    # ローカル、算術・比較・短絡、if/while、トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
+    # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)・構造体(ADR 0035)・
+    # 列挙型と case/in(Option/Resultを含む。ADR 0039。`try`・`defer` は範囲外)、ローカル、算術・比較・短絡、if/while、
+    # トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
     # 型検査済みの入力を前提にするので、型の食い違いはここでは検査しない。
     class Lowering
       include Statements
       include Arrays
       include Structs
+      include Enums
 
       BINARY = {
         AST::Add => :add, AST::Sub => :sub, AST::Mul => :mul, AST::Div => :div, AST::Rem => :rem,
@@ -20,7 +23,7 @@ module Luma
       }.freeze
 
       def lower(typed)
-        @types = TypeTable.new(struct_declarations(typed.node))
+        @types = TypeTable.new(struct_declarations(typed.node), typed.enums || [])
         @next_symbol = 0
         definitions = typed.children.select { |child| child.node.is_a?(AST::Def) }
         if Entry.definitions?(typed.node)
@@ -35,6 +38,7 @@ module Luma
       def lower_definitions(typed, definitions)
         reject_unsupported_items(typed.node)
         intern_structs(typed.node)
+        intern_enums(typed.node)
         @function_symbols = definitions.to_h { |d| [d.node.name, new_symbol] }
         functions = definitions.map { |definition| lower_function(definition) }
         main = functions.find { |function| function.name == "main" }
@@ -92,7 +96,7 @@ module Luma
         type = type_id(typed.type, typed.span)
         case node
         when AST::Int, AST::Bool, AST::Unit, AST::Str, AST::Interp then lower_literal(typed, type)
-        when AST::Var then LocalGet.new(symbol: local_symbol(node), type: type, span: node.span)
+        when AST::Var then lower_var(typed, type)
         when AST::Pos then lower_expr(typed.children.first)
         when AST::Neg then Unary.new(op: :neg, operand: lower_expr(typed.children.first), type: type, span: node.span)
         when AST::And, AST::Or then lower_logical(typed, type)

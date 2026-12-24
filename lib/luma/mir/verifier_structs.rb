@@ -12,6 +12,7 @@ module Luma
           case instruction
           when NewStruct then check_new_struct(block, instruction)
           when FieldGet then check_field_get(block, instruction)
+          else check_enum_types(block, instruction)
           end
         end
 
