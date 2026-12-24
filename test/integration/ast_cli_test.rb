@@ -21,7 +21,8 @@ class ASTCLITest < Minitest::Test
     root = JSON.parse(out)
     assert_equal "Program", root["type"]
     add = root["children"].first
-    assert_equal %w[Int Mul], (add["children"].map { |c| c["type"] })
+    types = add["children"].map { |c| c["type"] }
+    assert_equal %w[Int Mul], types
     one = add["children"].first
     assert_equal "1", one["value"]
     assert_equal [], one["children"]
