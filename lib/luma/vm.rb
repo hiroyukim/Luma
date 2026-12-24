@@ -3,6 +3,7 @@
 require_relative "int_math"
 require_relative "execution_result"
 require_relative "bytecode/verifier"
+require_relative "vm/value_ops"
 
 module Luma
   # スタックVM。実行前に必ずVerifierで検証し、不正なバイトコードはCompileError(LUMA-V0xx)で拒否する(trapとは区別する)。
@@ -10,6 +11,8 @@ module Luma
   # 関数フレームの数が再帰の深さ(上限 MAX_CALL_DEPTH、超過はtrap LUMA-R002)。
   # traceはIOを渡したときだけ出力し、結果には影響しない。
   class VM
+    include ValueOps
+
     Frame = Struct.new(:function, :locals, :return_pc)
 
     # 固定表の演算子名だけを使う(利用者入力から演算子名を作らない)。
@@ -77,16 +80,12 @@ module Luma
       when :ADD, :SUB, :MUL, :EQ, :NE, :LT, :LE, :GT, :GE then binary(ARITHMETIC.fetch(ins.opcode))
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
       when :CONCAT then concat(ins.operand)
+      when :NEW_STRUCT, :GET_FIELD then struct_op(program, ins)
       when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE
         push(Builtins.apply(ins.opcode, @stack.pop))
       else local_or_pop(ins)
       end
       index + 1
-    end
-
-    # 積まれた順(左から右)のn個を連結する。
-    def concat(count)
-      push(Builtins.concat(@stack.pop(count)))
     end
 
     def local_or_pop(ins)

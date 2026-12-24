@@ -29,6 +29,7 @@ module Luma
 
     def evaluate(program)
       @functions = program.items.grep(AST::Def).to_h { |d| [d.name, d] }
+      @struct_fields = program.items.grep(AST::StructDef).to_h { |s| [s.name, s.fields.map(&:name)] }
       @depth = 0
       @env = {}
       value = if Entry.definitions?(program)

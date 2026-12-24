@@ -14,6 +14,7 @@ module Luma
         when AST::While then emit_while(typed).then { emit_unit(typed.span) }
         when AST::Return then emit_return(typed)
         when AST::Block then emit_block(typed)
+        when AST::StructNew, AST::FieldGet then emit_struct(typed)
         else raise ArgumentError, "unknown AST node: #{typed.node.class}"
         end
       end

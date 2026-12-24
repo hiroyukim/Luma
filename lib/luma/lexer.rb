@@ -13,7 +13,7 @@ module Luma
     SYMBOLS = {
       "+" => :plus, "-" => :minus, "*" => :star, "/" => :slash, "%" => :percent,
       "(" => :lparen, ")" => :rparen, ";" => :semicolon, ":" => :colon, "," => :comma,
-      "=" => :assign, "<" => :lt, ">" => :gt
+      "=" => :assign, "<" => :lt, ">" => :gt, "." => :dot
     }.freeze
 
     # 2文字の記号。1文字より先に最長一致で試す。単独の `!` `&` `|` は未導入なのでL002になる。
@@ -24,7 +24,8 @@ module Luma
     # 予約語。識別子としては使えない(ADR 0008)。
     KEYWORDS = {
       "def" => :def, "if" => :if, "elsif" => :elsif, "else" => :else, "while" => :while,
-      "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal
+      "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal,
+      "struct" => :struct
     }.freeze
 
     def initialize(source_file)

@@ -58,6 +58,8 @@ module Luma
 
       # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。
       def parse_name
+        return parse_struct_new if struct_new_ahead?
+
         name = advance
         return AST::Var.new(name: name.lexeme, span: name.span) unless @tokens[@pos].type == :lparen
 

@@ -18,6 +18,7 @@ module Luma
           when :target then check_target(index, operand, region)
           when :count then check_count(instruction, index)
           when :call then check_call_operand(operand, index)
+          else check_struct_operand(instruction, index, kind) # :struct と :field(ADR 0013)
           end
         end
 
@@ -26,6 +27,21 @@ module Luma
           return if operand.is_a?(Integer) && operand >= 0 && operand < limit
 
           fail_at(index, "LUMA-V002", "#{instruction.opcode} operand #{operand.inspect} is outside #{what}")
+        end
+
+        # NEW_STRUCTは構造体表の添字、GET_FIELDは [構造体表の添字, フィールドの添字]。
+        def check_struct_operand(instruction, index, kind)
+          return check_index(instruction, index, @program.structs.length, "the struct table") if kind == :struct
+          return if field_operand?(instruction.operand)
+
+          fail_at(index, "LUMA-V002", "GET_FIELD operand #{instruction.operand.inspect} is not [struct, field]")
+        end
+
+        def field_operand?(operand)
+          return false unless operand.is_a?(Array) && operand.length == 2 && operand.all?(Integer)
+
+          struct = @program.structs[operand[0]] if operand[0] >= 0
+          !struct.nil? && operand[1].between?(0, struct.fields.length - 1)
         end
 
         # CONCATの部分の個数。1以上の整数。
