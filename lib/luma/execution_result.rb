@@ -1,0 +1,28 @@
+# frozen_string_literal: true
+
+module Luma
+  # 実行結果。値とtrapを区別する。コンパイルエラー(CompileError)や実装バグ(Rubyの例外)とは別物。
+  # stack_historyはVMだけが埋める(各命令実行後の値スタックの写し)。
+  ExecutionResult = Struct.new(:value, :trap, :stack_history, keyword_init: true) do
+    def initialize(value: nil, trap: nil, stack_history: [])
+      super
+      freeze
+    end
+
+    def trapped? = !trap.nil?
+  end
+
+  # 実行時trapを表す内部用の中断。呼出し境界でExecutionResultへ変換する。
+  class Trap < StandardError
+    attr_reader :diagnostic
+
+    def initialize(diagnostic)
+      @diagnostic = diagnostic
+      super(diagnostic.message)
+    end
+
+    def self.division_by_zero(span, operator)
+      new(Diagnostic.new(code: "LUMA-R001", message: "division by zero (#{operator})", primary_span: span))
+    end
+  end
+end
