@@ -96,6 +96,7 @@ module Luma
       case node
       when AST::Int then { value: node.value.to_s }
       when AST::Bool, AST::Str then { value: node.value }
+      when AST::Require then { value: node.path }
       when AST::EnumDef then { params: node.params }
       else {}
       end

@@ -11,6 +11,7 @@ module Luma
     TYPE_NAMES = %w[Int Bool Unit String Bytes Never Array Fn Option Result].freeze
 
     def resolve(program)
+      Loader.reject_unloaded(program) # requireが残っていればLoaderを通していない(ADR 0024)
       collect(program)
       items = program.items.flat_map { |item| resolve_item(item) }
       unchanged = items.length == program.items.length && items.zip(program.items).all? { |new, old| new.equal?(old) }

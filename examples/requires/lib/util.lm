@@ -1,0 +1,5 @@
+module Util
+  def twice(x: Int): Int
+    x + x
+  end
+end

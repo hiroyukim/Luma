@@ -27,10 +27,16 @@ module Luma
 
       def format_value(value) = value.is_a?(Array) ? Builtins.show(value) : display_value(value)
 
+      # 診断のSpanが指すファイル(requireで読み込んだものを含む)。分からなければ既定の入口ソース。
+      def source_for(diagnostic, default)
+        span = diagnostic.primary_span
+        (span && @sources&.[](span.source_id)) || default
+      end
+
       def display_value(value) = value == UNIT ? "()" : value.to_s
 
       def trap_exit(source, diagnostic)
-        @stderr.puts(diagnostic_text(diagnostic, source))
+        @stderr.puts(diagnostic_text(diagnostic, source_for(diagnostic, source)))
         1
       end
     end

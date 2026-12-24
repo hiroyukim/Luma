@@ -29,7 +29,7 @@ module Luma
       "def" => :def, "if" => :if, "elsif" => :elsif, "else" => :else, "while" => :while,
       "end" => :end, "return" => :return, "true" => :true_literal, "false" => :false_literal,
       "struct" => :struct, "enum" => :enum, "case" => :case, "in" => :in, "try" => :try,
-      "defer" => :defer, "do" => :do, "module" => :module
+      "defer" => :defer, "do" => :do, "module" => :module, "require" => :require
     }.freeze
 
     def initialize(source_file)
