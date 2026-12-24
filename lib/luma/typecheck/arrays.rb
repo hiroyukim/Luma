@@ -17,9 +17,9 @@ module Luma
         Types.array_of(resolve_type(type_ref.args.first))
       end
 
-      def check_array_expr(node)
+      def check_array_expr(node, expected = nil)
         case node
-        when AST::ArrayLit then check_array_literal(node)
+        when AST::ArrayLit then check_array_literal(node, expected)
         when AST::Index then check_index(node)
         when AST::MethodCall then check_method_call(node)
         else raise ArgumentError, "unknown AST node: #{node.class}"
@@ -28,20 +28,22 @@ module Luma
 
       # 明示的なローカル宣言の初期値だけは、宣言の型を使って空配列 `[]` の要素型を決められる(ADR 0017)。
       def check_initial_value(node, declared)
-        return check_expr(node) unless node.is_a?(AST::ArrayLit) && node.elements.empty?
+        return check_expr(node, declared) unless node.is_a?(AST::ArrayLit) && node.elements.empty?
         return TypedNode.new(node, declared) if Types.array?(declared)
 
         fail_at("LUMA-T001", "an empty array cannot initialize a value of type #{declared}", node.span)
       end
 
-      def check_array_literal(node)
+      def check_array_literal(node, expected = nil)
         if node.elements.empty?
           fail_at("LUMA-T025", "cannot infer the element type of an empty array; " \
                                "declare it, e.g. `xs: Array[Int] = []`", node.span)
         end
-        first = check_expr(node.elements.first)
+        first = check_expr(node.elements.first, Types.element(expected))
         fail_at("LUMA-T001", "array element has no value", first.span) if first.type == :Never
-        rest = node.elements.drop(1).map { |element| expect_type(check_expr(element), first.type, "array element") }
+        rest = node.elements.drop(1).map do |element|
+          expect_type(check_expr(element, first.type), first.type, "array element")
+        end
         TypedNode.new(node, Types.array_of(first.type), [first, *rest])
       end
 
@@ -62,7 +64,7 @@ module Luma
         object = array_target(node.object, "method '#{node.name}'")
         params = method_params(node, object.type)
         args = node.arguments.zip(params).map do |arg, type|
-          expect_type(check_expr(arg), type, "argument of '#{node.name}'")
+          expect_type(check_expr(arg, type), type, "argument of '#{node.name}'")
         end
         TypedNode.new(node, :Unit, [object, *args])
       end

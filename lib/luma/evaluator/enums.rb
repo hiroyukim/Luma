@@ -7,10 +7,22 @@ module Luma
       private
 
       # コンストラクタ名 => 列挙型名。名前は全体で一意(型検査済み)。
+      # 標準prelude(Option/Result)のコンストラクタも含む。型引数は実行時には持たないので、型名は雛形名。
       def variant_table(program)
-        program.items.grep(AST::EnumDef).each_with_object({}) do |enum, table|
+        (TypeChecker::Generics::PRELUDE + program.items.grep(AST::EnumDef)).each_with_object({}) do |enum, table|
           enum.variants.each { |variant| table[variant.name] = enum.name }
         end
+      end
+
+      def eval_enum_expr(node) = node.is_a?(AST::Try) ? eval_try(node) : eval_case(node)
+
+      # `try(operand)`: Okなら中身。Errなら、その値をそのまま関数の戻り値にして呼出し境界まで戻る(ADR 0019)。
+      # 型引数は実行時の値に無いので、同じErrを返してよい(VMは戻り型のErrへ作り直すが、値としては同じ)。
+      def eval_try(node)
+        value = eval_node(node.operand)
+        raise ReturnSignal, value unless value.variant == "Ok"
+
+        value.fields.first
       end
 
       def eval_constructor(node, arguments) = EnumValue.new(@variants.fetch(node.name), node.name, arguments)

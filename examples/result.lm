@@ -1,0 +1,39 @@
+# Option/Result と try(ADR 0019)。型引数は単相化され、None の型は期待される型から決まる。
+# try(expr) は Result を返す関数の中だけで使える。Ok なら中身を取り出し、Err ならその関数から Err を返す。
+def parse_digit(n: Int): Result[Int, String]
+  if n >= 0 && n < 10
+    Ok(n)
+  else
+    Err("not a digit")
+  end
+end
+
+def add_digits(a: Int, b: Int): Result[Int, String]
+  x = try(parse_digit(a))
+  y = try(parse_digit(b))
+  Ok(x * 10 + y)
+end
+
+def first_or_none(xs: Array[Int]): Option[Int]
+  if xs[0] > 0
+    Some(xs[0])
+  else
+    None
+  end
+end
+
+def main: Int
+  total = 0
+  case add_digits(4, 2)
+  in Ok(v)
+    total = v
+  in Err(e)
+    total = 0 - 1
+  end
+  case first_or_none([1])
+  in Some(v)
+    total
+  in None
+    0
+  end
+end

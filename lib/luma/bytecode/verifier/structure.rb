@@ -42,7 +42,7 @@ module Luma
           NEW_ARRAY: [:array, nil, 1], INDEX_GET: [nil, 2, 1], ARRAY_PUSH: [nil, 2, 1], ARRAY_SET: [nil, 3, 1],
           LOAD_LOCAL: [:slot, 0, 1], STORE_LOCAL: [:slot, 1, 0], POP: [nil, 1, 0],
           JUMP: [:target, 0, 0], JUMP_IF_FALSE: [:target, 1, 0],
-          CALL: [:call, nil, 1], RETURN: [nil, 1, 0], HALT: [nil, 0, 0]
+          CALL: [:call, nil, 1], RETURN: [nil, 1, 0], RETURN_UNWIND: [nil, 1, 0], HALT: [nil, 0, 0]
         }.freeze
 
         def initialize(program)
@@ -110,7 +110,7 @@ module Luma
           end
         end
 
-        # HALTは入口コードの最後だけ、RETURNは関数の中だけ。
+        # HALTは入口コードの最後だけ、RETURN/RETURN_UNWINDは関数の中だけ。
         def check_terminator(opcode, index, region)
           case opcode
           when :HALT
@@ -121,8 +121,8 @@ module Luma
             else
               fail_at(index, "LUMA-V005", "instruction after HALT")
             end
-          when :RETURN
-            fail_at(index, "LUMA-V011", "RETURN outside a function") if region.function.nil?
+          when :RETURN, :RETURN_UNWIND
+            fail_at(index, "LUMA-V011", "#{opcode} outside a function") if region.function.nil?
           end
         end
 

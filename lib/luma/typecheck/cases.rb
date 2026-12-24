@@ -6,12 +6,12 @@ module Luma
     module Cases
       private
 
-      def check_case(node)
+      def check_case(node, expected = nil)
         subject = check_expr(node.subject)
         info = case_enum(node, subject)
         entry = @flow
         seen = {}
-        results = node.arms.map { |arm| check_arm(arm, info, seen, entry) }
+        results = node.arms.map { |arm| check_arm(arm, info, seen, entry, expected) }
         check_exhaustive(node, info, seen)
         @flow = results.map(&:last).reduce { |first, second| join(first, second) }
         bodies = results.map(&:first)
@@ -43,15 +43,15 @@ module Luma
       end
 
       # 各腕は case の対象を評価した直後の状態から始める。戻り値は [本体の型付きノード, 腕の終わりの@flow]。
-      def check_arm(arm, info, seen, entry)
+      def check_arm(arm, info, seen, entry, expected)
         @flow = entry&.dup
         unless arm.pattern
           warn_redundant_else(arm, info, seen)
-          return [check_block(arm.body), @flow]
+          return [check_block(arm.body, expected), @flow]
         end
         ctor = resolve_pattern(arm.pattern, info, seen)
         seen[ctor.name] = true
-        body = with_bindings(arm.pattern, ctor) { check_block(arm.body) }
+        body = with_bindings(arm.pattern, ctor) { check_block(arm.body, expected) }
         [body, @flow]
       end
 

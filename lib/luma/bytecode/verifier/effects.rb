@@ -29,7 +29,7 @@ module Luma
           when :POP then pop(index, stack, opcode)
           when :JUMP_IF_FALSE then expect(index, pop(index, stack, opcode), :Bool, "branch condition")
           when :CALL then call(index, instruction, stack)
-          when :RETURN, :HALT then check_final(index, opcode, stack)
+          when :RETURN, :RETURN_UNWIND, :HALT then check_final(index, opcode, stack)
           when :JUMP then nil
           else operate(index, instruction, stack)
           end
@@ -102,6 +102,8 @@ module Luma
 
         # RETURN/HALTの時点で値スタックにちょうど1個(関数ならその型が戻り型)。
         def check_final(index, opcode, stack)
+          return check_unwind(index, stack) if opcode == :RETURN_UNWIND
+
           if stack.empty?
             fail_at(index, opcode == :HALT ? "LUMA-V004" : "LUMA-V003", "#{opcode} needs a value, stack is empty")
           end
@@ -111,6 +113,13 @@ module Luma
           return unless opcode == :RETURN
 
           expect(index, stack.first, @region.function.return_type, "return value of #{@region.function.name}")
+        end
+
+        # RETURN_UNWIND(ADR 0019): 先頭の値を戻り値にして関数から戻り、その下に残った値は捨てる。
+        # 式の途中で値が積まれている位置からの早期return(try)に使う。先頭の型が戻り型であること。
+        def check_unwind(index, stack)
+          fail_at(index, "LUMA-V003", "RETURN_UNWIND needs a value, stack is empty") if stack.empty?
+          expect(index, stack.last, @region.function.return_type, "return value of #{@region.function.name}")
         end
 
         def pop(index, stack, opcode)

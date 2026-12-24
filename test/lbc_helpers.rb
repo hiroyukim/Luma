@@ -20,6 +20,7 @@ module LbcHelpers
     loops: "def main: Int\n  i = 0\n  s = 0\n  while i < 10\n    s = s + i\n    i = i + 1\n  end\n  s\nend\n",
     arrays: File.read(File.join(LumaTestHelper::ROOT, "examples/arrays.lm")),
     enums: File.read(File.join(LumaTestHelper::ROOT, "examples/enums.lm")),
+    result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     expression: "1 + 2 * 3 - 4 / 2",
     trap: "def main: Int\n  1 / 0\nend\n"
   }.freeze

@@ -34,9 +34,8 @@ module Luma
       @functions = []
       @array_types = []
       @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
-      enum_defs = typed.node.items.grep(AST::EnumDef)
-      @enum_types = enum_defs.map { |d| enum_type(d) }
-      @variants = variant_table(enum_defs)
+      @enum_types = enum_types(typed.enums || [])
+      @variants = variant_table(@enum_types)
       if Entry.definitions?(typed.node)
         compile_definitions(typed)
       else
@@ -73,6 +72,7 @@ module Luma
       node = definition.node
       entry = @instructions.length
       start_function(node.params.map(&:name))
+      @return_type = TypeChecker.type_symbol(node.return_type)
       emit_node(definition.children.first)
       emit(:RETURN, nil, node.body.span)
       @functions << Bytecode::Function.new(
@@ -101,7 +101,7 @@ module Luma
       when AST::Int, AST::Bool, AST::Str then emit_constant(node)
       when AST::Interp then emit_interpolation(typed)
       when AST::Unit then emit_unit(node.span)
-      when AST::Var then emit_var(node)
+      when AST::Var then emit_var(typed)
       when AST::Pos then emit_node(typed.children.first) # 値を変えないので命令は出さない
       when AST::Neg then emit_node(typed.children.first).then { emit(:NEG, nil, node.span) }
       when AST::And, AST::Or then emit_logical(typed)

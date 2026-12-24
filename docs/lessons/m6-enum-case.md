@@ -3,7 +3,7 @@
 ## 解決する問題と理論用語
 「いくつかの形のうちどれか」を表す値を、型で表す。**列挙型**(代数的データ型の和: sum type)は、コンストラクタ(変種)ごとに異なる数・型の引数を持てる。`case` は値の変種を調べ、その腕の中だけで引数に名前を付ける(**パターンマッチ**)。**網羅性検査**は、すべての変種が腕で扱われること(または `else` があること)をコンパイル時に確かめ、`case` が「どの腕にも当たらない」状態になるのを防ぐ。仕様の根拠は設計書3.4・3.6、決めた細部は ADR 0016(診断codeと規則)・ADR 0018(構文・表現・命令)。
 
-この単位は、ユーザー定義の列挙型と `case/in` までを実装する。`Option[T]`・`Result[T,E]`(ジェネリクスが要る)と `try(expr)` は後続の単位で、ここでは未対応(`enum Option[T]` は構文エラー LUMA-P005)。
+この教材の前半は、ユーザー定義の列挙型と `case/in`。後半(「Option・Result・最小のジェネリクス・try」)に、`Option[T]`・`Result[T,E]`、型パラメータの単相化、`try(expr)` の脱糖を置く(ADR 0019)。
 
 ## 小さい入力例と変換前後
 ```ruby
@@ -75,6 +75,98 @@ r = 5 の後に in Circle(r)             # 警告 LUMA-W001(実行は続く。�
 手書きのバイトコードで `IS_VARIANT` に別の型の値を渡すと、Verifierが LUMA-V012 で実行前に拒否する。検証を通っても、別のコンストラクタの引数を読む列(コンパイラは出さない)はVMが trap LUMA-R004 にする。
 
 ## 実装の制約と次に発展させる点
-- 未対応: `Option[T]`/`Result[T,E]`(ジェネリクスが必要)、`try(expr)`、列挙型の比較・表示変換(`#{}`)、入れ子のパターン、リテラルのパターン、`case` の複数診断(最初の診断で止まる)。
+- 未対応: 列挙型の比較・表示変換(`#{}`)、入れ子のパターン、リテラルのパターン、`case` の複数診断(最初の診断で止まる)。
 - 型パラメータ制約・インターフェース関連は ADR 0016 で未決のため手を付けていない。
-- 次の単位は `Option`/`Result` の型適用(単相化の上限と診断 T022/T023 付き)と、`try` の脱糖。`try(expr)` は「`case expr` で `Ok(v)` なら v、`Err(e)` なら `return Err(e)`」に展開できる。この教材には脱糖前後を、`try` の単位で追記する。
+- `Option`/`Result`・単相化・`try` は、次の節。
+
+# Option・Result・最小のジェネリクス・try(Issue #16 の2番目の単位)
+
+## 解決する問題と理論用語
+「値が無いかもしれない」(`Option`)と「失敗するかもしれない」(`Result`)を、nullや例外ではなく、列挙型で表す。どちらも中身の型が変わるので、型パラメータを持つ列挙型 `Option[T]`・`Result[T,E]` になる。**単相化**(monomorphization)は、`Option[Int]` と `Option[Bool]` を、それぞれ別の具体的な列挙型へコンパイル時に展開する方法で、実行時にジェネリクスを持ち込まない。展開が無限に続かないよう、多相再帰の拒否(LUMA-T022)と上限(32個、同じ T022)、型パラメータ4個の上限(LUMA-T023)を設ける。**`try(expr)`** は、`Result` の `Err` を呼出し元へ伝える糖衣構文で、`case` と `return` に脱糖できる。根拠は設計書3.4・3.6・235行、決めた細部は ADR 0016・0019。
+
+## 小さい入力例と変換前後
+```ruby
+def positive(n: Int): Result[Int, String]
+  if n > 0
+    Ok(n)
+  else
+    Err("no")
+  end
+end
+
+def f(n: Int): Result[Int, String]
+  x = try(positive(n))     # Ok なら中身。Err ならこの関数から Err を返す
+  Ok(x + 1)
+end
+```
+`try` の**脱糖前後**(値としては同じ)。
+
+```ruby
+# 糖衣構文               # 脱糖
+x = try(positive(n))    x = case positive(n)
+                        in Ok(v)
+                          v
+                        in Err(e)
+                          return Err(e)
+                        end
+```
+エラー型は完全一致が必要で(`Result[Int, String]` の関数の中で、`Result[Int, Bool]` を `try` するとLUMA-T021)、暗黙の変換はしない。`Ok` の型は違ってよい(`Result[Bool, String]` の関数の中で `Result[Int, String]` を `try` できる)。
+
+None の型は、式だけでは決まらない。**期待される型**(型注釈・関数の引数型や戻り型・構造体のフィールド型)から決める。
+```ruby
+y: Option[Int] = None      # 宣言の型から Option[Int]
+f(None)                    # f の引数の型から
+x = None                   # LUMA-T026: 型を決められない
+x = Some(3)                # 引数から Option[Int]
+```
+
+## 理論とコードの対応
+| 理論 | 実装 |
+|---|---|
+| 型の雛形(`enum Name[T]`) | `TypeChecker::Generics`(`Template`)。`Generics::PRELUDE` が `Option`・`Result` を同じASTで持つ |
+| 単相化(具体的な型を1つ作る) | `TypeChecker::Instantiation#instantiate`。具体的な型は `:"Option[Int]"` / `:"Result[Int,String]"`(`Types.applied` / `Types.split`) |
+| 上限と診断 | `Generics::MAX_PARAMS`(T023)、`MAX_INSTANCES` と `check_polymorphic_recursion`(T022) |
+| 型パラメータの決定 | `TypeChecker::Inference`(期待される型 → 引数の型の突き合わせ)。決まらなければ T026 |
+| `try` の型規則 | `TypeChecker::Try`(T019: `Result` を返す関数の外、T021: エラー型の不一致) |
+| `try` の脱糖(コード生成) | `Compiler::Enums#emit_try`。`IS_VARIANT Ok` で分岐し、Errは戻り型の `Err` を `NEW_VARIANT` で作り直して `RETURN_UNWIND` |
+| 式の途中からの早期return | 命令 `RETURN_UNWIND`(`VM#unwind_return`、`Verifier::Effects#check_unwind`) |
+
+## 実行コマンドと期待結果
+```sh
+ruby -Ilib bin/luma run examples/result.lm                       # 42
+ruby -Ilib bin/luma build examples/result.lm -o /tmp/r.lbc
+ruby -Ilib bin/luma disasm /tmp/r.lbc                            # enum Result[Int,String](Ok(Int), Err(String)) など
+ruby -Ilib bin/luma ast examples/result.lm --json                # type: Try のノード
+```
+`f` の `try` 部分の逆アセンブル(抜粋)。Errの腕は、戻り型の `Err` を作り直してから `RETURN_UNWIND`。
+
+```
+0014 STORE_LOCAL 1          ; positive(n) の結果を隠しslotへ
+0016 IS_VARIANT 0,0         ; Ok か
+0017 JUMP_IF_FALSE 21
+0019 GET_VARIANT_FIELD 0,0,0   ; Ok の中身
+0020 JUMP 25
+0022 GET_VARIANT_FIELD 0,1,0   ; Err の中身
+0023 NEW_VARIANT 0,1           ; 戻り型 Result の Err を作る
+0024 RETURN_UNWIND             ; 途中の値を捨てて関数から戻る
+0025 STORE_LOCAL 2          ; x = (Okの中身)
+```
+`1 + try(g())` のように、式の途中に値が積まれた位置からでも、`RETURN_UNWIND` が戻り値より下の値を捨てるので、スタックが壊れない。通常の `RETURN` は「値スタックにちょうど1個」という規則のまま。
+
+意図的な失敗例。
+```
+def f: Int / try(g())                  # LUMA-T019 Result を返す関数の外
+Result[Int, Bool] の関数で try(Result[Int, String]) # LUMA-T021 エラー型の不一致
+try(5)                                 # LUMA-T001 Result でない
+x = None / x = Ok(1) / x = Err("e")    # LUMA-T026 型を決められない
+x: Option[Int, Int] = None / x: Option # LUMA-T024 型引数の個数
+enum Big[A, B, C, D, E]                # LUMA-T023 型パラメータが5個
+enum Nest[T] ... Wrap(Nest[Array[T]])  # LUMA-T022 多相再帰
+g(1)?                                  # LUMA-L002 末尾 ? は演算子ではない
+```
+
+## 実装の制約と次に発展させる点
+- ジェネリックな関数(`def f[T]`)と型適用 `f[Int](x)`(ADR 0016 第1節の添字との区別を含む)、型パラメータ制約、インターフェース関連は未対応。
+- `do` ブロックが無いので、`try` の `do` ブロック内の拒否(T020)はまだ出ない。M7の `do ... end` と同時に実装する。
+- `Option`/`Result` の比較・`#{}`・メソッド(`map` など)、`Result` を返す `main`(M7)、`None[Int]` の明示は未対応。
+- 式の途中の明示的 `return` は、まだ検証を通らない(LUMA-V004)。`try` だけが `RETURN_UNWIND` を使う。

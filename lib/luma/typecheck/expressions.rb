@@ -62,7 +62,7 @@ module Luma
           fail_at("LUMA-T009", "function '#{node.name}' takes #{sig.params.length} argument(s), " \
                                "got #{node.arguments.length}", node.span)
         end
-        args = node.arguments.zip(sig.params).map { |arg, type| expect_type(check_expr(arg), type, "argument") }
+        args = node.arguments.zip(sig.params).map { |arg, type| expect_type(check_expr(arg, type), type, "argument") }
         TypedNode.new(node, sig.return_type, args)
       end
 

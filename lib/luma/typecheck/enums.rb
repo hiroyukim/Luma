@@ -2,53 +2,35 @@
 
 module Luma
   class TypeChecker
-    # 列挙型の宣言とコンストラクタの検査(ADR 0016・0018)。列挙型は公称型で、型名のシンボル(:Shape)で表す。
+    # 列挙型の宣言とコンストラクタの検査(ADR 0016・0018・0019)。列挙型は公称型で、型名のシンボル(:Shape)で表す。
+    # ジェネリックな列挙型は単相化した具体的な型(:"Option[Int]")ごとに1つの EnumInfo を持つ(Generics)。
     # コンストラクタ名は全体で一意の名前空間に置く(関数名・ローカル名と衝突させない)。
     module Enums
-      # variantsは宣言順の {コンストラクタ名 => Ctor}。
-      EnumInfo = Struct.new(:name, :variants)
-      Ctor = Struct.new(:enum, :index, :name, :types)
+      include Generics
+      include Instantiation
+      include Inference
 
       private
 
-      # 型の宣言を、列挙型名 → 構造体 → コンストラクタの引数の順に集める(互いに前方参照できる)。
+      # 型の宣言を、雛形と名前 → 構造体名 → 具体化 → 構造体のフィールドの順に集める(互いに前方参照できる)。
       def collect_declarations(program)
         struct_defs = program.items.grep(AST::StructDef)
-        enum_defs = program.items.grep(AST::EnumDef)
-        collect_enums(enum_defs, struct_defs)
-        collect_structs(struct_defs)
-        collect_variants(enum_defs)
+        @enums = {}
+        @instance_count = 0
+        register_templates(Generics::PRELUDE + program.items.grep(AST::EnumDef), struct_defs)
+        register_struct_names(struct_defs)
+        instantiate_plain_enums
+        resolve_struct_fields(struct_defs)
+        validate_generic_templates
         program.items.grep(AST::Def).each do |definition|
           reject_constructor_name(definition.name, definition.span) # 関数名も同じ名前空間
         end
       end
 
-      # 列挙型名を先に全部登録する(構造体のフィールドや他の列挙型から前方参照できる)。
-      def collect_enums(enum_defs, struct_defs)
-        taken = struct_defs.map(&:name)
-        @enums = {}
-        enum_defs.each do |definition|
-          if Structs::RESERVED_TYPE_NAMES.include?(definition.name) || taken.include?(definition.name)
-            fail_at("LUMA-T005", "enum '#{definition.name}' is already defined or is a built-in type name",
-                    definition.span)
-          end
-          taken << definition.name
-          @enums[definition.name] = EnumInfo.new(definition.name, {})
-        end
-        @ctors = {}
-      end
-
-      # 構造体名が登録された後で、コンストラクタの引数の型を解決する。
-      def collect_variants(enum_defs)
-        enum_defs.each do |definition|
-          definition.variants.each_with_index do |variant, index|
-            if @ctors.key?(variant.name)
-              fail_at("LUMA-T005", "constructor '#{variant.name}' is already defined", variant.span)
-            end
-            ctor = Ctor.new(definition.name, index, variant.name, variant.types.map { |t| resolve_type(t) })
-            @ctors[variant.name] = ctor
-            @enums.fetch(definition.name).variants[variant.name] = ctor
-          end
+      # 型検査の結果として渡す列挙型表: [[型名, [[コンストラクタ名, 引数の型の列], ...]], ...]。生成順(宣言順が先)。
+      def enum_table
+        @enums.values.map do |info|
+          [info.name, info.variants.values.map { |ctor| [ctor.name, ctor.types] }]
         end
       end
 
@@ -59,29 +41,63 @@ module Luma
         fail_at("LUMA-T005", "'#{name}' is a constructor name and cannot name a variable or function", span)
       end
 
-      def check_named_call(node)
-        ctor = @ctors[node.name]
-        ctor ? check_ctor_call(node, ctor) : check_call(node)
+      def check_named_call(node, expected = nil)
+        decl = @ctors[node.name]
+        decl ? check_ctor_call(node, decl, expected) : check_call(node)
       end
 
-      def check_ctor_var(node)
-        ctor = @ctors.fetch(node.name)
-        unless ctor.types.empty?
-          fail_at("LUMA-T009", "constructor '#{ctor.name}' takes #{ctor.types.length} argument(s); " \
-                               "write #{ctor.name}(...)", node.span)
+      def check_ctor_var(node, expected)
+        decl = @ctors.fetch(node.name)
+        unless decl.type_refs.empty?
+          fail_at("LUMA-T009", "constructor '#{decl.name}' takes #{decl.type_refs.length} argument(s); " \
+                               "write #{decl.name}(...)", node.span)
         end
-        TypedNode.new(node, ctor.enum.to_sym)
+        check_ctor_args(node, decl, [], expected)
       end
 
-      def check_ctor_call(node, ctor)
-        if node.arguments.length != ctor.types.length
-          fail_at("LUMA-T009", "constructor '#{ctor.name}' takes #{ctor.types.length} argument(s), " \
+      def check_ctor_call(node, decl, expected)
+        if node.arguments.length != decl.type_refs.length
+          fail_at("LUMA-T009", "constructor '#{decl.name}' takes #{decl.type_refs.length} argument(s), " \
                                "got #{node.arguments.length}", node.span)
         end
-        args = node.arguments.zip(ctor.types).map do |arg, type|
-          expect_type(check_expr(arg), type, "argument of #{ctor.name}")
+        check_ctor_args(node, decl, node.arguments, expected)
+      end
+
+      # 型パラメータは、期待される型(同じ雛形の型のとき)か、引数の型から決める。決まらなければT026(ADR 0019)。
+      def check_ctor_args(node, decl, arg_nodes, expected)
+        template = @templates.fetch(decl.template)
+        bindings = expected_bindings(template, expected)
+        if bindings.length == template.params.length
+          return build_ctor(node, template, decl, bindings, arg_nodes) { |i, type| check_expr(arg_nodes[i], type) }
         end
-        TypedNode.new(node, ctor.enum.to_sym, args)
+
+        typed = infer_arguments(decl, template, bindings, arg_nodes)
+        missing = template.params - bindings.keys
+        unless missing.empty?
+          fail_at("LUMA-T026", "cannot infer type parameter(s) #{missing.join(', ')} of #{template.name} for " \
+                               "'#{decl.name}'; give the type with a declaration or a typed position", node.span)
+        end
+        build_ctor(node, template, decl, bindings, arg_nodes) { |i, _| typed.fetch(i) }
+      end
+
+      # 引数を左から検査しながら、型パラメータを束縛する。すでに決まった型パラメータだけで決まる引数の型は、
+      # 期待型として使う(`Cons(1, Nil)` の Nil)。
+      def infer_arguments(decl, template, bindings, arg_nodes)
+        arg_nodes.each_with_index.map do |arg, i|
+          hint = known_type(decl.type_refs[i], bindings, template.params)
+          typed = check_expr(arg, hint)
+          unify(decl.type_refs[i], typed.type, bindings, template.params) unless typed.type == :Never
+          typed
+        end
+      end
+
+      def build_ctor(node, template, decl, bindings, arg_nodes)
+        instance = instantiate(template, template.params.map { |name| bindings.fetch(name) }, node.span)
+        types = @enums.fetch(instance.to_s).variants.fetch(decl.name).types
+        args = arg_nodes.each_index.map do |i|
+          expect_type(yield(i, types[i]), types[i], "argument of #{decl.name}")
+        end
+        TypedNode.new(node, instance, args)
       end
     end
   end
