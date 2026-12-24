@@ -10,6 +10,7 @@ require_relative "parser/arrays"
 require_relative "parser/enums"
 require_relative "parser/blocks"
 require_relative "parser/modules"
+require_relative "parser/interfaces"
 require_relative "parser/statements"
 
 module Luma
@@ -26,9 +27,10 @@ module Luma
     include Enums
     include Blocks
     include Modules
+    include Interfaces
     include Statements
 
-    TOP_LEVEL = %i[def struct enum module require].freeze
+    TOP_LEVEL = %i[def struct enum module require interface impl].freeze
 
     def initialize(tokens)
       @tokens = tokens
@@ -64,7 +66,8 @@ module Luma
       token = peek
       return items if token.type == :eof
 
-      error("LUMA-P006", "only 'def', 'struct', 'enum', 'module' or 'require' is allowed at top level " \
+      error("LUMA-P006", "only 'def', 'struct', 'enum', 'module', 'interface', 'impl' or 'require' is allowed " \
+                         "at top level " \
                          "after a definition, " \
                          "found #{describe(token)}", token)
     end
@@ -75,6 +78,8 @@ module Luma
       when :struct then parse_struct
       when :module then parse_module
       when :require then parse_require
+      when :interface then parse_interface
+      when :impl then parse_impl
       else parse_enum
       end
     end

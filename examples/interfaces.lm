@@ -1,0 +1,108 @@
+# interface と impl(ADR 0016 第3節・ADR 0026)。Reader/Writer の契約(設計書9節)を、利用者の列挙型 IoError で書く。
+enum IoError
+  Closed
+  Failed(String)
+end
+
+interface Reader
+  def read(max: Int): Result[Option[Bytes], IoError]
+end
+
+interface Writer
+  def write(bytes: Bytes): Result[Int, IoError]
+end
+
+struct Source
+  left: Int
+end
+
+# `impl 型 for ...` ではなく `impl インターフェース for 型`。メソッドの中の `self` は暗黙の仮引数。
+impl Reader for Source
+  def read(max: Int): Result[Option[Bytes], IoError]
+    if self.left <= 0
+      Ok(None)
+    elsif self.left > 100
+      Err(Failed("too much"))
+    else
+      Ok(Some(to_bytes("ab")))
+    end
+  end
+end
+
+struct Sink
+  limit: Int
+end
+
+# 部分書込み: 受け付けた量(limit まで)を返す。
+impl Writer for Sink
+  def write(bytes: Bytes): Result[Int, IoError]
+    n = byte_length(bytes)
+    if n > self.limit
+      Ok(self.limit)
+    else
+      Ok(n)
+    end
+  end
+end
+
+# 1つの型が2つのインターフェースを実装できる(型とインターフェースの組ごとに impl は1つ)。
+struct Pipe
+  id: Int
+end
+
+impl Reader for Pipe
+  def read(max: Int): Result[Option[Bytes], IoError]
+    Ok(Some(to_bytes("xyz")))
+  end
+end
+
+impl Writer for Pipe
+  def write(bytes: Bytes): Result[Int, IoError]
+    Err(Closed)
+  end
+end
+
+def drain(src: Source): Int
+  case src.read(8)
+  in Ok(chunk)
+    case chunk
+    in Some(b)
+      byte_length(b)
+    in None
+      0
+    end
+  in Err(_)
+    -1
+  end
+end
+
+def put(sink: Sink, text: String): Int
+  case sink.write(to_bytes(text))
+  in Ok(n)
+    n
+  in Err(_)
+    -1
+  end
+end
+
+def main: Int
+  p = Pipe.new(id: 1)
+  got = case p.read(1)
+        in Ok(o)
+          case o
+          in Some(b)
+            byte_length(b)
+          in None
+            0
+          end
+        in Err(_)
+          -9
+        end
+  closed = case p.write(to_bytes("q"))
+           in Ok(_)
+             0
+           in Err(_)
+             100
+           end
+  drain(Source.new(left: 1)) * 1000 + drain(Source.new(left: 0)) * 100 + put(Sink.new(limit: 2), "hello") * 10 + got + closed + drain(Source.new(left: 500))
+end

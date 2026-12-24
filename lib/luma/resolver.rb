@@ -36,7 +36,8 @@ module Luma
     def collect_reserved_names(program)
       enums = program.items.grep(AST::EnumDef)
       @constructors = PRELUDE_CONSTRUCTORS + enums.flat_map { |e| e.variants.map(&:name) }
-      TYPE_NAMES + program.items.grep(AST::StructDef).map(&:name) + enums.map(&:name)
+      TYPE_NAMES + program.items.grep(AST::StructDef).map(&:name) + enums.map(&:name) +
+        program.items.grep(AST::InterfaceDef).map(&:name)
     end
 
     def collect_functions(mod)

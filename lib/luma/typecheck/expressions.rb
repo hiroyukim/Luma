@@ -12,6 +12,18 @@ module Luma
 
       def compatible?(actual, expected) = actual == :Never || actual == expected
 
+      def check_var(node, expected)
+        return check_ctor_var(node, expected) if @ctors.key?(node.name)
+
+        type = @vars[node.name]
+        fail_at("LUMA-T002", "undefined variable '#{node.name}'", node.span) unless type
+        reject_function_value(node.name, node.span) if Types.function?(type)
+        if @flow && !@flow.include?(node.name)
+          fail_at("LUMA-T003", "variable '#{node.name}' is not assigned on every path before this read", node.span)
+        end
+        leaf(node, type)
+      end
+
       def check_unary(node)
         operand = expect_type(check_expr(node.operand), :Int, "operand of unary operator")
         TypedNode.new(node, :Int, [operand])

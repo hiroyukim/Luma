@@ -4,11 +4,13 @@ module Luma
   # エントリポイントの規則(設計書3.3): M4以降は `def main: Int` を実行する。
   # M7以降の `main: Unit` / `Result[...]` は未対応(ADR 0008の未決事項、ADR 0011)。
   module Entry
+    DEFINITIONS = [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef, AST::InterfaceDef, AST::ImplDef].freeze
+
     module_function
 
     # トップレベルが定義だけのプログラムか。単一式のプログラム(M1〜M3)はfalse。
     def definitions?(program)
-      program.items.all? { |item| [AST::Def, AST::StructDef, AST::EnumDef, AST::ModuleDef].any? { |type| item.is_a?(type) } }
+      program.items.all? { |item| DEFINITIONS.any? { |type| item.is_a?(type) } }
     end
 
     # mainの定義を返す。無い・引数がある・戻り型がIntでないなら LUMA-T012 で拒否する(ADR 0011)。
