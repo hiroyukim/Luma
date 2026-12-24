@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "egraph"
 require_relative "optimizer/log"
 require_relative "optimizer/effects"
 require_relative "optimizer/const_fold"
@@ -19,11 +20,25 @@ module Luma
 
       PASSES = [ConstFold, UnreachableBlocks, MergeBlocks, CopyPropagation, DeadCode].freeze
 
-      def initialize(max_rounds: 10)
+      # egraph: EGraph::Pass(または nil)。渡すと、基本最適化の後にe-graphを1回走らせ、結果を基本最適化にもう一度通す(ADR 0031)。
+      def initialize(max_rounds: 10, egraph: nil)
         @max_rounds = max_rounds
+        @egraph = egraph
       end
 
       def optimize(program)
+        first = run_baseline(program)
+        return first unless @egraph
+
+        staged = @egraph.run(first.program)
+        Verifier.new.verify(staged.program)
+        last = run_baseline(staged.program)
+        Result.new(program: last.program, log: (first.log + staged.log + last.log).freeze)
+      end
+
+      private
+
+      def run_baseline(program)
         raise ArgumentError, "the optimizer needs SSA form" unless program.functions.all? { |f| f.form == :ssa }
 
         Verifier.new.verify(program)
@@ -39,8 +54,6 @@ module Luma
         log << round_limit_entry
         Result.new(program: current, log: log.freeze)
       end
-
-      private
 
       def round(program, log)
         functions = program.functions.map do |function|
