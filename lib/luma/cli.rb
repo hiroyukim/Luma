@@ -9,7 +9,7 @@ module Luma
     USAGE = <<~TEXT
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]   (M1で実装予定。現在は未対応)
-             luma run <source.lm>
+             luma run <source.lm> [--trace]
     TEXT
 
     def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new)
@@ -24,12 +24,17 @@ module Luma
       case command
       when "tokens" then with_source { |source, json| run_tokens(source, json) }
       when "ast" then not_implemented("ast", "M1")
-      when "run" then with_source { |source, _json| run_program(source) }
+      when "run" then run_command
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
     end
 
     private
+
+    def run_command
+      trace = !@argv.delete("--trace").nil?
+      with_source { |source, _json| run_program(source, trace: trace) }
+    end
 
     def with_source
       json = !@argv.delete("--json").nil?
@@ -55,9 +60,9 @@ module Luma
     end
 
     # 値はstdout、trapと診断はstderr。trapは終了コード1、コンパイル不正は2。
-    def run_program(source)
+    def run_program(source, trace: false)
       ast = Parser.new(Lexer.new(source).tokens).parse
-      result = VM.new.run(Compiler.new.compile(ast))
+      result = VM.new(trace: trace ? @stderr : nil).run(Compiler.new.compile(ast))
       return trap_exit(source, result.trap) if result.trapped?
 
       @stdout.puts(result.value)

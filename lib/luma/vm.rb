@@ -2,10 +2,11 @@
 
 require_relative "int_math"
 require_relative "execution_result"
+require_relative "bytecode/verifier"
 
 module Luma
-  # スタックVM。M2では式モード(HALTで最終値1個)のみ。Verifier(M3)はまだ無いので、
-  # 不正なバイトコードは実装側の例外(ArgumentError)になり、trapとしては扱わない。
+  # スタックVM。式モード(HALTで最終値1個)のみ。実行前に必ずVerifierで検証し、不正なバイトコードは
+  # CompileError(LUMA-V0xx)で拒否する(trapとは区別する)。traceはIOを渡したときだけ出力し、結果には影響しない。
   class VM
     ARITHMETIC = {
       ADD: ->(a, b) { a + b },
@@ -13,7 +14,12 @@ module Luma
       MUL: ->(a, b) { a * b }
     }.freeze
 
+    def initialize(trace: nil)
+      @trace = trace
+    end
+
     def run(program)
+      Bytecode::Verifier.new.verify(program)
       stack = []
       history = []
       program.instructions.each_with_index do |ins, index|
@@ -21,13 +27,20 @@ module Luma
 
         step(program, ins, index, stack)
         history << stack.dup.freeze
+        trace_line(index, ins, stack)
       end
       raise ArgumentError, "bytecode ended without HALT"
     rescue Trap => e
+      @trace&.puts("trap #{e.diagnostic.code}: #{e.diagnostic.message}")
       ExecutionResult.new(trap: e.diagnostic, stack_history: history)
     end
 
     private
+
+    # 例: "0000 CONST 0  => [1]"。命令の実行後の値スタックを示す。
+    def trace_line(index, ins, stack)
+      @trace&.puts(format("%04d %-10s => [%s]", index, ins, stack.join(", ")))
+    end
 
     def finish(stack, history)
       raise ArgumentError, "HALT expects exactly one value, got #{stack.length}" unless stack.length == 1

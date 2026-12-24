@@ -88,11 +88,12 @@ class ExecutionTest < Minitest::Test
     end
   end
 
-  def test_vm_rejects_bytecode_without_halt_as_implementation_error
+  def test_vm_rejects_bytecode_without_halt_via_verifier
     program = Luma::Bytecode::Program.new(
       instructions: [Luma::Bytecode::Instruction.new(opcode: :CONST, operand: 0)], constants: [1], spans: [nil]
     )
-    assert_raises(ArgumentError) { Luma::VM.new.run(program) }
+    error = assert_raises(Luma::CompileError) { Luma::VM.new.run(program) }
+    assert_equal "LUMA-V005", error.diagnostic.code
   end
 
   private
