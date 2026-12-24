@@ -60,6 +60,28 @@ module Luma
       def used = [source]
     end
 
+    # 配列のヒープ命令(#32、ADR 0033)。配列はObjRefで指す可変オブジェクトで、代入・引数渡しで共有される。
+    # NewArrayは実行のたびに新しい配列を割り当てる。elementsは左から右に評価済みの値(空配列は空)。destの型は Ref[Array[T]]。
+    NewArray = Data.define(:dest, :type, :elements, :span) do
+      def used = elements
+    end
+
+    # 添字の読み出し。範囲外(index < 0 または index >= 長さ)は、この命令がtrap(LUMA-R003、Spanは命令のspan)する。
+    # CFGの辺にはしない(ADR 0033 第2節)。destの型は要素の型。
+    ArrayGet = Data.define(:dest, :type, :array, :index, :span) do
+      def used = [array, index]
+    end
+
+    # 末尾への追加。destはUnit。配列の内容を書き換える(writes_state)。
+    ArrayPush = Data.define(:dest, :type, :array, :value, :span) do
+      def used = [array, value]
+    end
+
+    # 要素の置換。範囲外はこの命令がtrap(LUMA-R003)する。destはUnit。
+    ArraySet = Data.define(:dest, :type, :array, :index, :value, :span) do
+      def used = [array, index, value]
+    end
+
     # SSA形式(#27、ADR 0028)の命令。Phiはブロックの先頭だけに置き、sourcesは「前任ブロックのBlockId → その辺で
     # 流れ込む値」(辺ごとに1つ)。PhiのusedはPhiが属するブロックの入口ではなく、各辺の前任ブロックの出口で読まれる。
     Phi = Data.define(:dest, :type, :sources, :span) do

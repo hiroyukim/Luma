@@ -6,6 +6,10 @@ require "m4_helpers"
 module M8Helpers
   include M4Helpers
 
+  # `do` ブロック付きの `each`(範囲外。H001で拒否する)。`a.each` は4行目の3列目から。
+  EACH_BLOCK = "def main: Int\n  sum = 0\n  a = [1]\n  a.each do |v|\n    sum = sum + v\n  end\n  " \
+               "sum\nend\n"
+
   def typed(text) = Luma::TypeChecker.new.check(parse(text))
 
   def hir(text) = Luma::HIR::Lowering.new.lower(typed(text))

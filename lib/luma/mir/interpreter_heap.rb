@@ -3,7 +3,7 @@
 module Luma
   module MIR
     class Interpreter
-      # ヒープ命令(文字列、ADR 0030)の実行。Interpreterが使う(自作Heapは @heap)。
+      # ヒープ命令(文字列・配列、ADR 0030・0033)の実行。Interpreterが使う(自作Heapは @heap)。
       module HeapOps
         private
 
@@ -15,7 +15,42 @@ module Luma
           when Concat then values[instruction.dest] = @heap.allocate_string(concat_text(instruction, values))
           when ToS then values[instruction.dest] = allocate_display(instruction, values)
           when StrMeasure then values[instruction.dest] = measure(instruction.op, source_text(instruction, values))
+          else array_step(instruction, values)
           end
+        end
+
+        # 配列(ADR 0033)。要素は即値かObjRefで、配列オブジェクトの fields に持つ(GCが走査する)。範囲外はこの命令がtrapする。
+        # 割当て(NewArray)は、要素を値環境(ルート)に置いたまま行う。
+        def array_step(instruction, values)
+          case instruction
+          when NewArray then values[instruction.dest] = allocate_array(instruction, values)
+          when ArrayGet then values[instruction.dest] = array_get(instruction, values)
+          when ArrayPush
+            @heap.array_push(values.fetch(instruction.array), values.fetch(instruction.value))
+            values[instruction.dest] = UNIT
+          when ArraySet
+            @heap.array_set(values.fetch(instruction.array), checked_index(instruction, values),
+                            values.fetch(instruction.value))
+            values[instruction.dest] = UNIT
+          end
+        end
+
+        def allocate_array(instruction, values)
+          @heap.allocate_array(instruction.elements.map { |element| values.fetch(element) })
+        end
+
+        def array_get(instruction, values)
+          array = values.fetch(instruction.array)
+          @heap.fields(array).fetch(checked_index(instruction, values))
+        end
+
+        # 対象・添字・値はすべて評価済み。ここで初めて範囲を検査する(ADR 0017)。
+        def checked_index(instruction, values)
+          length = @heap.fields(values.fetch(instruction.array)).length
+          index = values.fetch(instruction.index)
+          raise Luma::Trap.index_out_of_range(instruction.span, index, length) unless index.between?(0, length - 1)
+
+          index
         end
 
         def concat_text(instruction, values)
