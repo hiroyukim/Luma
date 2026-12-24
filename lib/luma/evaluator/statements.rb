@@ -74,6 +74,9 @@ module Luma
       end
 
       def eval_builtin(builtin, argument, span)
+        if Builtins::STREAM_OPCODES.include?(builtin.opcode)
+          return Builtins.apply_stream(builtin.opcode, argument, @console, @text_files)
+        end
         return Builtins.apply(builtin.opcode, argument) unless Builtins::HOST_OPCODES.include?(builtin.opcode)
         return @resources.open(argument) if builtin.opcode == :RES_OPEN
 

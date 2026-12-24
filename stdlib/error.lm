@@ -1,0 +1,4 @@
+# 共通のエラー値(設計書3.6節: 高水準APIの失敗型は共通の Error)。ADR 0025。
+struct Error
+  message: String
+end

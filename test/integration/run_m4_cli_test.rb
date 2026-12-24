@@ -73,7 +73,7 @@ class RunM4CLITest < Minitest::Test
   def test_main_with_parameters_or_non_int_return_is_rejected
     assert_match(/LUMA-T012/, run_text("def main(x: Int): Int\n  x\nend\n")[1])
     assert_match(/LUMA-T012/, run_text("def main: Bool\n  true\nend\n")[1])
-    assert_equal 2, run_text("def main: Unit\n  ()\nend\n").last
+    assert_match(/LUMA-T012/, run_text("def main: Result[Unit, String]\n  Ok(())\nend\n")[1]) # Errorだけ(ADR 0025)
   end
 
   def test_type_error_still_reported_before_running

@@ -45,9 +45,13 @@ module Luma
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
-    def initialize(trace: nil, heap: nil, resources: Host::Resources.new)
+    # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。
+    def initialize(trace: nil, heap: nil, resources: Host::Resources.new, console: Host::Console.new,
+                   text_files: Host::TextFiles.new(Host::FileSystem.new))
       @trace = trace
       @resources = resources
+      @console = console
+      @text_files = text_files
       @heap = heap || Heap.new
       @heap.add_root_source(self)
     end
@@ -101,7 +105,7 @@ module Luma
       when :DIV, :REM then divide(ins.opcode, program.spans[index])
       when :CONCAT then concat(ins.operand)
       when *COMPOUND then compound_op(program, ins, index)
-      when :TO_S, :STR_BYTESIZE, :STR_SCALARS, :STR_TO_BYTES, :BYTES_SIZE, :RES_OPEN, :RES_CLOSE
+      when *Builtins::VM_OPCODES
         builtin(ins.opcode, program, index)
       else local_or_pop(ins)
       end
