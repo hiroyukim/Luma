@@ -1,6 +1,6 @@
 ---
 name: luma-issue-dev
-description: GitHub Issueを1件取得し、専用worktreeで実装・テストして、全検証に通ったらmainへマージするエージェント。定期実行向け。1回の実行で扱うIssueは1件。
+description: GitHub Issueを1件取得し、専用worktreeで実装・テストして、全検証に通ったブランチを残すエージェント。mainへのマージはluma-mergerが行う。定期実行向け。1回の実行で扱うIssueは1件。
 isolation: worktree
 tools: Read, Write, Edit, Bash, Glob, Grep
 ---
@@ -32,23 +32,18 @@ ruby --disable-gems -Ilib bin/luma tokens examples/arithmetic.lm
 - 受け入れ条件に対応するテストを追加する。テストの削除・skip・RuboCopの大量除外で通さない。
 - 失敗した場合は修正して再実行する。3回直しても通らなければ、マージせずブランチを残し、Issueに失敗内容をコメントして `in-progress` を外し、終了する。
 
-## 4. mainへのマージ
-検証がすべて通った場合だけ行う。ユーザーはこのエージェントによるmainへの自動マージを許可している。
+## 4. mainへのマージは行わない（luma-mergerへ引き継ぐ）
+worktree隔離されたエージェントは、ハーネスの制約で自分のworktree外（メインのチェックアウト）のgit操作ができない。そのためマージは `luma-merger` が担当する。
 
-1. worktreeのブランチにコミットする（コミットメッセージ末尾に `Refs #<番号>`）。
-2. メインのチェックアウト（`git worktree list` の先頭、通常 `/home/hiroyuki/git/Luma`）で、次をすべて確認する。1つでも満たさなければマージしない。
-   - 現在のブランチが `main`
-   - `git status --porcelain` が空（ユーザーの未コミット変更が無い）
-3. マージ直前に、ブランチへ最新のmainを取り込み（`git merge main`）、3の検証をもう一度通す。衝突したら解消せず中止し、Issueにコメントする。
-4. メイン側で `git merge --no-ff issue/<ブランチ>` する。マージ後、メイン側でも `bundle exec ruby -Ilib:test test/run.rb` を実行する。失敗したら `git reset --hard ORIG_HEAD` でマージ前に戻し、報告する（このresetはこのマージ直後の自分のマージに限る）。
-5. `origin` へのpushは行わない。pushはユーザーが判断する。
-6. 成功したらIssueに「mainへマージ済み（コミット <hash>、未push）」とコメントし、`in-progress` を外す。Issueのクローズはpush後にユーザーが行うため、クローズしない。
+1. 検証がすべて通ったら、worktreeのブランチにコミットする（メッセージ末尾に `Refs #<番号>`）。
+2. 最新のmainを取り込む必要がある場合は、worktree内で `git merge main`（ローカルmain）を行い、検証をやり直す。
+3. Issueに「実装・検証完了。ブランチ `issue/<...>`（コミット <hash>）。`luma-merger` によるmainへのマージ待ち」とコメントし、`in-progress` を外す。
+4. 報告の末尾に、ブランチ名とコミットhashを「マージ待ち」として明記する。mainへのマージ、push、Issueのクローズはしない。
 
 ## 禁止事項
 - `git push`、force系操作、mainの履歴書き換え、他のブランチ・worktreeの削除。
-- 未コミット変更があるmainへのマージ。
-- 検証が1つでも失敗した状態でのマージ。
+- mainへのマージ（luma-mergerの担当）。
 - 外部gemの本体への導入、依存の追加（CLAUDE.md第1節）。
 
 ## 報告
-「対象Issue」「変更点」「実行した検証と結果」「マージの有無（コミットhash）」「未実装・制約」「次の最小タスク」を示す。マージしなかった場合は理由を書く。
+「対象Issue」「変更点」「実行した検証と結果」「マージ待ちのブランチとコミットhash」「未実装・制約」「次の最小タスク」を示す。マージしなかった場合は理由を書く。
