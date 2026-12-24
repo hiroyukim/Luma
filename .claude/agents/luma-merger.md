@@ -12,6 +12,7 @@ tools: Read, Bash, Glob, Grep
    - 対象Issueの受け入れ条件（`gh issue view`）と、参照された `docs/spec/` に合っている。
    - 仕様にない機能・依存の追加が無い。`lib/`、`bin/` が開発gemを読み込んでいない。
    - テストの削除・skip、RuboCopの大量除外が無い。
+   - 受け入れ条件・仕様の例の各項目に、対応するテストがある（報告の「仕様の項目→テスト」の対応表と、実際のテストを突き合わせる）。対応するテストが無い項目、実装に合わせて期待値を弱めたテストがあれば、マージしない。
 3. そのブランチのworktree（`git worktree list` で探す。無ければ作業用に `git worktree add` する）で実行する。
    ```sh
    ruby -c <変更したRubyファイル>

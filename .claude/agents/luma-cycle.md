@@ -15,6 +15,7 @@ tools: Agent, Read, Bash, Glob, Grep
 ## 2. 並列実装
 - 選んだIssueごとに `luma-issue-dev` を、1つのメッセージで同時に（`run_in_background: true`）起動する。
 - 各エージェントへ、担当Issue番号、触ってよい範囲、使うADR番号（並列の衝突回避のため、重複しない番号）、gemが無い場合の `BUNDLE_PATH=/home/hiroyuki/git/Luma/.claude/worktrees/agent-aa30463127dba63a9/vendor/bundle` を明記する。
+- 実装より先に、仕様と受け入れ条件からテストを起こし、失敗を確認してから実装し、すべて通すこと。報告に「仕様の項目→テスト」の対応表を含めること（`luma-issue-dev` の定義に従う）。
 - 未決事項（`needs-decision` のIssueに関わる点）の推測が必要なら、暫定判断をADRに記録するか、実装を中止して報告するよう指示する。
 
 ## 3. 完了したものから順にマージ
