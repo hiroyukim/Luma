@@ -1,6 +1,6 @@
 # ADR 0029: M9 e-graph基盤(Issue #28)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleが実装、承認はユーザーが行う)。根拠は設計書6節(e-graphの最初の対象・上限・打切り)、12節 M9、14節(研究ゲート)、CLAUDE.md 第7・9節。前提は [ADR 0028](0028-m8-ssa-opt.md)。研究記録は [R002](../research/R002-egraph.md)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。性能: 固定ワークロード比1.00、examples比1.02)。根拠は設計書6節(e-graphの最初の対象・上限・打切り)、12節 M9、14節(研究ゲート)、CLAUDE.md 第7・9節。前提は [ADR 0028](0028-m8-ssa-opt.md)。研究記録は [R002](../research/R002-egraph.md)。
 
 ## 範囲
 最適化パイプラインとは独立の、小さい純粋Int領域のe-graph基盤だけ(`lib/luma/mir/egraph/`)。書換規則・コスト抽出・MIR接続・CLIは別Issue。
