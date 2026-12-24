@@ -28,7 +28,7 @@ module Luma
     include Modules
     include Statements
 
-    TOP_LEVEL = %i[def struct enum module].freeze
+    TOP_LEVEL = %i[def struct enum module require].freeze
 
     def initialize(tokens)
       @tokens = tokens
@@ -64,7 +64,8 @@ module Luma
       token = peek
       return items if token.type == :eof
 
-      error("LUMA-P006", "only 'def', 'struct', 'enum' or 'module' is allowed at top level after a definition, " \
+      error("LUMA-P006", "only 'def', 'struct', 'enum', 'module' or 'require' is allowed at top level " \
+                         "after a definition, " \
                          "found #{describe(token)}", token)
     end
 
@@ -73,6 +74,7 @@ module Luma
       when :def then parse_def
       when :struct then parse_struct
       when :module then parse_module
+      when :require then parse_require
       else parse_enum
       end
     end

@@ -1,0 +1,7 @@
+# require の静的読込み(ADR 0024)。入口ファイルのあるディレクトリがプロジェクトroot。
+require "lib/shapes"
+require "lib/util"
+
+def main: Int
+  Util::twice(Shapes::area(3, 4)) + Util::twice(3)
+end

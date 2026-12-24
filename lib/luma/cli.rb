@@ -87,15 +87,20 @@ module Luma
     def run_program(source, **)
       finish_run(source, compile_source(source), **)
     rescue CompileError => e
-      @stderr.puts(e.diagnostic.format(source))
+      @stderr.puts(e.diagnostic.format(source_for(e.diagnostic, source)))
       2
     end
 
     def compile_source(source)
-      ast = Parser.new(Lexer.new(source).tokens).parse
+      loader = Loader.new(file_system: @fs)
+      ast = begin
+        loader.load(source).program # requireを読み込んで1つのProgramにする(ADR 0024)
+      ensure
+        @sources = loader.sources # 読込みに失敗しても、診断の位置にこの一覧を使う
+      end
       checker = TypeChecker.new
       typed = checker.check(ast)
-      checker.warnings.each { |warning| @stderr.puts(warning.format(source)) } # 警告は実行を止めない
+      checker.warnings.each { |warning| @stderr.puts(warning.format(source_for(warning, source))) } # 警告は実行を止めない
       Entry.find_main(ast) if Entry.definitions?(ast)
       Compiler.new.compile(typed)
     end

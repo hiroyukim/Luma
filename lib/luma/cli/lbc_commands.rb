@@ -12,10 +12,12 @@ module Luma
         return usage_error("build needs -o <program.lbc>") unless output
 
         with_source do |source, _json|
-          text = Bytecode::Serializer.dump(compile_source(source), source: source)
+          program = compile_source(source)
+          # 複数ファイルのときは、Spanが指す本文を1つに決められないので埋め込まない(位置なしで報告する、ADR 0024)。
+          text = Bytecode::Serializer.dump(program, source: @sources.length == 1 ? source : nil)
           write_file(output) { text }
         rescue CompileError => e
-          @stderr.puts(e.diagnostic.format(source))
+          @stderr.puts(e.diagnostic.format(source_for(e.diagnostic, source)))
           2
         end
       end

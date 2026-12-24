@@ -1,0 +1,8 @@
+# ライブラリファイルには定義(def/struct/enum/module)と require だけを置く。
+require "lib/util"
+
+module Shapes
+  def area(w: Int, h: Int): Int
+    Util::twice(w * h) / 2 + 1
+  end
+end

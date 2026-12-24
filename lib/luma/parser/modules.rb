@@ -34,6 +34,17 @@ module Luma
         defs
       end
 
+      # `require "path"`(ADR 0024)。パスは補間のない文字列リテラルだけ。読込みはParserでは行わない(Loaderの仕事)。
+      def parse_require
+        keyword = advance
+        token = peek
+        error("LUMA-P005", "expected a string literal path after 'require' but found #{describe(token)}", token) unless
+          token.type == :string_begin
+        path = parse_string
+        error("LUMA-P005", "the path of 'require' must not use interpolation", path) unless path.is_a?(AST::Str)
+        AST::Require.new(path: path.value, path_span: path.span, span: join(keyword.span, path.span))
+      end
+
       # `Name::f(...)`。`::` の前後に空白は置けない(Spanが修飾名そのものを指すため)。呼出しの括弧は必須。
       def parse_qualified_call
         module_token = advance
