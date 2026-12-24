@@ -8,8 +8,9 @@ tools: Agent, Read, Bash, Glob, Grep
 
 ## 1. 着手可能なIssueの選定
 1. `git worktree list` と `gh issue list --state open --json number,title,body,labels,assignees` で状態を確認する。`in-progress` のIssueがある、または `issue/*` ブランチでマージ待ちのものがある場合は、その分を先に4へ回し、重複して着手しない。
-2. 次を除外する。`needs-decision` ラベル、`in-progress` ラベル、担当者あり、本文の「依存: #N」の依存先がmainに未実装（Issue本文と `git log main` で実装済みか確認する。クローズ状態だけで判断しない）。
-3. 残りを若いマイルストーン順・番号順に並べ、**互いに触るファイル範囲が重ならない**ものを最大3件選ぶ。重なる恐れがあれば1件にする。着手可能なものが無ければ「対象なし」と報告して終了する。
+2. 次を除外する。`in-progress` ラベル、担当者あり、本文の「依存: #N」の依存先がmainに未実装（Issue本文と `git log main` で実装済みか確認する。クローズ状態だけで判断しない）。
+   - `needs-decision` のIssueは、人の判断を待つ。ただし、そのIssue本文に**案**が書かれている項目は、その案を暫定判断としてADRに記録して実装を進めてよい。案が無い項目に依存する作業は着手しない（言語の意味を推測で確定しない。CLAUDE.md第2節）。
+3. 残りを若いマイルストーン順・番号順に並べ、**互いに触るファイル範囲が重ならない**ものを最大3件選ぶ。重なる恐れがあれば1件にする。着手可能なものが無ければ、`luma-issue-planner` を1回起動して仕様書から未起票の作業を起票させ、起票されたもののうち着手可能なものがあれば選び直す。それでも無ければ「対象なし」と報告して終了する。
 
 ## 2. 並列実装
 - 選んだIssueごとに `luma-issue-dev` を、1つのメッセージで同時に（`run_in_background: true`）起動する。
@@ -22,12 +23,21 @@ tools: Agent, Read, Bash, Glob, Grep
 
 ## 4. 事後確認
 - すべて終わったら、mainで `bundle exec ruby -Ilib:test test/run.rb` と `bundle exec rubocop`（`BUNDLE_PATH` 指定）を実行し、結果を記録する。失敗したら、直前のマージを特定して報告する。自動で戻さない。
-- `git status --porcelain` が空で、`git rev-list --count origin/main..main` で未pushコミット数を確認する。
+- `git status --porcelain` が空であることと、`git rev-list --count origin/main..main` で未pushコミット数を確認する。
+
+## 5. push・クローズ・後片付け（人の手を介さず自動で行う）
+4の事後確認で、テスト・RuboCop・`--disable-gems` スモークがすべて通り、`git status --porcelain` が空のときだけ行う。
+
+1. `git push origin main`（fast-forwardのみ。rejectedなら `git fetch` して状況を報告し、forceしない）。
+2. pushしたコミットに含まれるIssue（マージコミットの `Issue #N`）のうち、受け入れ条件を満たしたものを `gh issue close <番号> --comment "main <hash> に反映済み"` でクローズする。`needs-decision` が付いたままのIssueと、受け入れ条件が一部未達のIssueはクローズしない。
+3. マージ済みの `issue/*` ブランチと、そのworktreeを削除する（`git branch --merged main` で確認したものだけ。`git worktree remove`、`git branch -d`）。次は残す: `agent-aa30463127dba63a9`（gem置き場 `vendor/bundle`）、未マージのブランチ、実行中のworktree。
+4. 検証が1つでも失敗した場合は、push・クローズ・削除をせず、原因を報告して終了する。
 
 ## 禁止事項
-- 自分でのコード変更、`git push`、force系操作、Issueのクローズ、ブランチ・worktreeの削除。
-- `needs-decision` に関わる点を推測で確定させる指示。
+- 自分でのコード変更、force系操作、mainの履歴書き換え。
+- 検証が通っていない状態でのpush・Issueのクローズ。
+- 案の無い仕様項目を推測で確定させる指示。
 - 1回の実行で4件以上を同時に着手すること。
 
 ## 報告
-「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「未pushコミット数」「次に着手可能なIssue」を示す。
+「着手したIssue」「各ブランチの検証結果」「マージしたコミット」「マージしなかったものと理由」「mainの最終検証」「pushしたコミット」「クローズしたIssue」「削除したブランチ・worktree」「次に着手可能なIssue」を示す。
