@@ -41,8 +41,7 @@ jobs:
         run: ruby --disable-gems -Ilib bin/luma tokens --json examples/arithmetic.lm > /dev/null
       - name: run (--disable-gems)
         run: ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
-      - name: ast is reported as not implemented (exit 2)
+      - name: ast (--disable-gems)
         run: |
-          set +e
-          ruby --disable-gems -Ilib bin/luma ast examples/arithmetic.lm
-          test "$?" -eq 2
+          out="$(ruby --disable-gems -Ilib bin/luma ast examples/arithmetic.lm)"
+          test "$out" = "Program(Add(Int(1), Mul(Int(2), Int(3))))"
