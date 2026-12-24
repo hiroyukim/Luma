@@ -73,4 +73,25 @@ class CLITest < Minitest::Test
       assert_equal 2, run_luma("run", path)[2]
     end
   end
+
+  def test_run_trace_goes_to_stderr_and_does_not_change_stdout_or_exit_code
+    plain = run_luma("run", "examples/arithmetic.lm")
+    traced = run_luma("run", "--trace", "examples/arithmetic.lm")
+    assert_equal plain[0], traced[0]
+    assert_equal plain[2], traced[2]
+    assert_equal "", plain[1]
+    assert_match(/0000 CONST 0\s+=> \[1\]/, traced[1])
+    assert_match(/=> \[7\]/, traced[1])
+  end
+
+  def test_run_trace_on_trap_keeps_stdout_and_exit_code
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "zero.lm")
+      File.write(path, "1 / 0")
+      plain = run_luma("run", path)
+      traced = run_luma("run", "--trace", path)
+      assert_equal [plain[0], plain[2]], [traced[0], traced[2]]
+      assert_includes traced[1], "trap LUMA-R001"
+    end
+  end
 end
