@@ -11,7 +11,8 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 | Parser / AST / `luma ast` | あり(M1)。`--json` の形式は [ADR 0007](docs/adr/0007-ast-json-format.md)(暫定) |
 | 参照評価器 / コンパイラ / VM / `luma run` | あり(M2・M4)。`def main: Int` の戻り値を表示。ローカル・if/while・関数・再帰。ゼロ除算はtrap(終了コード1)、再帰上限1000超過は `LUMA-R002` |
 | Verifier / trace / 型検査 | あり(M3・M4) |
-| 最適化 / GC / タスク / `.lbc` など | 未実装 |
+| 自作ヒープ / マーク&スイープGC | あり(M5、[ADR 0014](docs/adr/0014-m5-heap-gc.md))。`luma run --gc-stress --gc-stats` |
+| 最適化 / タスク / `.lbc` など | 未実装 |
 
 ## 検証した環境
 
