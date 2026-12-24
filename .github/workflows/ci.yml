@@ -11,7 +11,8 @@ permissions:
 jobs:
   # Gemfile.lockに基づく開発依存で、テストとRuboCopを実行する。
   quality:
-    runs-on: ubuntu-latest
+    # ubuntu-latest(26.04)ではRuby 3.2.3が提供されず、.ruby-versionの検証版を使えないため固定する
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
@@ -27,7 +28,7 @@ jobs:
 
   # 外部gemなしで言語本体が動くことを確認する。bundlerもsetup-rubyのbundler-cacheも使わない。
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
