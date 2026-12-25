@@ -1,6 +1,6 @@
 # セルフホスト仕様(草案)
 
-版: 0.1 / 作成日: 2026-12-25 / 状態: **草案(未承認)**。ユーザーの承認までは確定仕様として扱わない。`CLAUDE.md` 第2節「草案・未決定事項を承認済み仕様とみなさない」に従い、実装に着手する前に承認と、必要なADRを経る。
+版: 0.2 / 作成日: 2026-12-25 / 更新日: 2026-12-25 / 状態: **草案(未承認)**。v0.2は、ADR 0056〜0058(IoError・Std::Bytes・Std::Collections)とADR 0065(Host ABI)の決定を反映した。ユーザーの承認までは確定仕様として扱わない。`CLAUDE.md` 第2節「草案・未決定事項を承認済み仕様とみなさない」に従い、実装に着手する前に承認と、必要なADRを経る。
 
 親文書は `docs/spec/compiler_blueprint.md`(v0.5)の1節・4節・9節・12節。この文書は、そこで参照されている「SH0〜SH4」と「最小Host ABI」の詳細を定める。
 
@@ -55,31 +55,35 @@ C1の実装に使うLumaの機能は、段階的に広げる。
 
 | 前提 | 現状 | 扱い |
 |---|---|---|
-| `Bytes` の添字・長さ・連結・部分列、`String` と `Bytes` の相互変換、UTF-8走査 | `byte_array` 組込みのみ | 仕様未決。Std::Bytes/Std::Text として決める |
-| 可変なコレクション(`Array` への追加、`Map`、`Set`) | `Array` は追加手段が限定的 | Std::Collections の仕様が未決 |
-| 構造体のフィールド書込み | 構文なし(#33の残り) | 仕様未決 |
-| Reader/Writer、`IoError`、Close | #35(`needs-decision`) | 本仕様のSH1の前提 |
+| `Bytes` の添字・長さ・連結・部分列、`String` と `Bytes` の相互変換、UTF-8走査 | 決定・実装済み(ADR 0057・0062・0063: 組込み5つ、`Std::Bytes`・`Std::Text`) | 満たした |
+| 可変なコレクション(`Array` の `len`・`pop`、`Map`) | 決定・実装済み(ADR 0058・0059・0061。`Set` は `Map[K, Bool]` で代用) | 満たした。MIR対応はH001(SH4の前に必要) |
+| 構造体のフィールド書込み | 構文なし(#33の残り) | 仕様未決(10節) |
+| Reader/Writer/Closer、`IoError` | 決定・実装済み(ADR 0056・0060・0064。具体型のメモリ上の実装まで) | `File` 型はHost ABI(6節)の後 |
 | 型パラメータ制約(`T: Reader`) | #36(`needs-decision`) | Reader/Writerの合成(`copy`)の前提。決まるまで具体型で実装 |
-| コマンドライン引数、終了コード、環境変数 | なし | 最小Host ABI(6節)で決める |
-| 文字列の比較・整列、`Int` と文字列の変換 | 一部 | Std::Text で決める |
+| コマンドライン引数、ファイル記述子 | なし | 最小Host ABI(6節、ADR 0065) |
+| 文字列の比較・整列 | 一部 | Std::Text で必要になった時点で決める |
 
-## 6. 最小Host ABI(案)
+## 6. 最小Host ABI(ADR 0065、暫定)
 
 Hostは、OS資源に触れる低水準操作だけを提供する。高水準の処理(行読み、`read_text`、`write_all`、バッファ、JSON、パス操作)はLuma側で持つ。Rubyの `File.read`・`File.write`・HTTPライブラリ等への高水準な委譲を、完成形にしない。
 
-名前は暫定。型は組込み関数の制約(単純な値、`Bytes`/`String` の受け渡し)に合わせる。
+名前は暫定(stdlib の中での使用を想定)。
 
-| 領域 | 操作 | 要点 |
+**戻り値の表現**: 失敗しうる操作は `Int` を返す。0以上が成功(値または個数)、負が失敗で、`-r` が失敗の種別コード。メッセージと `Bytes` の結果は、取り出し関数で1回だけ取り出す。種別コードは `IoKind` の順序(1 `NotFound`、2 `PermissionDenied`、3 `InvalidInput`、4 `InvalidData`、5 `UnexpectedEof`、6 `WriteZero`、7 `Closed`、8 `Other`)。Hostが返すのは 1・2・3・7・8 だけ。コードから `IoKind` への対応と `Result` の組み立ては、Luma で書く。
+
+| 操作 | 型 | 規則 |
 |---|---|---|
-| ファイル記述子 | `open(path, mode) -> Int`、`read(fd, max) -> Bytes`、`write(fd, bytes) -> Int`、`close(fd) -> Int` | fd は不透明な整数。0/1/2 は標準入出力・エラー。部分read/writeを許し、進捗0を保証しない。`read` の空は EOF(最大長0の要求は拒否) |
-| ファイル情報 | `stat(path)`(存在・種別・サイズ) | コンパイラが必要とする最小。ディレクトリ列挙等は M12 |
-| プロセス | `args() -> Array[String]`、`exit(code)`、`env(name)` | 引数の解釈はLuma側 |
-| 時計 | `monotonic_ns()`、`wall_ns()`、`sleep(ns)` | 単調時計と壁時計を分ける(CLAUDE.md第8節) |
-| ネットワーク | M12の別仕様 | 本仕様に含めない |
+| `host_open(path, mode)` | `(String, Int): Int`(fd) | mode: 0=読み、1=書き(作成して切詰め)、2=追記 |
+| `host_read(fd, max)` | `(Int, Int): Int`(読んだバイト数) | 0はEOF。`max <= 0` は `InvalidInput`。バイト列は `host_take_bytes()` |
+| `host_write(fd, bytes)` | `(Int, Bytes): Int`(書いたバイト数) | 部分書込みを許す(0〜長さ) |
+| `host_close(fd)` | `(Int): Int` | 再closeは `Closed`。fdの台帳は `Host::Resources` の仕組みを再利用 |
+| `host_args()` | `(): Array[String]` | `luma exec prog.lbc -- a b` の `--` の後。プログラム名は含めない |
+| `host_take_error_message()`・`host_take_bytes()` | `(): String`・`(): Bytes` | 保留中の値を1回だけ取り出す |
 
-- 失敗は、負の値またはエラー札(現在の「札」方式の一般化)で返し、`IoError` の種別(NotFound、PermissionDenied、Interrupted、Other 等)は #35 で決める。失敗は trap にしない(CLAUDE.md第6節)。
-- **ADR 0025 の `Host::TextFiles`/`read_text` 札方式は、SH1で置き換える**(新しいADRで ADR 0025 の該当項を上書きし、移行手順を記録)。上書きまでは現行の動作を保つ。
-- すべてのHost呼出しは `lib/luma/host/` を経由し、偽I/Oで差し替えられる。Rubyの任意メソッドや内部オブジェクトを利用者へ公開しない。
+- fd の 0・1・2 は、標準入力・標準出力・標準エラーとして、あらかじめ開いている。書出しのバッファはLuma側で持つ(Hostはバッファしない)。
+- **含めない**: `exit`(`main` の `Result` の `Err` が終了コード1)、`env`、`stat`(存在確認は `open` の `NotFound`)、時計・ネットワーク・ディレクトリ列挙(M12で別に決める)。
+- **ADR 0025 の札方式(`host_read_text` など)、`host_write_line`、`Host::Console`、`Host::TextFiles` は、SH1で `File` 型の実装後に、新しいADRで廃止する。** それまでは現行の動作を保つ。
+- すべてのHost呼出しは `lib/luma/host/` を経由し、偽I/Oで差し替えられる。Rubyの任意メソッドや内部オブジェクトを利用者へ公開しない。失敗は trap にしない(CLAUDE.md第6節)。
 - Hostが返す一時値は、ヒープ上の値になるまでGCルートに含める(CLAUDE.md第7節)。
 
 ## 7. 段階(SH0〜SH4)と受け入れ条件
@@ -88,13 +92,13 @@ Hostは、OS資源に触れる低水準操作だけを提供する。高水準�
 
 | 段階 | 内容 | 受け入れ条件 |
 |---|---|---|
-| SH0 | 基盤: 本仕様の承認、決定的出力(3節)をC0に導入、最小Host ABIのうち fd・args・exit の実装と偽I/O、`bootstrap/` の手順、`docs/selfhost/status.md` | C0の `.lbc` が同一入力で2回の出力が一致。Host ABIの単体テスト(部分read/write、EOF、進捗0、失敗が値、close漏れなし)。`luma exec` が Ruby製コンパイラ部品を読み込まない検査 |
-| SH1 | 標準ライブラリのLuma化: Std::Bytes/Text、Std::IO(Reader/Writer、バッファ、`read_line`、`read_all`、`write_all`、`copy`)、Std::FS/Path | 行数プログラムが、新しいStd::IO(fd 経由)で動く。Reader/Writer契約テスト(部分成功後の失敗は次回に保留エラー、進捗0を反復しない)。`read_text` がHostの高水準呼出しなしで動く。C0とのI/O観察結果が一致 |
+| SH0 | 基盤: 本仕様の承認、決定的出力(3節)をC0に導入、最小Host ABI(6節)の fd 操作・`host_args` の実装と偽I/O、`luma exec` への引数の受け渡し、`bootstrap/` の手順、`docs/selfhost/status.md` | C0の `.lbc` が同一入力で2回の出力が一致。Host ABIの単体テスト(部分read/write、EOF、進捗0、失敗が値、close漏れなし)。`luma exec` が Ruby製コンパイラ部品を読み込まない検査 |
+| SH1 | 標準ライブラリのLuma化: `File` 型(`Reader`/`Writer`/`Closer` を `impl`)、バッファ、`read_line`、`read_all`、`write_all`、`Std::FS.read_text` の置換、札方式の廃止。`copy` は #36 の決定後(Std::Bytes/Text、Reader/Writerの契約は決定・実装済み) | 行数プログラムが、新しいStd::IO(fd 経由)で動く。Reader/Writer契約テスト(部分成功後の失敗は次回に保留エラー、進捗0を反復しない)。`read_text` がHostの高水準呼出しなしで動く。C0とのI/O観察結果が一致 |
 | SH2 | フロントエンド: Lexer、Parser、AST、診断をLumaで実装 | C0と C1 で `tokens --json`、`ast --json`、診断(code・位置・メッセージ・終了コード)が、`examples/` とテストの入力全件で一致。Spanは UTF-8 バイト位置で一致 |
 | SH3 | バックエンド: Resolver、型検査、コード生成、Verifier、`.lbc` 書出しをサブセットでLumaに移植。C0→C1→C2→C3(サブセットの自己コンパイル) | C2==C3(バイト一致)。C1/C2が出す `.lbc` の実行結果とtrapが、C0が出すものと全入力で一致(差分テスト、固定seedのランダム入力を含む)。C1/C2実行中にRuby製コンパイラ部品を読み込まない |
 | SH4 | 採用済み全機能(M13までの採用分)の移植。HIR/MIR/SSA/最適化/e-graph(採用分)を含む。全機能の自己コンパイル | サブセット条件を全機能で満たす。未移植が残る場合は、`status.md` に列挙し、完了と呼ばない。性能(コンパイル時間)を計測して記録し、高速化は主張しない |
 
-- 順序: SH0/SH1 は M7 完了後(前提の決定後)。SH2/SH3 は必要機能がそろったサブセットで先行してよい。SH4 は M13 までの採用済み機能を含め、M14 の前に完了する(設計書12節)。
+- 順序: M10〜M13(並行・並列・エフェクト)はコンパイラが使わないので、SH0〜SH3 を並行して進める(ADR 0065)。SH2/SH3 は必要機能がそろったサブセットで先行してよい。SH4 は M13 までの採用済み機能を含め、M14 の前に完了する(設計書12節)。
 - C1の出力経路は、まずC0の既定経路(AST→バイトコード)に合わせる。HIR→MIR→SSA 経路は SH4 で移植する。既定経路をMIRに切り替えるか(#44)は、この仕様と独立に決める。
 
 ## 8. 検証
@@ -108,17 +112,24 @@ Hostは、OS資源に触れる低水準操作だけを提供する。高水準�
 
 ## 9. 影響する既存の決定
 
-- ADR 0025(Std::IO/FS の札方式): SH1で置き換える。
+- ADR 0025(Std::IO/FS の札方式): SH1で `File` 型の実装後に、新しいADRで廃止する(ADR 0065)。
 - ADR 0026以降のインターフェース: Reader/Writerの合成には制約付きジェネリクス(#36)が必要。決まるまで、具体型のReader/Writerで実装する。
-- #35(Reader/Writer と IoError): 本仕様のSH1の前提として、優先して決定する。
+- ADR 0056〜0058・0060〜0064: IoError・Reader/Writer/Closer、Std::Bytes/Text、Array の `len`・`pop` と `Map` は決定・実装済み。
 - #44(既定経路のMIR化)・#45(e-graphの既定接続): 独立。SH4で参照する。
 
 ## 10. 未決事項(ユーザーの決定が必要)
 
-1. Std::Collections(`Map`/`Set`/追加可能な `Array`)の最小仕様と、挿入順を保つ規則。
-2. `Bytes`/`String` の添字・部分列・UTF-8走査のAPI(Std::Bytes/Std::Text)。
-3. 構造体のフィールド書込みの構文(#33)。または不変の構造体で書く規約。
-4. Host ABIの具体的な名前・戻り値の表現(負の値か、`Result` を返す組込みを許すか)。現在の「組込みは単純な値だけ」という制約の緩和の要否。
-5. 固定点の検査をCIに入れるか(時間の予算)。
-6. SH0〜SH4を、既存のマイルストーン(M7の残り、M10〜M13)と並行して進めるか、M13の後にまとめて進めるか。
-7. Rubyのシードなしで、`.lbc` だけを成果物として配布する場合の信頼(自己コンパイラの信頼問題)をどう扱うか。この仕様はC0を常に再生成可能な基準として残す前提。
+解決済み(ADR 0065、暫定。覆せる):
+- 戻り値の表現と操作の集合(`Int` と取り出し関数、fd 操作と `host_args` だけ)。
+- 固定点の検査をCIに入れるか: SH3が動いて時間を計測してから決める。それまでCIに入れない。
+- SH0〜SH4の進め方: SH0〜SH3は並行、SH4は M13 の後。
+- 成果物の信頼: C0を常に基準として残し、`.lbc` の種はコミットしない。固定点の一致と C0 との差分テストの両方を完了条件にする。
+- (ADR 0058)Std::Collections、(ADR 0057)Bytes/String のAPI。
+
+未決:
+1. 構造体のフィールド書込みの構文(#33)。または不変の構造体で書く規約。
+2. `luma exec` の引数の渡し方(`--` の後)の詳細。利用者向けのCLIの変更なので、SH0 の実装 Issue の受け入れ条件で確認する。
+3. 型パラメータ制約(#36)、既定メソッドと継承(#37)。`copy` の前提。
+4. 閉じた後の `read`・`write` の動作(ADR 0064 で未決)。`File` 型の実装で決める。
+5. 保留中の値(`host_take_*`)の寿命と、タスク間の共有(M10の前に再確認する)。
+6. この文書(v0.2)の承認。
