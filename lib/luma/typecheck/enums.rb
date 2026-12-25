@@ -46,6 +46,7 @@ module Luma
         fail_at("LUMA-T044", "constructor '#{node.name}' does not take a block", node.span) if decl && node.block
         return check_ctor_call(node, decl, expected) if decl
         return check_block_invoke(node) if block_local?(node.name)
+        return check_map_new(node) if map_constructor?(node)
 
         check_call(node)
       end

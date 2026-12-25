@@ -6,6 +6,7 @@ require_relative "compiler/statements"
 require_relative "compiler/text"
 require_relative "compiler/structs"
 require_relative "compiler/arrays"
+require_relative "compiler/maps"
 require_relative "compiler/enums"
 require_relative "compiler/blocks"
 require_relative "compiler/slots"
@@ -20,6 +21,7 @@ module Luma
     include Text
     include Structs
     include Arrays
+    include Maps
     include Enums
     include Blocks
     include Slots
@@ -37,6 +39,7 @@ module Luma
       @spans = []
       @functions = []
       @array_types = []
+      @map_types = []
       @block_types = []
       @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
       @enum_types = enum_types(typed.enums || [])
@@ -53,7 +56,8 @@ module Luma
     def program(top_locals)
       Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans,
                             functions: @functions, top_locals: top_locals, structs: @struct_types,
-                            array_types: @array_types, enums: @enum_types, block_types: @block_types)
+                            array_types: @array_types, map_types: @map_types, enums: @enum_types,
+                            block_types: @block_types)
     end
 
     def compile_expression(typed)

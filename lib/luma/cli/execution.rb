@@ -46,7 +46,7 @@ module Luma
         heap.stats.cycles.each_with_index { |cycle, i| @stderr.puts("gc[#{i}]: #{cycle}") }
       end
 
-      def format_value(value) = value.is_a?(Array) ? Builtins.show(value) : display_value(value)
+      def format_value(value) = value.is_a?(Array) || value.is_a?(Hash) ? Builtins.show(value) : display_value(value)
 
       # 診断のSpanが指すファイル(requireで読み込んだものを含む)。分からなければ既定の入口ソース。
       def source_for(diagnostic, default)

@@ -23,6 +23,26 @@ module LbcHelpers
     # ARRAY_POP(ADR 0059)。`len` は既存の ARRAY_LEN。
     array_pop: "def main: Int\n  xs = [1, 2, 3]\n  case xs.pop()\n  in Some(v)\n    v * 10 + xs.len()\n  " \
                "in None\n    0\n  end\nend\n",
+    # NEW_MAP・MAP_SET・MAP_GET・MAP_HAS・MAP_REMOVE・MAP_LEN・MAP_KEYS(ADR 0061)。
+    maps: <<~LUMA,
+      def main: Int
+        m = Map[String, Int]()
+        m.set("a", 1)
+        m.set("b", 2)
+        m.remove("a")
+        ks = m.keys()
+        case m.get(ks[0])
+        in Some(v)
+          if m.has("b")
+            v + m.len()
+          else
+            0
+          end
+        in None
+          0
+        end
+      end
+    LUMA
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
     blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)
@@ -72,7 +92,7 @@ module LbcHelpers
     [program, src, Luma::Bytecode::Serializer.dump(program, source: src)]
   end
 
-  TABLES = %i[instructions spans functions structs enums array_types block_types top_locals].freeze
+  TABLES = %i[instructions spans functions structs enums array_types map_types block_types top_locals].freeze
 
   # 構造・型まで含めて等しいか(1 と true、String と Bytes を区別する)。
   def same_program?(left, right)

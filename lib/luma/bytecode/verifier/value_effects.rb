@@ -32,7 +32,7 @@ module Luma
 
         # 構造体・配列・列挙型・関数型は参照や閉包なので、==/!= で比較しない(ADR 0013・0017・0018・0021)。
         def opaque_type?(type)
-          struct_type?(type) || Types.array?(type) || enum_type?(type) || Types.function?(type)
+          struct_type?(type) || Types.array?(type) || Types.map?(type) || enum_type?(type) || Types.function?(type)
         end
       end
     end

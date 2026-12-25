@@ -41,7 +41,8 @@ module Luma
         # 構造体表・配列型表・列挙型表・ブロック型表。
         def decode_type_tables(document)
           { structs: list(document, "structs").each_with_index.map { |h, i| decode_struct(h, i) },
-            array_types: decode_array_types(document), enums: decode_enums(document),
+            array_types: decode_array_types(document), map_types: decode_map_types(document),
+            enums: decode_enums(document),
             block_types: decode_block_types(document) }
         end
 

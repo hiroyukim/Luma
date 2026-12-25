@@ -59,6 +59,7 @@ module Luma
       case value
       when String then value.inspect
       when Array then "[#{value.map { |element| show(element) }.join(', ')}]"
+      when Hash then "Map{#{value.map { |key, item| "#{show(key)} => #{show(item)}" }.join(', ')}}" # 挿入順(ADR 0061)
       when UNIT then "()"
       else value.to_s
       end

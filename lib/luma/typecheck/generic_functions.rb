@@ -38,7 +38,7 @@ module Luma
       def register_generic_functions(defs)
         defs.each do |definition|
           check_generic_params(definition)
-          if @functions.key?(definition.name) || @generic_fns.key?(definition.name)
+          if @functions.key?(definition.name) || @generic_fns.key?(definition.name) || definition.name == Types::MAP
             fail_at("LUMA-T005", "function '#{definition.name}' is already defined", definition.span)
           end
           @generic_fns[definition.name] = definition

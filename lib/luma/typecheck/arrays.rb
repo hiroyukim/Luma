@@ -79,8 +79,11 @@ module Luma
         object = check_expr(node.object)
         return check_impl_call(node, object) if @methods.key?(object.type.to_s) # 実装を持つ型(ADR 0026)
 
+        return check_map_method(node, object) if Types.map?(object.type) # ADR 0058 決定2・0061
+
         unless Types.array?(object.type)
-          fail_at("LUMA-T001", "method '#{node.name}' needs an Array value, got #{object.type}", node.object.span)
+          fail_at("LUMA-T001", "method '#{node.name}' needs an Array or Map value, got #{object.type}",
+                  node.object.span)
         end
         check_array_method(node, object)
       end

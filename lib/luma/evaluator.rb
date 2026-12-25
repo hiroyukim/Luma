@@ -5,6 +5,7 @@ require_relative "execution_result"
 require_relative "entry"
 require_relative "evaluator/statements"
 require_relative "evaluator/arrays"
+require_relative "evaluator/maps"
 require_relative "evaluator/enums"
 require_relative "evaluator/defers"
 require_relative "evaluator/blocks"
@@ -16,6 +17,7 @@ module Luma
   class Evaluator
     include Statements
     include Arrays
+    include Maps
     include Enums
     include Defers
     include Blocks

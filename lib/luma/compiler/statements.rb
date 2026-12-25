@@ -22,6 +22,7 @@ module Luma
 
       def emit_call(typed)
         return emit_block_invoke(typed) if typed.node.is_a?(AST::BlockInvoke)
+        return emit_map_new(typed) if typed.node.name == Types::MAP # `Map[K, V]()`(ADR 0061)
 
         variant = variant_for(typed)
         return emit_variant_call(typed, variant) if variant

@@ -17,8 +17,12 @@ module Luma
         case node
         when AST::ArrayLit then emit(:NEW_ARRAY, [array_type_index(typed.type), typed.children.length], node.span)
         when AST::Index then emit(:INDEX_GET, nil, node.span)
-        else emit_array_method(typed)
+        else emit_method(typed)
         end
+      end
+
+      def emit_method(typed)
+        Types.map?(typed.children.first.type) ? emit_map_method(typed) : emit_array_method(typed)
       end
 
       # `pop` の結果型 Option[T] は列挙型表の添字をオペランドにする(ADR 0059)。ほかは対象と引数だけで足りる。

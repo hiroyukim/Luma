@@ -65,6 +65,7 @@ module Luma
         name = type_ref.name
         return resolve_type_param(type_ref) if @tparams&.key?(name)
         return resolve_array_type(type_ref) if name == "Array"
+        return resolve_map_type(type_ref) if name == "Map"
         return resolve_applied(@templates.fetch(name), type_ref) if @templates.key?(name)
 
         resolve_plain_type(type_ref)

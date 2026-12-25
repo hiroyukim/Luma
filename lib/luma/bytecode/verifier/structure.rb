@@ -3,6 +3,7 @@
 require_relative "operands"
 require_relative "struct_table"
 require_relative "array_table"
+require_relative "map_table"
 require_relative "enum_table"
 require_relative "defer_table"
 require_relative "block_table"
@@ -30,6 +31,7 @@ module Luma
         include Operands
         include StructTable
         include ArrayTable
+        include MapTable
         include EnumTable
         include DeferTable
         include BlockTable
@@ -53,7 +55,9 @@ module Luma
           BYTES_TO_ARRAY: [nil, 1, 1], HOST_WRITE: [nil, 1, 1], HOST_READ: [nil, 1, 1], HOST_TAKE: [nil, 1, 1],
           HOST_ERROR: [nil, 1, 1],
           MAKE_BLOCK: [:block, 0, 1], BLOCK_END: [nil, 0, 0], CALL_BLOCK: [:call_block, nil, 1], ARRAY_LEN: [nil, 1, 1],
-          ARRAY_POP: [:enum, 1, 1]
+          ARRAY_POP: [:enum, 1, 1],
+          NEW_MAP: [:map, 0, 1], MAP_SET: [nil, 3, 1], MAP_GET: [:enum, 2, 1], MAP_HAS: [nil, 2, 1],
+          MAP_REMOVE: [nil, 2, 1], MAP_LEN: [nil, 1, 1], MAP_KEYS: [nil, 1, 1]
         }.freeze
 
         def initialize(program)
@@ -69,6 +73,7 @@ module Luma
           check_struct_table
           check_enum_variants
           check_array_table
+          check_map_table
           check_block_table
           check_function_table
           regions = build_regions

@@ -5,6 +5,7 @@ module Luma
     # 文字列の連結(ADR 0012)と構造体命令(ADR 0013)。VMが使う。
     module ValueOps
       include ArrayOps
+      include MapOps
 
       ENUM_OPCODES = %i[NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
@@ -41,6 +42,7 @@ module Luma
       def compound_op(program, ins, index)
         return struct_op(program, ins) if %i[NEW_STRUCT GET_FIELD].include?(ins.opcode)
         return enum_op(program, ins, program.spans[index]) if ENUM_OPCODES.include?(ins.opcode)
+        return map_op(program, ins) if MapOps::OPCODES.include?(ins.opcode)
 
         array_op(program, ins, program.spans[index])
       end

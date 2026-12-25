@@ -5,6 +5,7 @@ require_relative "typecheck/statements"
 require_relative "typecheck/expressions"
 require_relative "typecheck/structs"
 require_relative "typecheck/arrays"
+require_relative "typecheck/maps"
 require_relative "typecheck/generics"
 require_relative "typecheck/instantiation"
 require_relative "typecheck/inference"
@@ -30,6 +31,7 @@ module Luma
 
     include Structs
     include Arrays
+    include Maps
     include Enums
     include GenericFunctions
     include Patterns
@@ -76,7 +78,9 @@ module Luma
     # 関数は前方参照・再帰を許すため、本体より先にシグネチャを集める。
     def collect_signatures(defs)
       defs.each_with_object(builtin_signatures) do |d, table|
-        fail_at("LUMA-T005", "function '#{d.name}' is already defined", d.span) if table.key?(d.name)
+        if table.key?(d.name) || d.name == Types::MAP
+          fail_at("LUMA-T005", "function '#{d.name}' is already defined or is a built-in type name", d.span)
+        end
         params = resolve_param_types(d)
         table[d.name] = Signature.new(params, resolve_type(d.return_type))
       end

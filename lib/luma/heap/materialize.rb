@@ -23,7 +23,14 @@ module Luma
 
       private
 
+      # Mapは挿入順を保った Ruby の Hash になる(キーは Int・Bool・String)。
+      def materialize_map(object, path)
+        object.payload.each_value.to_h { |key, value| [materialize(key, path), materialize(value, path)] }
+      end
+
       def materialize_container(object, path)
+        return materialize_map(object, path) if object.kind == :map
+
         elements = object.fields.map { |f| materialize(f, path) }
         case object.kind
         when :array then elements
