@@ -1,0 +1,43 @@
+# Reader・Writer・Closer の契約(ADR 0056 決定3〜5、ADR 0064)。部分write・進捗0・EOFと失敗の区別を見る。
+require "std/io"
+require "std/bytes"
+require "std/memio"
+
+def show(w: MemWriter, text: String): Unit
+  label = case Std::Mem.write_all(w, to_bytes(text))
+          in Ok(_)
+            "ok"
+          in Err(e)
+            case e.kind
+            in WriteZero
+              "WriteZero"
+            else
+              "other"
+            end
+          end
+  puts("#{label} calls=#{Std::Mem.calls(w)} bytes=#{byte_length(Std::Mem.contents(w))}")
+end
+
+def main: Unit
+  # 1回に2バイトまでしか受け付けない(部分write)。5バイトは3回の write で書ききる。
+  show(Std::Mem.writer(2, 0 - 1), "hello")
+  # 進捗0: 最初の write で WriteZero にする(無限反復しない)。
+  show(Std::Mem.writer(0, 0 - 1), "hello")
+  # 読み側: EOF は Ok(None)(失敗ではない)。1回に1バイトずつ返す部分read。
+  r = Std::Mem.reader(to_bytes("ab"), 1, 0 - 1)
+  case Std::Mem.read_all(r)
+  in Ok(b)
+    puts("read #{byte_length(b)} bytes")
+  in Err(_)
+    puts("read failed")
+  end
+  # Closer: 2回目の close は Err(Closed)。
+  w = Std::Mem.writer(1, 0 - 1)
+  Std::Mem.close_quietly(w)
+  case w.close()
+  in Ok(_)
+    puts("closed again: ok")
+  in Err(_)
+    puts("closed again: Err(Closed)")
+  end
+end
