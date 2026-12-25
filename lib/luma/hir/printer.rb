@@ -108,7 +108,24 @@ module Luma
         when Index then ["index", [expr.array, expr.index]]
         when ArrayPush then ["array_push", [expr.array, expr.value]]
         when ArraySet then ["array_set", [expr.array, expr.index, expr.value]]
+        else describe_block(expr)
         end
+      end
+
+      # doブロック(ADR 0052)。ブロックの中だけのローカルの名前は、ここで引けるようにする。
+      def describe_block(expr)
+        case expr
+        when DoBlock
+          params = block_names(expr, expr.params)
+          ["do_block(params: #{params}, captures: #{block_names(expr, expr.captures)})", [expr.body]]
+        when BlockCall then ["block_call(#{local_text(expr.block)})", expr.arguments]
+        when Each then ["each", [expr.array, expr.block]]
+        end
+      end
+
+      def block_names(block, symbols)
+        @names = @names.merge(block.locals.to_h { |local| [local.symbol, local] })
+        symbols.map { |symbol| local_text(symbol) }.join(", ")
       end
     end
   end

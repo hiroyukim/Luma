@@ -62,15 +62,12 @@ class IRDeferCLIM8Test < Minitest::Test
     end
   end
 
-  def test_out_of_scope_syntax_is_still_rejected_with_h001
+  # do ブロックは Issue #40(ADR 0052)でMIR化した。範囲外のH001は、他の構文(ir_block_cli_m8_test.rb)で検査する。
+  def test_do_blocks_are_now_accepted
     Dir.mktmpdir do |dir|
       path = File.join(dir, "block.lm")
       File.write(path, "def main: Int\n  sum = 0\n  a = [1]\n  a.each do |v|\n    sum = sum + v\n  end\n  sum\nend\n")
-      [["hir", path], ["ir", path], ["run", path, "--via", "mir"]].each do |args|
-        out, err, code = run_luma(*args)
-        assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/block\.lm:4:3: error\[LUMA-H001\]/, err)
-      end
+      assert_equal ["1\n", "", 0], run_luma("run", path, "--via", "mir")
     end
   end
 end

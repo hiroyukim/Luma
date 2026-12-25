@@ -74,7 +74,7 @@ class IRModuleCLIM8Test < Minitest::Test
   end
 
   def test_h001_in_a_library_names_the_library_file
-    lib = "def bad: Int\n  a = [1]\n  a.each do |v|\n    b = v\n  end\n  1\nend\n"
+    lib = "def bad: Int\n  a = [1]\n  a.each do |v|\n    host_write_line(\"x\")\n  end\n  1\nend\n"
     with_project("main.lm" => "require \"lib\"\ndef main: Int\n  1\nend\n", "lib.lm" => lib) do |dir|
       out, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal [2, ""], [code, out]

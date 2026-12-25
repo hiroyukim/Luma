@@ -14,6 +14,7 @@ module Luma
           case instruction
           when DeferPush then "defer_push #{instruction.name}##{instruction.callee}(#{arguments_text(instruction)})"
           when ResourceOp then "resource_op #{instruction.op} #{instruction.source}"
+          else block_text(instruction)
           end
         end
       end

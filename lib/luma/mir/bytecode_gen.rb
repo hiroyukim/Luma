@@ -3,6 +3,7 @@
 require_relative "bytecode_terminators"
 require_relative "bytecode_heap"
 require_relative "bytecode_defers"
+require_relative "bytecode_blocks"
 
 module Luma
   module MIR
@@ -14,6 +15,7 @@ module Luma
       include Terminators
       include HeapOps
       include Defers
+      include Blocks
 
       OPCODES = {
         add: :ADD, sub: :SUB, mul: :MUL, div: :DIV, rem: :REM,
@@ -44,6 +46,8 @@ module Luma
         @enum_ids = types.enum_ids
         @spans = []
         @defer_exits = nil
+        @block_exits = nil
+        @block_types = []
       end
 
       # SSAのphiは、辺上のコピーへ戻す(設計書6節、ADR 0028 第5節)。先にcritical edgeを分割しておく。

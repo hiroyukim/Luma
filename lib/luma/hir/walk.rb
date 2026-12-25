@@ -51,6 +51,7 @@ module Luma
         when LocalGet
           exposed << node.symbol unless assigned.include?(node.symbol)
           assigned
+        when BlockCall, DoBlock then visit_closure(node, assigned, exposed)
         when LocalSet then visit(node.value, assigned, exposed) | [node.symbol]
         when If then visit_if(node, assigned, exposed)
         when While
@@ -61,6 +62,18 @@ module Luma
         when Case then visit_case(node, assigned, exposed)
         else visit_children(node, assigned, exposed)
         end
+      end
+
+      # `block(x)` は、関数型のローカル(閉包)を読み、その後に引数を評価する。doブロックは何度でも・一度も動かないかもしれないので、
+      # 本体の代入は外へ出さない(引数は本体の中で代入済み)。
+      def visit_closure(node, assigned, exposed)
+        if node.is_a?(DoBlock)
+          visit(node.body, assigned | node.params, exposed)
+          return assigned
+        end
+
+        exposed << node.block unless assigned.include?(node.block)
+        node.arguments.reduce(assigned) { |current, argument| visit(argument, current, exposed) }
       end
 
       def visit_if(node, assigned, exposed)

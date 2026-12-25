@@ -110,10 +110,13 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-M016 | MIR検証 | 列挙型のコンストラクタ・payloadの不一致: `NewVariant` のpayloadの個数・型が宣言と違う、`NewVariant`/`IsVariant`/`VariantField` の `variant` が範囲外・`constructor` が宣言の名前と違う、`VariantField` の添字が範囲外・結果の型がpayloadの型と違う(ADR 0039)。対象が列挙型でない・`NewVariant` の結果型が列挙型でないのは M013。`IsVariant` の結果がBoolでないのは M008 |
 | LUMA-M017 | MIR検証 | `DeferPush` の不一致: 呼出し先が無い・`defer_body` の関数でない、引数の個数・型が本体の仮引数と違う、登録の結果や本体の戻り型がUnitでない(ADR 0048・0049)。コンパイラの内部不変条件で、利用者のプログラムの誤りでは起きないはず |
 | LUMA-M018 | MIR検証 | deferの本体の関数を `Call` で呼ぶ、または本体の中に `DeferPush`(deferのネストは T029 で拒否済み)(ADR 0048・0049) |
+| LUMA-M019 | MIR検証 | `MakeBlock` の不一致: 呼出し先が `block_body` の関数でない、結果の型が、本体の仮引数と戻り型から決まる関数型(`Fn[...]`)と違う(ADR 0052)。コンパイラの内部不変条件 |
+| LUMA-M020 | MIR検証 | `CallBlock` の不一致: 閉包の値が関数型でない、引数の個数・型が関数型と違う、結果の型が関数型の戻り型と違う(ADR 0052)。コンパイラの内部不変条件 |
+| LUMA-M021 | MIR検証 | `block_body` の関数の誤用: `Call` で呼ぶ、`defer_body` と兼ねる、共有するローカル(`captures`)が本体のローカルに無い、本体でない関数が `captures` を持つ(ADR 0052)。配列の長さ `ArrayLen` の型の不一致は M013(対象が配列でない)・M008(結果がIntでない) |
 
 L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッセージが正。ここでは区分のみ示す。
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。
 重大度はerror。ただし `LUMA-W` で始まるcodeは警告(severity warning)で、実行を止めない。診断はstderr、終了コードはコンパイル・検証不正2、trap 1。
 警告は `file.lm:行:列: warning[LUMA-W002]: ...` の形でstderrに出し、続けて実行する(`run` と `build`)。
 
-e-graph(M9、ADR 0031・0032)は、利用者向けの新しい診断codeを持たない。探索の上限(ノード数・反復数・時間)による打切りは診断ではなく、`luma ir --egraph` の最適化ログの `search-stopped` 項目と `extract` 項目の理由に出る(誤コンパイルではなく「探索を終了した」だけで、結果は元のまま、または打切りまでに得た正しい等式による)。書き戻し後のMIRが検証に通らないのは実装バグで、既存の `LUMA-M001`〜`M013` で報告する。
+e-graph(M9、ADR 0031・0032)は、利用者向けの新しい診断codeを持たない。探索の上限(ノード数・反復数・時間)による打切りは診断ではなく、`luma ir --egraph` の最適化ログの `search-stopped` 項目と `extract` 項目の理由に出る(誤コンパイルではなく「探索を終了した」だけで、結果は元のまま、または打切りまでに得た正しい等式による)。書き戻し後のMIRが検証に通らないのは実装バグで、既存の `LUMA-M001`〜`M021` で報告する。

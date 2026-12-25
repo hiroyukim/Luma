@@ -22,10 +22,11 @@ module Luma
           Index.new(array: array, index: index, type: type, span: typed.node.span)
         end
 
-        # `push`/`set` だけ(型検査が名前と個数を検査済み)。ブロック付き(each)は `do` ブロックなので未対応。
+        # `push`/`set`/`each`(型検査が名前と個数・ブロックの有無を検査済み)。`each` はdoブロック付き(ADR 0052)。
         def lower_array_method(typed, type)
           node = typed.node
-          unsupported!("method call with a block", node.span) if node.block
+          return lower_each(typed, type) if node.name == "each"
+
           array, *arguments = lower_all(typed.children)
           case node.name
           when "push" then ArrayPush.new(array: array, value: arguments.first, type: type, span: node.span)

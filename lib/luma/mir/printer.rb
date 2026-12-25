@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require_relative "printer_blocks"
 require_relative "printer_defers"
 
 module Luma
@@ -8,6 +9,7 @@ module Luma
     # 例: `v2 = binary add v0, v1 : Int`、`branch v3, bb1, bb2`、`trap division-by-zero (/)`。
     class Printer
       include DeferText
+      include BlockText
 
       def print(program)
         @types = program.types
@@ -31,8 +33,8 @@ module Luma
         ret = @types.display_name(function.return_type)
         ssa = function.form == :ssa
         ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}#{' [ssa]' if ssa}" \
-         "#{' [defer-body]' if function.defer_body}",
-         *(ssa ? [] : [locals_line(function)]),
+         "#{' [defer-body]' if function.defer_body}#{' [block-body]' if function.block_body}",
+         *locals_lines(function, ssa),
          *function.blocks.flat_map { |block| block_lines(block, block.id == function.entry) }]
       end
 

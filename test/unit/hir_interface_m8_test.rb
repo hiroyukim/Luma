@@ -89,11 +89,12 @@ class HIRInterfaceM8Test < Minitest::Test
     assert_equal text.index("data: Bytes"), diagnostic.primary_span.start_byte
   end
 
-  def test_a_method_with_a_block_is_still_h001
+  # Issue #40(ADR 0052)で、doブロックは対象になった(implのメソッドの中でも下げられる)。
+  def test_a_method_with_a_block_is_now_lowered
     text = "interface I\n  def a: Int\nend\nstruct S\n  xs: Array[Int]\nend\n" \
            "impl I for S\n  def a: Int\n    s = 0\n    self.xs.each do |v|\n      s = s + v\n    end\n    s\n  end\n" \
            "end\ndef main: Int\n  1\nend\n"
-    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
+    assert find_node(hir(text).functions.find { |f| f.name.end_with?("a") }.body, Luma::HIR::Each)
   end
 
   # 前段(型検査)の診断はH001にすり替わらない: 未実装メソッド(T064)・曖昧な呼出し(T066)。

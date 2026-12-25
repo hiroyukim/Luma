@@ -71,10 +71,9 @@ class HIRArrayM8Test < Minitest::Test
     assert_match(/index : Int\(t0\)/, out)
   end
 
-  # 範囲外は引き続き H001(黙って成功させない)。
-  def test_each_block_is_rejected_at_the_call
-    text = EACH_BLOCK
-    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
+  # Issue #40(ADR 0052)で、each のdoブロックはHIRのEachになる(hir_block_m8_test.rb が詳しく検査する)。
+  def test_each_block_is_lowered_to_an_each_node
+    assert find_node(hir(EACH_BLOCK).functions.first.body, Luma::HIR::Each)
   end
 
   def test_array_of_bytes_is_rejected

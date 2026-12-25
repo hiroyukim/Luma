@@ -5,12 +5,13 @@ require_relative "lowering_arrays"
 require_relative "lowering_structs"
 require_relative "lowering_enums"
 require_relative "lowering_defers"
+require_relative "lowering_blocks"
 
 module Luma
   module HIR
     # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)・構造体(ADR 0035)・
-    # 列挙型と case/in(Option/Resultを含む。ADR 0039。`try` はADR 0041。`defer` はADR 0048)、ローカル、算術・比較・短絡、if/while、
-    # トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
+    # 列挙型と case/in(Option/Resultを含む。ADR 0039。`try` はADR 0041。`defer` はADR 0048)、doブロックと `each`(ADR 0052)、
+    # ローカル、算術・比較・短絡、if/while、トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
     # 型検査済みの入力を前提にするので、型の食い違いはここでは検査しない。
     class Lowering
       include Statements
@@ -18,6 +19,7 @@ module Luma
       include Structs
       include Enums
       include Defers
+      include Blocks
 
       BINARY = {
         AST::Add => :add, AST::Sub => :sub, AST::Mul => :mul, AST::Div => :div, AST::Rem => :rem,

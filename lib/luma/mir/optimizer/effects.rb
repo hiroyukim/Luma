@@ -18,6 +18,9 @@ module Luma
       #   ように保守的に倒す。reads_state は消す・動かさない判断のうち「消す」を妨げない)。書込み命令は言語に無い。
       # - 列挙型(ADR 0039・0040): NewVariant は割当てだけ(未使用なら消せる)。IsVariant はtrapしない読み(reads_state。不変だが FieldGet と同じ
       #   保守的な分類)で、未使用なら消せる。VariantField は別の変種に対しtrap(R004)しうるので may_trap で、結果が未使用でも消さない。
+      # - doブロック(ADR 0052): MakeBlock は閉包を作るだけ(本体は実行しない。未使用なら消せる)。CallBlock は Call と同じ(本体の中の
+      #   trap・状態の書換え・Host操作を含みうるので、消さず、動かさない)。ArrayLen は可変な配列の長さを読む(trapしない)。
+      #   ブロックが書き換える共有ローカルはSSAの値にならず、LoadLocal/StoreLocalとして残る(順序は変わらない)。
       # - io: Host(ファイル・時計・ネットワーク・プロセス・出力)に触れる。
       # - allocates: ヒープにオブジェクトを割り当てる。割当ては、trapせず、状態もHostも書かず、言語から同一性を観察
       #   できない(Stringに ==・参照比較は無い)。観察できるのはGC統計だけなので、結果が未使用なら削除してよい。
@@ -56,7 +59,8 @@ module Luma
           NewStruct => ALLOCATES, FieldGet => PURE.with(reads_state: true),
           NewVariant => ALLOCATES, IsVariant => PURE.with(reads_state: true),
           VariantField => PURE.with(may_trap: true, reads_state: true),
-          DeferPush => DEFER, ResourceOp => RESOURCE
+          DeferPush => DEFER, ResourceOp => RESOURCE,
+          MakeBlock => ALLOCATES, CallBlock => CALL, ArrayLen => PURE.with(reads_state: true)
         }.freeze
 
         DIVISION = %i[div rem].freeze

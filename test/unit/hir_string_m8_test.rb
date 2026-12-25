@@ -76,9 +76,8 @@ class HIRStringM8Test < Minitest::Test
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 
-  def test_host_output_builtins_and_each_blocks_are_still_rejected
-    ["def main: Int\n  host_write_line(\"x\")\n  1\nend\n", EACH_BLOCK].each do |text|
-      assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code, text
-    end
+  def test_host_output_builtins_are_still_rejected
+    text = "def main: Int\n  host_write_line(\"x\")\n  1\nend\n"
+    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code, text
   end
 end

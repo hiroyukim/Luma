@@ -24,6 +24,10 @@ module Luma
             fail_block(block, "LUMA-M018", "call to the defer body #{callee.name}; only defer_push may register it",
                        instruction)
           end
+          if callee.block_body
+            fail_block(block, "LUMA-M021", "call to the block body #{callee.name}; only make_block creates its closure",
+                       instruction)
+          end
           check_arity(block, instruction, callee)
           check_argument_types(block, instruction, callee, "LUMA-M008")
         end

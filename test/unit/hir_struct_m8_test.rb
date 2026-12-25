@@ -121,9 +121,10 @@ class HIRStructM8Test < Minitest::Test
     assert hir("#{InterfacePrograms::SHAPE}#{InterfacePrograms::RECT}def main: Int\n  1\nend\n")
   end
 
-  def test_each_block_over_a_struct_field_array_is_rejected
+  # Issue #40(ADR 0052)で、doブロックは対象になった。
+  def test_each_block_over_a_struct_field_array_is_now_lowered
     text = "#{M8StructPrograms::BAG}def main: Int\n  b = Bag.new(items: [1], tag: \"t\")\n  s = 0\n  " \
            "b.items.each do |v|\n    s = s + v\n  end\n  s\nend\n"
-    reject(text)
+    assert find_node(hir(text).functions.find { |f| f.name == "main" }.body, Luma::HIR::Each)
   end
 end
