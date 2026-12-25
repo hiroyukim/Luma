@@ -1,6 +1,6 @@
 # ADR 0049: deferのMIR検証・分類とHost資源組込みの範囲(Issue #39)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち)。根拠は設計書3.4・6節(副作用の分類 may_trap / reads_state / writes_state / io)・7節(明示的close/defer)、CLAUDE.md 第7節(最適化は評価順・副作用・trapを保存する)、ADR 0020・0030・0040・0048。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。性能: 固定ワークロード比1.00、examples比1.03)。根拠は設計書3.4・6節(副作用の分類 may_trap / reads_state / writes_state / io)・7節(明示的close/defer)、CLAUDE.md 第7節(最適化は評価順・副作用・trapを保存する)、ADR 0020・0030・0040・0048。
 
 ## 範囲
 ADR 0048(`defer` のMIR化)の検証器・最適化器の分類と、Hostを使う組込みのうちHIRが受ける最小の範囲を決める。
