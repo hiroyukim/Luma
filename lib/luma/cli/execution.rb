@@ -6,6 +6,28 @@ module Luma
     module Execution
       private
 
+      # `--` の後ろをプログラムの引数にする(`host_args` の値、ADR 0067)。`--` の後ろは、`--` や `-` で始まる値も含めて
+      # CLIのオプションとして解釈しない。UTF-8として不正な引数は LUMA-C001 で拒否する(終了コード2)。
+      # オプションの解析より先に呼ぶこと。成功なら nil、拒否したら終了コードを返す。
+      def take_program_args
+        index = @argv.index("--")
+        return nil unless index
+
+        args = @argv.slice!(index..).drop(1).map { |arg| arg.dup.force_encoding(Encoding::UTF_8) }
+        bad = args.index { |arg| !arg.valid_encoding? }
+        return reject_program_arg(bad) if bad
+
+        @program_args = args.map(&:freeze)
+        nil
+      end
+
+      def reject_program_arg(index)
+        diagnostic = Diagnostic.new(code: "LUMA-C001", primary_span: nil,
+                                    message: "argument #{index + 1} after '--' is not valid UTF-8")
+        @stderr.puts(diagnostic.format(nil))
+        2
+      end
+
       def finish_run(source, program, trace: false, gc_stress: false, gc_stats: false)
         result, heap = execute(program, trace, gc_stress)
         print_gc_stats(heap) if gc_stats
@@ -38,7 +60,8 @@ module Luma
       def execute(program, trace, gc_stress)
         vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress), console: Host::Console.new(@stdout),
                     text_files: Host::TextFiles.new(@fs),
-                    fds: Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs))
+                    fds: Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs,
+                                       args: @program_args))
         [vm.run(program), vm.heap]
       end
 
