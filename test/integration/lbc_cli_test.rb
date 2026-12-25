@@ -15,10 +15,12 @@ class LbcCLITest < Minitest::Test
         src = File.join(dir, "p.lm")
         lbc = File.join(dir, "p.lbc")
         File.write(src, text)
-        run_result = run_luma("run", src)
         build = run_luma("build", src, "-o", lbc)
         assert_equal ["", "", 0], build
-        assert_equal run_result, run_luma("exec", lbc)
+        # exec の診断が指すソースは、.lbc に埋め込んだプロジェクトroot相対パス(self_hosting.md 3節、ADR 0068)。
+        # run は指定したパスをそのまま表示するので、ディレクトリ部分だけを除いて比べる。
+        out, err, code = run_luma("run", src)
+        assert_equal [out, err.gsub("#{dir}/", ""), code], run_luma("exec", lbc)
       end
     end
   end

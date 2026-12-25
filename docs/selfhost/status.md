@@ -1,0 +1,30 @@
+# セルフホストの進み具合(C0の機能ごと)
+
+根拠: `docs/spec/self_hosting.md` 4節・7節、ADR 0065・0068。更新日: 2026-12-25(SH0)。
+「移植済み」は、Luma製コンパイラ(C1)で同じ機能が動き、C0と観察結果が一致した(8節の差分テスト)ことを指す。今は1つも無い。
+
+## C0 のモジュール
+
+| 機能(C0のモジュール) | 状態 | 理由・メモ |
+|---|---|---|
+| Lexer(`lib/luma/lexer*`) | 未移植 | SH2 の対象。Span はUTF-8バイト位置で一致させる。`Std::Text.decode_scalar` は用意済み(ADR 0063) |
+| Parser / AST(`parser*`、`ast*`) | 未移植 | SH2 の対象。不変ASTをLumaの構造体と列挙型で書く。構造体のフィールド書込みは未決(spec 10節の1) |
+| 診断(`diagnostic`、`span`、`source`) | 未移植 | SH2 の対象。code・位置・終了コードをC0と一致させる |
+| Resolver(`resolver*`) | 未移植 | SH3 の対象。`Map` は用意済み(ADR 0061)。MIR対応が未実装(H001) |
+| Loader(`loader`) | 未移植 | SH3 の対象。`File` 型(SH1)が前提 |
+| TypeChecker(`type_checker`、`typecheck/`) | 未移植 | SH3 の対象。サブセットで先行する |
+| Compiler(`compiler*`、AST→バイトコード) | 未移植 | SH3 の対象。既定経路(AST→バイトコード)に合わせる |
+| Verifier(`bytecode/verifier*`) | 未移植 | SH3 の対象 |
+| Serializer(`bytecode/serializer*`、`.lbc` 書出し) | 未移植 | SH3 の対象。決定的な出力(3節)はC0で導入済み(ADR 0068) |
+| HIR / MIR / SSA / 最適化 / e-graph(`hir*`、`mir*`) | 未移植 | SH4 の対象(採用分) |
+| Evaluator(参照評価器) | 未移植(Ruby製のまま) | 基準実装として残す。C1の対象かはSH4で決める |
+| VM(`vm*`) | 未移植(Ruby製のまま) | spec 1節: Luma製VMは範囲外 |
+| Heap / GC(`heap*`) | 未移植(Ruby製のまま) | spec 1節: 実行基盤はRuby |
+| Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067) |
+| CLI(`cli*`) | 未移植 | SH3 以降。引数は `host_args` で受け取る |
+
+## 段階ごとの前提
+
+- SH0(この段階): 決定的な `.lbc`、`exec` がコンパイラ部品を読み込まない検査、`bootstrap/`・`compiler/`・この表。
+- SH1: `File` 型・バッファ・札方式の廃止。未着手。
+- SH2〜SH4: 上の表の「未移植」を、段階ごとに「移植済み」へ更新する。
