@@ -1,0 +1,70 @@
+# Std::Bytes(ADR 0057 決定2・3、ADR 0063)。Bytes は不変のバイト列。組込み5つ(bytes_get など)の名前付きの包みと、
+# 組込みにしない equals・starts_with・index_of(Bytes に == が使えないため、ループで書く)。
+# bytes_slice・bytes_concat はコピー(O(n))。ループの中で concat を繰り返すと O(n^2) になるので、
+# Array[Int] に貯めて from_array で一度に作る。範囲外は組込みのtrap(LUMA-R006・R007)がそのまま伝わる。
+module Std::Bytes
+  def get(b: Bytes, pos: Int): Int
+    bytes_get(b, pos)
+  end
+
+  # start から len バイト(開始位置と長さ。終了位置ではない)。
+  def slice(b: Bytes, start: Int, len: Int): Bytes
+    bytes_slice(b, start, len)
+  end
+
+  def concat(a: Bytes, b: Bytes): Bytes
+    bytes_concat(a, b)
+  end
+
+  def from_array(xs: Array[Int]): Bytes
+    bytes_from_array(xs)
+  end
+
+  def length(b: Bytes): Int
+    byte_length(b)
+  end
+
+  # b の pos 以降が needle で始まるか。範囲を先に確かめるので trap しない(pos は 0 <= pos <= 長さ)。
+  def match_at(b: Bytes, pos: Int, needle: Bytes): Bool
+    n = byte_length(needle)
+    if pos + n > byte_length(b)
+      false
+    else
+      i = 0
+      same = true
+      while same && i < n
+        if bytes_get(b, pos + i) != bytes_get(needle, i)
+          same = false
+        end
+        i = i + 1
+      end
+      same
+    end
+  end
+
+  def equals(a: Bytes, b: Bytes): Bool
+    byte_length(a) == byte_length(b) && match_at(a, 0, b)
+  end
+
+  def starts_with(b: Bytes, prefix: Bytes): Bool
+    match_at(b, 0, prefix)
+  end
+
+  # 最初に見つかる位置。空の needle は Some(0)。見つからなければ None。
+  def index_of(b: Bytes, needle: Bytes): Option[Int]
+    last = byte_length(b) - byte_length(needle)
+    i = 0
+    at = 0 - 1
+    while at < 0 && i <= last
+      if match_at(b, i, needle)
+        at = i
+      end
+      i = i + 1
+    end
+    if at < 0
+      None
+    else
+      Some(at)
+    end
+  end
+end
