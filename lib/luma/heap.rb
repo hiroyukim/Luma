@@ -4,6 +4,7 @@ require_relative "obj_ref"
 require_relative "heap/stats"
 require_relative "heap/arrays"
 require_relative "heap/enums"
+require_relative "heap/materialize"
 require_relative "host/clock"
 
 module Luma
@@ -13,6 +14,7 @@ module Luma
   class Heap
     include Arrays
     include Enums
+    include Materialize
 
     # kind は :string / :bytes / :struct / :array / :enum。payload は文字列の内容・構造体名・enum の [型名, 変種名]。fields はObjRefか即値の列。
     HeapObject = Struct.new(:id, :kind, :payload, :fields, :marked)
@@ -81,18 +83,6 @@ module Luma
     end
 
     def temp_root_count = @temp_roots.length
-
-    # 実行結果などをRubyの値へ戻す。ObjRefはString/Bytes/StructValueになる。
-    def materialize(value)
-      return value unless value.is_a?(ObjRef)
-
-      object = fetch(value)
-      return object.fields.map { |f| materialize(f) } if object.kind == :array
-      return materialize_enum(object) if object.kind == :enum
-      return object.payload if object.kind != :struct
-
-      StructValue.new(object.payload, object.fields.map { |f| materialize(f) })
-    end
 
     def collect
       started = @clock.monotonic_ns

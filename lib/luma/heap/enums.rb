@@ -7,12 +7,6 @@ module Luma
       def allocate_enum(type_name, variant, fields)
         allocate(:enum, payload: [type_name.dup.freeze, variant.dup.freeze].freeze, fields: fields)
       end
-
-      private
-
-      def materialize_enum(object)
-        EnumValue.new(object.payload[0].split("[").first, object.payload[1], object.fields.map { |f| materialize(f) })
-      end
     end
   end
 end

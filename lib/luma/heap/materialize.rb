@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+module Luma
+  class Heap
+    # 実行結果などをRubyの値へ戻す。ObjRefはString/Bytes/StructValue/EnumValue/Arrayになる。
+    module Materialize
+      # 可変Arrayで循環を作れるので、いま展開中のID(再帰の経路上)へ戻る辺は CycleValue にする(ADR 0055)。
+      # 経路で判定するので、循環でない共有(同じ参照が2回現れる)は両方とも展開する。
+      def materialize(value, path = [])
+        return value unless value.is_a?(ObjRef)
+        return CycleValue.new if path.include?(value.id)
+
+        object = fetch(value)
+        return object.payload if %i[string bytes].include?(object.kind)
+
+        path.push(value.id)
+        begin
+          materialize_container(object, path)
+        ensure
+          path.pop
+        end
+      end
+
+      private
+
+      def materialize_container(object, path)
+        elements = object.fields.map { |f| materialize(f, path) }
+        case object.kind
+        when :array then elements
+        when :enum then EnumValue.new(object.payload[0].split("[").first, object.payload[1], elements)
+        else StructValue.new(object.payload, elements)
+        end
+      end
+    end
+  end
+end
