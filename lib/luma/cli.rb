@@ -21,9 +21,9 @@ module Luma
              luma ast <source.lm> [--json]
              luma hir <source.lm>
              luma ir <source.lm> [--ssa|--opt|--egraph]
-             luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp|egraph|egraph-interp] [--trace] [--gc-stress] [--gc-stats]
+             luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp|egraph|egraph-interp] [--trace] [--gc-stress] [--gc-stats] [-- args...]
              luma build <source.lm> -o <program.lbc>
-             luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats]
+             luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats] [-- args...]
              luma disasm <program.lbc>
     TEXT
 
@@ -33,6 +33,7 @@ module Luma
       @stderr = stderr
       @stdin = stdin
       @fs = file_system
+      @program_args = []
     end
 
     def run

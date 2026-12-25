@@ -7,6 +7,9 @@ module Luma
       private
 
       def run_command
+        rejected = take_program_args
+        return rejected if rejected
+
         options = { trace: !@argv.delete("--trace").nil?, gc_stress: !@argv.delete("--gc-stress").nil?,
                     gc_stats: !@argv.delete("--gc-stats").nil? }
         via = take_via

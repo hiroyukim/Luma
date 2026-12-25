@@ -24,6 +24,9 @@ module Luma
 
       # luma exec program.lbc。読込みで必ずVerifierを通す。埋め込まれたソースがあればrunと同じ位置付きで報告する。
       def run_exec
+        rejected = take_program_args
+        return rejected if rejected
+
         options = { trace: !@argv.delete("--trace").nil?, gc_stress: !@argv.delete("--gc-stress").nil?,
                     gc_stats: !@argv.delete("--gc-stats").nil? }
         with_lbc do |program, source|

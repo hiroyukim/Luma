@@ -41,5 +41,19 @@ ruby -Ilib bin/luma run --gc-stress prog.lm  # 同じ結果
 
 ## 実装の制約と次に発展させる点
 - 取り出す対象が無いときは空を返す(暫定、ADR 0066)。fd の状態・向きの違いのコードも暫定。
-- MIR化は未対応(`luma ir` は `LUMA-H001`)。`luma exec` への引数の受け渡し(`host_args` に値を入れる)は別Issue。
+- MIR化は未対応(`luma ir` は `LUMA-H001`)。
 - 次: `File` 型(`Reader`/`Writer`/`Closer` の `impl`)、`read_all`・`write_all`・`read_line`、札方式の廃止(SH1)。
+
+## コマンドライン引数の渡し方(Issue #59、ADR 0067)
+`host_args()` の値は、`luma exec` / `luma run` の `--` の後ろ。プログラム名は含まず、`--` が無ければ空の配列。
+
+```sh
+ruby -Ilib bin/luma build prog.lm -o prog.lbc
+ruby -Ilib bin/luma exec prog.lbc -- a b                # host_args() == ["a", "b"]
+ruby -Ilib bin/luma exec prog.lbc --gc-stress -- --trace -x   # 後ろの --trace・-x は引数。CLIのオプションではない
+ruby -Ilib bin/luma run prog.lm -- 世界                  # run でも同じ規則(暫定)
+```
+- 規則: 最初の `--` で分ける。前はCLIのオプション(`--trace`・`--gc-stress`・`--gc-stats`)、後ろはそのままプログラムへ。引数の解釈(フラグの読み取りなど)はLuma側で行う。
+- 引数は UTF-8 の `String`。不正なバイト列(例: シェルの `$'\xff'`)は `error[LUMA-C001]: argument 1 after '--' is not valid UTF-8` を stderr へ出し、終了コード2。プログラムは動かない。
+- 対応するコード: `CLI::Execution#take_program_args`(分割と検査)、`Host::Fds.new(args:)`(注入)。テスト: `test/integration/exec_args_cli_test.rb`。
+- 制約: `build`・MIR経路への引数は対象外。`exit`・`env` は未対応。

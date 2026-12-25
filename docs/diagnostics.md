@@ -8,6 +8,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-L002 | 字句 | 字句エラー(Lexer) |
 | LUMA-L003 | 字句 | 文字列リテラルまたは `#{` 補間が閉じていない(生の改行を含む)(ADR 0012) |
 | LUMA-L004 | 字句 | 文字列中の未知のエスケープ(ADR 0012) |
+| LUMA-C001 | CLI | `luma exec`・`luma run` の `--` の後の引数が、UTF-8として不正なバイト列(ADR 0067)。位置は無く、`argument N after '--' is not valid UTF-8`(N は1始まり)。終了コード2、プログラムは実行しない |
 | LUMA-P001 | 構文 | 構文エラー(Parser) |
 | LUMA-P002 | 構文 | 構文エラー(Parser) |
 | LUMA-P003 | 構文 | 構文エラー(Parser) |
