@@ -6,7 +6,7 @@ module Std::FS
   def read_text(path: String): Result[String, Error]
     ticket = host_read_text(path)
     if ticket < 0
-      Err(Error.new(message: host_error_message(ticket)))
+      Err(Error.new(kind: Io(Other), message: host_error_message(ticket)))
     else
       Ok(host_take_text(ticket))
     end

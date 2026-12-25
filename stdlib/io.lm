@@ -1,9 +1,14 @@
 # Std::IO(ADR 0025)。puts は組込み host_write_line(Host::Console)の薄い包み。短縮形 `puts(value)` はResolverが
 # この関数へ解決する。値は String だけ(Int などは "#{n}" で文字列にする。制約付きジェネリクスは未導入)。
+# to_error は IoError から Error への明示の変換(ADR 0056 決定2。暗黙の変換は無い)。
 require "std/error"
 
 module Std::IO
   def puts(value: String): Unit
     host_write_line(value)
+  end
+
+  def to_error(e: IoError): Error
+    Error.new(kind: Io(e.kind), message: e.message)
   end
 end
