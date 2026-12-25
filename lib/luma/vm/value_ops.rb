@@ -4,6 +4,8 @@ module Luma
   class VM
     # 文字列の連結(ADR 0012)と構造体命令(ADR 0013)。VMが使う。
     module ValueOps
+      include ArrayOps
+
       ENUM_OPCODES = %i[NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
       private
@@ -40,52 +42,7 @@ module Luma
         return struct_op(program, ins) if %i[NEW_STRUCT GET_FIELD].include?(ins.opcode)
         return enum_op(program, ins, program.spans[index]) if ENUM_OPCODES.include?(ins.opcode)
 
-        array_op(ins, program.spans[index])
-      end
-
-      # 配列命令(ADR 0017)。オペランドは値スタックに残したまま処理し、最後に取り除く。範囲外は命令のSpanでtrap。
-      def array_op(ins, span)
-        case ins.opcode
-        when :NEW_ARRAY then new_array(ins.operand[1])
-        when :INDEX_GET then index_get(span)
-        when :ARRAY_PUSH then array_push
-        when :ARRAY_LEN then push(@heap.fields(@stack.pop).length) # `each` の反復が使う(ADR 0021)
-        else array_set(span)
-        end
-      end
-
-      def new_array(count)
-        ref = @heap.allocate_array(@stack.last(count))
-        @stack.pop(count)
-        push(ref)
-      end
-
-      def index_get(span)
-        array, position = @stack.last(2)
-        element = @heap.fields(array).fetch(checked_position(array, position, span))
-        @stack.pop(2)
-        push(element)
-      end
-
-      def array_push
-        array, value = @stack.last(2)
-        @heap.array_push(array, value)
-        @stack.pop(2)
-        push(UNIT)
-      end
-
-      def array_set(span)
-        array, position, value = @stack.last(3)
-        @heap.array_set(array, checked_position(array, position, span), value)
-        @stack.pop(3)
-        push(UNIT)
-      end
-
-      def checked_position(array, position, span)
-        length = @heap.fields(array).length
-        raise Trap.index_out_of_range(span, position, length) unless position.between?(0, length - 1)
-
-        position
+        array_op(program, ins, program.spans[index])
       end
 
       # 列挙型命令(ADR 0018)。生成は引数の値をn個取り出し、判定と引数の読み出しは値を1個取り出す。

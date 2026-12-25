@@ -3,6 +3,7 @@
 require_relative "int_math"
 require_relative "execution_result"
 require_relative "bytecode/verifier"
+require_relative "vm/array_ops"
 require_relative "vm/value_ops"
 require_relative "vm/gc_roots"
 require_relative "vm/defers"
@@ -38,7 +39,7 @@ module Luma
       ADD: :+, SUB: :-, MUL: :*, EQ: :==, NE: :!=, LT: :<, LE: :<=, GT: :>, GE: :>=
     }.freeze
 
-    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN
+    COMPOUND = %i[NEW_STRUCT GET_FIELD NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN ARRAY_POP
                   NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
     CONTROL = %i[JUMP JUMP_IF_FALSE CALL RETURN RETURN_UNWIND DEFER MAKE_BLOCK CALL_BLOCK BLOCK_END].freeze

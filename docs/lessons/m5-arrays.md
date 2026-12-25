@@ -46,12 +46,35 @@ xs.set(1, 5)                     # 実行時 LUMA-R003(set は拡張しない。
 xs[true]                         # LUMA-T001 添字は Int
 xs = []                          # LUMA-T025 要素型を決められない
 n: Array = [1]                   # LUMA-T024 型引数が無い
-xs.pop()                         # LUMA-T002 未知のメソッド
+xs.size()                        # LUMA-T002 未知のメソッド(長さは `len`、末尾の取り出しは `pop`。下の「M7: len と pop」)
 ```
 手書きのバイトコードで配列型表に未知の要素型を書くと、Verifierが LUMA-V014 で実行前に拒否する。
 
 ## 実装の制約と次に発展させる点
-- 長さを返すAPI、`pop`、スライス、添字代入、配列の比較・表示変換は未対応。走査には長さを別に持つ必要がある(`examples/arrays.lm` は個数 `n` を渡す)。
+- スライス、添字代入(長さ `len` と `pop` は下の追記で対応)、配列の比較・表示変換は未対応。走査には長さを別に持つ必要がある(`examples/arrays.lm` は個数 `n` を渡す)。
 - 添字の `[ ]` とジェネリクスの型適用 `f[Int](x)` の区別は添字側だけ実装した。型適用そのものはジェネリクスの単位。
 - 配列はタスク間で共有できない(コピー境界はM10で決める)。
 - 次は長さAPIを含むコレクションの拡充か、列挙型・`case/in`(M6)。
+
+## 追記(Issue #51、ADR 0058・0059): `len` と `pop`
+解く問題: 走査やバッファに「いまの要素数」と「末尾の取り出し」が要る(個数を別の変数で持ち回らない)。
+
+```
+xs: Array[Int] = []
+xs.push(4)
+xs.push(8)
+xs.len()                         # => 2 (Int)
+xs.pop()                         # => Some(8)  xs は [4] になる
+xs.pop(); xs.pop()               # 2回目で空になり、3回目は None
+```
+- `xs.len(): Int` は要素数。空は 0。
+- `xs.pop(): Option[T]` は末尾を取り除いて `Some` で返す。**空なら `None`** (trapにしない)。空は予期できる失敗なので値で表し、`case/in` で分岐する。添字の範囲外 `xs[i]` は従来どおり trap `LUMA-R003`(プログラムの誤り)。
+
+対応するコード。型検査 `TypeChecker::Arrays` の `METHODS`(`pop` の結果 `Option[T]` はその場で単相化)、評価器 `eval_array_method`、コード生成 `Compiler::Arrays#emit_array_method`、VM `array_pop`、Verifier `ArrayEffects#array_pop`。`len` は `each` が使う既存の `ARRAY_LEN`、`pop` だけ新しい命令 `ARRAY_POP`(オペランドは `Option[T]` の列挙型表の添字)。
+
+```sh
+ruby -Ilib bin/luma run --trace p.lm        # ARRAY_LEN / ARRAY_POP が値スタックに現れる
+ruby -Ilib bin/luma run --gc-stress p.lm    # 同じ結果(取り除いた要素は Some の割当て中も保たれる)
+```
+意図的な失敗例: `xs.len(1)` / `xs.pop(1)` は LUMA-T009、`5.len()` は LUMA-T001、`xs.pop() do ... end` は LUMA-T044。
+制約: `luma ir` / `--via mir` は `len`・`pop` を使うと LUMA-H001(MIR対応は別Issue)。`Map`・`Set`・挿入・削除・部分列は未対応。

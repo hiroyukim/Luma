@@ -52,7 +52,8 @@ module Luma
           DEFER: [:defer, 0, 0], DEFER_END: [nil, 0, 0], RES_OPEN: [nil, 1, 1], RES_CLOSE: [nil, 1, 1],
           BYTES_TO_ARRAY: [nil, 1, 1], HOST_WRITE: [nil, 1, 1], HOST_READ: [nil, 1, 1], HOST_TAKE: [nil, 1, 1],
           HOST_ERROR: [nil, 1, 1],
-          MAKE_BLOCK: [:block, 0, 1], BLOCK_END: [nil, 0, 0], CALL_BLOCK: [:call_block, nil, 1], ARRAY_LEN: [nil, 1, 1]
+          MAKE_BLOCK: [:block, 0, 1], BLOCK_END: [nil, 0, 0], CALL_BLOCK: [:call_block, nil, 1], ARRAY_LEN: [nil, 1, 1],
+          ARRAY_POP: [:enum, 1, 1]
         }.freeze
 
         def initialize(program)

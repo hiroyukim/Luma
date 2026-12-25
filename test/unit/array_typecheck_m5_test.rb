@@ -72,7 +72,8 @@ class ArrayTypecheckM5Test < Minitest::Test
   def test_method_errors
     assert_equal "LUMA-T009", code_of_body("xs = [1]\nxs.push()")
     assert_equal "LUMA-T009", code_of_body("xs = [1]\nxs.set(0)")
-    assert_equal "LUMA-T002", code_of_body("xs = [1]\nxs.pop()")
+    # `pop` は ADR 0058・0059 で定義された。未知のメソッドの例は別の名前にする(仕様の変更による期待値の更新)。
+    assert_equal "LUMA-T002", code_of_body("xs = [1]\nxs.size()")
     assert_equal "LUMA-T001", code_of_body("n = 1\nn.push(1)")
   end
 

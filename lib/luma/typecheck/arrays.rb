@@ -4,8 +4,12 @@ module Luma
   class TypeChecker
     # 配列型・リテラル・添字・メソッド呼出しの検査(ADR 0016 第1節、ADR 0017)。
     module Arrays
-      # メソッド名 => 引数の型の並び(:element は要素型)。どちらも結果は Unit。
-      METHODS = { "push" => %i[element], "set" => %i[Int element] }.freeze
+      # メソッド名 => [引数の型の並び(:element は要素型), 結果の型(:option_of_element は Option[要素型])]。
+      # `len`・`pop` は ADR 0058 決定1(ADR 0059)。`pop` は予期できる失敗(空)を値(None)で返す。
+      METHODS = {
+        "push" => [%i[element], :Unit], "set" => [%i[Int element], :Unit],
+        "len" => [[], :Int], "pop" => [[], :option_of_element]
+      }.freeze
 
       private
 
@@ -84,23 +88,26 @@ module Luma
       def check_array_method(node, object)
         return check_each(node, object) if node.name == "each"
 
-        params = method_params(node, object.type)
+        params, result = array_method_signature(node, object.type)
         fail_at("LUMA-T044", "method '#{node.name}' does not take a block", node.block.span) if node.block
         args = node.arguments.zip(params).map do |arg, type|
           expect_type(check_expr(arg, type), type, "argument of '#{node.name}'")
         end
-        TypedNode.new(node, :Unit, [object, *args])
+        TypedNode.new(node, result, [object, *args])
       end
 
-      # メソッドの引数の型(:element は配列の要素型)。名前と個数の検査もここで行う。
-      def method_params(node, array_type)
-        params = METHODS[node.name]
+      # メソッドの [引数の型, 結果の型](:element は配列の要素型)。名前と個数の検査もここで行う。
+      # 結果の Option[要素型] は、その時点で単相化して列挙型表に載せる(コード生成が表の添字で参照する)。
+      def array_method_signature(node, array_type)
+        params, result = METHODS[node.name]
         fail_at("LUMA-T002", "undefined method '#{node.name}' for #{array_type}", node.span) unless params
         if node.arguments.length != params.length
           fail_at("LUMA-T009", "method '#{node.name}' takes #{params.length} argument(s), " \
                                "got #{node.arguments.length}", node.span)
         end
-        params.map { |type| type == :element ? Types.element(array_type) : type }
+        element = Types.element(array_type)
+        result = instantiate(@templates.fetch("Option"), [element], node.span) if result == :option_of_element
+        [params.map { |type| type == :element ? element : type }, result]
       end
     end
   end

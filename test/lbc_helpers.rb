@@ -20,6 +20,9 @@ module LbcHelpers
     loops: "def main: Int\n  i = 0\n  s = 0\n  while i < 10\n    s = s + i\n    i = i + 1\n  end\n  s\nend\n",
     arrays: File.read(File.join(LumaTestHelper::ROOT, "examples/arrays.lm")),
     enums: File.read(File.join(LumaTestHelper::ROOT, "examples/enums.lm")),
+    # ARRAY_POP(ADR 0059)。`len` は既存の ARRAY_LEN。
+    array_pop: "def main: Int\n  xs = [1, 2, 3]\n  case xs.pop()\n  in Some(v)\n    v * 10 + xs.len()\n  " \
+               "in None\n    0\n  end\nend\n",
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
     blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)

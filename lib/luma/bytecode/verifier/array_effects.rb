@@ -5,7 +5,7 @@ module Luma
     class Verifier
       # 配列命令の型検査(ADR 0017)。Effectsが使う。
       module ArrayEffects
-        OPCODES = %i[NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN].freeze
+        OPCODES = %i[NEW_ARRAY INDEX_GET ARRAY_PUSH ARRAY_SET ARRAY_LEN ARRAY_POP].freeze
 
         private
 
@@ -14,6 +14,7 @@ module Luma
           when :NEW_ARRAY then new_array(index, instruction.operand, stack)
           when :INDEX_GET then index_get(index, stack)
           when :ARRAY_LEN then array_len(index, stack)
+          when :ARRAY_POP then array_pop(index, instruction.operand, stack)
           when :ARRAY_PUSH then array_push(index, stack)
           else array_set(index, stack)
           end
@@ -31,6 +32,18 @@ module Luma
         def array_len(index, stack)
           array_operand(index, stack, :ARRAY_LEN)
           stack.push(:Int)
+        end
+
+        # 配列を取り出して、その要素型の Option を積む(ADR 0059)。オペランドの列挙型表の項目が、
+        # 要素型 T の `Option[T]`(変種は Some(T)・None の順)でなければ拒否する。
+        def array_pop(index, operand, stack)
+          type = array_operand(index, stack, :ARRAY_POP)
+          enum = @program.enums[operand]
+          expected = [["Some", [Types.element(type)]], ["None", []]]
+          unless enum.name == "Option[#{Types.element(type)}]" && enum.variants == expected
+            fail_at(index, "LUMA-V002", "ARRAY_POP operand #{operand} is not the enum Option[#{Types.element(type)}]")
+          end
+          stack.push(enum.name.to_sym)
         end
 
         def index_get(index, stack)

@@ -36,6 +36,7 @@ module Luma
           when :block then check_block_operand(index, operand, region)
           when :call_block then check_call_block_operand(index, operand, region)
           when :array then check_array_operand(operand, index)
+          when :enum then check_index(instruction, index, @program.enums.length, "the enum table")
           when :variant, :variant_field then check_variant_operand(operand, index, kind)
           else check_struct_operand(instruction, index, kind)
           end
