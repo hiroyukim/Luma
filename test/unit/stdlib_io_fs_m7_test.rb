@@ -55,7 +55,8 @@ class StdlibIoFsM7Test < Minitest::Test
       assert_equal "Err", outcome.result.value.variant
       error = outcome.result.value.fields.first
       assert_equal "Error", error.type_name
-      assert_equal "cannot read /proj/input.txt: No such file or directory", error.fields.first
+      assert_equal "cannot read /proj/input.txt: No such file or directory", error.fields.last
+      assert_equal "Io", error.fields.first.variant
     end
   end
 

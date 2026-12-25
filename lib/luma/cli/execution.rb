@@ -29,7 +29,7 @@ module Luma
       def report_result(value)
         return 0 if value.variant == "Ok"
 
-        @stderr.puts("error: #{value.fields.first.fields.first}")
+        @stderr.puts("error: #{value.fields.first.fields.last}")
         1
       end
 
