@@ -18,6 +18,41 @@ module Luma
                                         fields: fields.freeze)
         end
 
+        # `try(e)`(ADR 0019・0041): eを1回評価し、`IsVariant Ok` で分岐する。Errの側は、payloadを読み、関数の戻り型のErrとして
+        # 作り直して(Okの型が違ってよいので、同じ値は使えない)、その場で Return する。Okの側は、payloadを読んでそのまま続ける
+        # (合流点も隠しローカルも作らない。Errの側は関数から出るので、Okの側だけが後続へ進む)。
+        # 途中の式(`a + try(f())` の `a`)はMIRの値なので、Return で捨てるだけでよい(スタックが無い)。
+        def lower_try(expr)
+          operand = lower_expr(expr.operand)
+          ok_block = new_block
+          err_block = new_block
+          test = define(IsVariant, expr.span, type: @bool, value: operand, variant: variant_of(expr.operand.type, "Ok"),
+                                              constructor: "Ok")
+          branch(test, ok_block, err_block, expr.span)
+          start(err_block)
+          finish(Return.new(value: rebuild_err(expr, operand), span: expr.span))
+          start(ok_block)
+          try_field(expr, operand, "Ok", expr.type)
+        end
+
+        def rebuild_err(expr, operand)
+          payload = try_field(expr, operand, "Err", payload_type(expr.operand.type, "Err"))
+          define(NewVariant, expr.span, type: expr.return_type, variant: variant_of(expr.return_type, "Err"),
+                                        constructor: "Err", fields: [payload].freeze)
+        end
+
+        def try_field(expr, operand, constructor, type)
+          variant = variant_of(expr.operand.type, constructor)
+          define(VariantField, expr.span, type: type, value: operand, variant: variant, constructor: constructor,
+                                          index: 0)
+        end
+
+        def variant_of(type, constructor) = @types.variant_index(type, constructor)
+
+        def payload_type(type, constructor) = @types.variants_of(type).fetch(variant_of(type, constructor)).last.first
+
+        def lower_enum_node(expr) = expr.is_a?(HIR::Try) ? lower_try(expr) : lower_case(expr)
+
         def lower_case(expr)
           result = value_temp(expr.type)
           subject = lower_expr(expr.subject)

@@ -38,6 +38,7 @@ module Luma
 
         def lower_other_statement(typed, type)
           return lower_case(typed, type) if typed.node.is_a?(AST::Case)
+          return lower_try(typed, type) if typed.node.is_a?(AST::Try)
 
           unsupported!(typed.node.class.name.split("::").last, typed.node.span)
         end
