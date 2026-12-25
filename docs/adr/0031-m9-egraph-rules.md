@@ -1,6 +1,6 @@
 # ADR 0031: M9 e-graph書換規則・コスト抽出・SSAとの往復(Issue #29)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleは承認しない)。根拠は設計書6節(コストは命令数の簡単な重み付き和、最適化ログ、速度の最適性を主張しない)、12節 M9、CLAUDE.md 第7・9節。前提は [ADR 0028](0028-m8-ssa-opt.md)(`Optimizer::LogEntry`)、[ADR 0029](0029-m9-egraph-base.md)(e-graph基盤)。CLIとログの書式は [ADR 0032](0032-m9-egraph-cli.md)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任)。根拠は設計書6節(コストは命令数の簡単な重み付き和、最適化ログ、速度の最適性を主張しない)、12節 M9、CLAUDE.md 第7・9節。前提は [ADR 0028](0028-m8-ssa-opt.md)(`Optimizer::LogEntry`)、[ADR 0029](0029-m9-egraph-base.md)(e-graph基盤)。CLIとログの書式は [ADR 0032](0032-m9-egraph-cli.md)。
 
 ## 範囲
 `lib/luma/mir/egraph/` に、書換規則(`Rules`・`Rewriter`)、コスト抽出(`Extractor`)、SSAの1ブロックの純粋Int領域の取り出しと書き戻し(`Region`・`Emission`・`BlockRewriter`・`Pass`)を足す。範囲外: 除算・剰余・比較・分岐・呼出しを含む領域、関数をまたぐ最適化、比較・ベンチ・差分の網羅(別Issue)、速度改善の主張。

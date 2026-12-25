@@ -1,6 +1,6 @@
 # ADR 0040: 列挙型命令の副作用分類と評価順の保存(Issue #34)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleは承認しない)。根拠は設計書6節(`may_trap`/`reads_state`/`writes_state`、最適化は評価順・副作用・trapを保存)、ADR 0018(列挙型は不変。別の変種のpayload読みはtrap R004)、ADR 0028・0030 第4節・0034・0036(分類表)、ADR 0039。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任)。根拠は設計書6節(`may_trap`/`reads_state`/`writes_state`、最適化は評価順・副作用・trapを保存)、ADR 0018(列挙型は不変。別の変種のpayload読みはtrap R004)、ADR 0028・0030 第4節・0034・0036(分類表)、ADR 0039。
 
 ## 判断: 分類表(`Optimizer::Effects::TABLE`)
 | 命令 | may_trap | reads_state | writes_state | io | allocates | 消せる(removable?) | 畳める |

@@ -1,6 +1,6 @@
 # ADR 0037: M9 e-graphと基準最適化の比較・差分テスト・採否判定(Issue #30)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleは承認しない)。根拠は設計書12節 M9(基準最適化と比較。規則・上限・適用理由を表示)、13節(差分: 参照評価器・非最適化VM・最適化VMの値とtrap比較)、14節(研究採用ゲート)、CLAUDE.md 第7・9・10節。前提は [ADR 0029](0029-m9-egraph-base.md)(採否ゲートの事前基準)、[ADR 0031](0031-m9-egraph-rules.md)・[ADR 0032](0032-m9-egraph-cli.md)。研究記録は [R002](../research/R002-egraph.md) 第9〜10節。計測方法は [ADR 0038](0038-m9-egraph-measurement.md)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任)。根拠は設計書12節 M9(基準最適化と比較。規則・上限・適用理由を表示)、13節(差分: 参照評価器・非最適化VM・最適化VMの値とtrap比較)、14節(研究採用ゲート)、CLAUDE.md 第7・9・10節。前提は [ADR 0029](0029-m9-egraph-base.md)(採否ゲートの事前基準)、[ADR 0031](0031-m9-egraph-rules.md)・[ADR 0032](0032-m9-egraph-cli.md)。研究記録は [R002](../research/R002-egraph.md) 第9〜10節。計測方法は [ADR 0038](0038-m9-egraph-measurement.md)。
 
 ## 範囲
 `lib/` は変更しない。比較の開発道具 `bench/egraph_compare.rb`、差分テスト、比較表のテスト、教材 `docs/lessons/m9-egraph.md`、研究記録の追記、例 `examples/egraph_compare.lm`。範囲外: Datalog統合、除算・制御フローを含む領域、停止性の保証、ネイティブ速度の主張。

@@ -1,6 +1,6 @@
 # ADR 0034: 配列の範囲外trapの表し方と、配列命令の副作用分類(Issue #32)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleは承認しない)。根拠は設計書6節(`may_trap`/`reads_state`/`writes_state`、最適化は評価順・副作用・trapを保存)、ADR 0017(範囲外は `LUMA-R003`)、ADR 0027 判断4(ゼロ除算はCFGの辺)、ADR 0028・0030 第4節(分類表)、ADR 0033。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任)。根拠は設計書6節(`may_trap`/`reads_state`/`writes_state`、最適化は評価順・副作用・trapを保存)、ADR 0017(範囲外は `LUMA-R003`)、ADR 0027 判断4(ゼロ除算はCFGの辺)、ADR 0028・0030 第4節(分類表)、ADR 0033。
 
 ## 判断1: 範囲外は「命令自身がtrapする」(CFGの辺にしない)
 ADR 0027 判断4はゼロ除算を「比較 → branch → `Trap` 終端」に展開した。配列の範囲外には同じ形を**使わない**。`ArrayGet`/`ArraySet` は、範囲外のときその命令がtrap(`LUMA-R003`、Spanは命令のSpan)する。

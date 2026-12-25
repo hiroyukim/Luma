@@ -1,6 +1,6 @@
 # ADR 0039: 列挙型・case/in・Option/ResultのMIR化 — 型表・命令・検証・GCルート(Issue #34)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。luma-cycleは承認しない)。根拠は設計書4節(IR境界)、6節(MIR、`may_trap`/`reads_state`/`writes_state`/`io`)、7節(ObjRefと即値の区別、ルート、gc-stress)、12節 M8、ADR 0018(列挙型・case/in)・0019(Option/Result)・0027・0028・0030・0033・0035(本ADRはその型表・命令・検証・GCルートの方針に従う)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任)。根拠は設計書4節(IR境界)、6節(MIR、`may_trap`/`reads_state`/`writes_state`/`io`)、7節(ObjRefと即値の区別、ルート、gc-stress)、12節 M8、ADR 0018(列挙型・case/in)・0019(Option/Result)・0027・0028・0030・0033・0035(本ADRはその型表・命令・検証・GCルートの方針に従う)。
 
 ## 範囲
 これまで `LUMA-H001` で拒否していた列挙型を、HIR→MIR→(バイトコード→VM | MIRインタプリタ)の経路で扱う。
