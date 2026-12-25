@@ -16,7 +16,7 @@ sweep: #2 を捨てる                              回収数=1
 結果: #1 #3 が残る。以後 ref#2 を読むと DanglingRef
 ```
 
-循環ゴミ(Heap APIで作る。構造体は不変なのでVMでは作れない):
+循環ゴミ(構造体は不変だが、可変のArrayを介して言語からも作れる。Heap APIの `write_field` でも作れる):
 
 ```text
 a → b → a   (ルートからは誰も指さない)   mark: 何も印が付かない  sweep: a, b を両方捨てる
@@ -62,6 +62,9 @@ heap.string(first)               # => Luma::Heap::DanglingRef
 正しくは `heap.with_temp_roots(first) { heap.allocate_string("second") }` で、ブロックの間ルートにする。`DanglingRef` は実装バグを示す内部エラーで、対象言語のtrapではない。IDを再利用しないので、回収済みIDが別のオブジェクトを指して誤動作することはなく、確実に検出できる。
 
 ## 実装の制約と次の発展
-- 対象は文字列・Bytes・構造体。`Array` は未実装(`kind` と `Heap#write_field` が拡張点)。
+- 対象は文字列・Bytes・構造体。`Array` は後のIssueで追加済み(ADR 0017。`kind` と `Heap#write_field` が拡張点)。
 - タスク・チャネル・スケジューラ保持値のルートはM10。世代別・移動型・並行GCは、バリアとルート更新の不変条件を別に設計してから。
 - しきい値は暫定(既定1024、回収後は生存数の2倍)。計測にもとづく調整はしていない。性能の改善は主張しない。
+
+## 循環を持つ値の表示
+`struct Node` の `kids: Array[Node]` に自分自身を `push` すると、`Node` から `kids` を経て `Node` へ戻る循環ができる。GCのマークは印を付けるので止まるが、値をRubyの値へ戻す `Heap#materialize` は、展開中の経路に戻った辺を `Luma::CycleValue` にして止める(ADR 0055)。`luma run --trace` では `Node([<cycle>])` のように出る。共有しているだけの値(循環ではない)は展開される。言語から作った循環ゴミも、到達できなければ `collect` で回収される(`test/unit/heap_cycle_test.rb`)。
