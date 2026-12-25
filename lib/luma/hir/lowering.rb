@@ -8,7 +8,7 @@ require_relative "lowering_enums"
 module Luma
   module HIR
     # 型付きAST(TypedNode)からHIRを作る。範囲は Int/Bool/Unit/String(ADR 0030)と、それらの配列(ADR 0033)・構造体(ADR 0035)・
-    # 列挙型と case/in(Option/Resultを含む。ADR 0039。`try`・`defer` は範囲外)、ローカル、算術・比較・短絡、if/while、
+    # 列挙型と case/in(Option/Resultを含む。ADR 0039。`try` はADR 0041。`defer` は範囲外)、ローカル、算術・比較・短絡、if/while、
     # トップレベル関数と呼出し、return(ADR 0027)。範囲外の構文・型は、黙って捨てず LUMA-H001 で拒否する。
     # 型検査済みの入力を前提にするので、型の食い違いはここでは検査しない。
     class Lowering
@@ -65,8 +65,9 @@ module Luma
         params = node.params.map do |param|
           declare_local(param.name, type_id(TypeChecker.type_symbol(param.type), param.span))
         end
+        @return_type = type_id(TypeChecker.type_symbol(node.return_type), node.span)
         body = lower_expr(definition.children.first)
-        return_type = type_id(TypeChecker.type_symbol(node.return_type), node.span)
+        return_type = @return_type
         Function.new(symbol: @function_symbols.fetch(node.name), name: node.name, params: params,
                      locals: @local_list.freeze, return_type: return_type, body: body, span: node.span)
       end

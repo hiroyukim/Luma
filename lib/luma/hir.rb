@@ -192,6 +192,9 @@ module Luma
     # 1本の腕。constructorがnilなら `else` の腕(variantもnil、bindingsは空)。bindingsはpayloadの位置ごとのローカル(SymbolId)で、
     # `_` はnil。束縛は腕ごとの新しいローカルで、外側の同名のローカルを書き換えない(ADR 0018)。typeは本体の型。
     CaseArm = Data.define(:constructor, :variant, :bindings, :body, :type, :span)
+    # `try(operand)`(ADR 0019・0041)。operandを1回評価し、Okなら中身(type)、Errならその中身で関数の戻り型(return_type)の
+    # Errを作り直して関数から返る。typeはOkの中身の型、return_typeは囲む関数の戻り型 Result[_, E]。
+    Try = Data.define(:operand, :return_type, :type, :span)
     # 文字列補間。partsは左から右に評価する式(テキストはString型のConst)。結果はString。
     Interp = Data.define(:parts, :type, :span)
     # 組込み関数の呼出し(ADR 0012のbytesize/scalar_countだけ)。nameは文字列、argumentsは1個。

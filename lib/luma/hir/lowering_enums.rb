@@ -4,7 +4,7 @@ module Luma
   module HIR
     class Lowering
       # 列挙型(ADR 0018・0019・0039)の下げ方。Loweringが使う。コンストラクタのpayloadは左から右に下げる(評価順は評価器・VMと同じ)。
-      # case/in の網羅性は型検査済みの前提で、ここでは検査しない。`try` と `defer` は範囲外(H001)。
+      # case/in の網羅性は型検査済みの前提で、ここでは検査しない。`defer` は範囲外(H001)。`try` はErrの早期return(ADR 0041)。
       module Enums
         private
 
@@ -39,6 +39,13 @@ module Luma
           arguments = typed.node.is_a?(AST::Call) ? lower_all(typed.children) : [].freeze
           VariantNew.new(constructor: typed.node.name, variant: variant, fields: arguments, type: type,
                          span: typed.node.span)
+        end
+
+        # `try(operand)`。型検査がResultを返す関数の中であること・エラー型の一致を保証済み。囲む関数の戻り型を持たせる
+        # (MIRがErrを作り直す型。Okの型は演算対象と違ってよい)。
+        def lower_try(typed, type)
+          operand = lower_expr(typed.children.first)
+          Try.new(operand: operand, return_type: @return_type, type: type, span: typed.node.span)
         end
 
         # 対象を1回だけ下げ、腕をソース順に下げる。

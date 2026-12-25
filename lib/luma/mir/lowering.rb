@@ -74,7 +74,7 @@ module Luma
         when HIR::Return then lower_return(expr)
         when HIR::Interp then lower_interp(expr)
         when HIR::BuiltinCall then lower_builtin(expr)
-        when HIR::Case then lower_case(expr)
+        when HIR::Case, HIR::Try then lower_enum_node(expr)
         else lower_array_node(expr)
         end
       end

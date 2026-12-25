@@ -21,6 +21,7 @@ module Luma
         def describe_enum(expr)
           case expr
           when VariantNew then ["variant_new #{expr.constructor}", expr.fields]
+          when Try then ["try", [expr.operand]]
           when Case then ["case", [expr.subject, *expr.arms]]
           when CaseArm then ["arm #{arm_text(expr)}", [expr.body]]
           else describe_array(expr)
