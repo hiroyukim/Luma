@@ -14,12 +14,18 @@ module Luma
         with_source do |source, _json|
           program = compile_source(source)
           # 複数ファイルのときは、Spanが指す本文を1つに決められないので埋め込まない(位置なしで報告する、ADR 0024)。
-          text = Bytecode::Serializer.dump(program, source: @sources.length == 1 ? source : nil)
+          text = Bytecode::Serializer.dump(program, source: @sources.length == 1 ? project_relative(source) : nil)
           write_file(output) { text }
         rescue CompileError => e
           @stderr.puts(e.diagnostic.format(source_for(e.diagnostic, source)))
           2
         end
+      end
+
+      # 埋め込むソースの識別は、プロジェクトroot(入口のあるディレクトリ)からの相対パスにする。絶対パスや、cwd・
+      # 指定の仕方(相対/絶対)で変わる文字列を .lbc に入れないため(決定的な出力、self_hosting.md 3節、ADR 0068)。
+      def project_relative(source)
+        SourceFile.new(path: File.basename(source.path), text: source.text, id: source.id)
       end
 
       # luma exec program.lbc。読込みで必ずVerifierを通す。埋め込まれたソースがあればrunと同じ位置付きで報告する。

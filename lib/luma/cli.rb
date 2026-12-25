@@ -2,7 +2,6 @@
 
 require "json"
 require_relative "host/file_system"
-require_relative "ast_printer"
 require_relative "cli/lbc_commands"
 require_relative "cli/execution"
 require_relative "cli/ir_commands"
