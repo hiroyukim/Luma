@@ -47,8 +47,10 @@ class HIREnumRejectM8Test < Minitest::Test
     reject("struct N\n  next: N\nend\ndef main: Int\n  1\nend\n")
   end
 
-  def test_impl_for_an_enum_is_rejected
-    reject("#{SHAPE}interface Named\n  def tag: Int\nend\nimpl Named for Shape\n  def tag: Int\n    1\n  end\nend\n" \
-           "def main: Int\n  1\nend\n")
+  # #42(ADR 0050)で、列挙型へのimplは通る(範囲の線引きを移した)。
+  def test_impl_for_an_enum_is_now_lowered
+    impl = "interface Named\n  def tag: Int\nend\nimpl Named for Shape\n  def tag: Int\n    1\n  end\nend\n"
+    names = hir("#{SHAPE}#{impl}def main: Int\n  1\nend\n").functions.map(&:name)
+    assert_includes names, "Shape@Named.tag"
   end
 end

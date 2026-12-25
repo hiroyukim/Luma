@@ -1,0 +1,45 @@
+# interface と impl を HIR/MIR 経路で動かす(ADR 0050)。メソッド呼出しは静的に解決され、`Type@Iface.method` という通常の関数への Call になる。
+interface Shape
+  def area: Int
+  def scale(k: Int): Int
+end
+
+struct Rect
+  w: Int
+  h: Int
+end
+
+enum Tag
+  Small
+  Big(Int)
+end
+
+interface Weight
+  def weight: Int
+end
+
+impl Shape for Rect
+  def area: Int
+    self.w * self.h
+  end
+  def scale(k: Int): Int
+    self.area() * k
+  end
+end
+
+impl Weight for Tag
+  def weight: Int
+    case self
+    in Small
+      1
+    in Big(n)
+      n
+    end
+  end
+end
+
+def main: Int
+  r = Rect.new(w: 3, h: 4)
+  big = Big(30)
+  r.area() + r.scale(2) + big.weight()
+end

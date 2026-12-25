@@ -7,6 +7,7 @@ module Luma
       module Statements
         # Hostを使う組込みは、資源の開閉(open_resource/close_resource。ADR 0048)だけを範囲に入れる。
         BUILTINS = %w[bytesize scalar_count open_resource close_resource].freeze
+        DECLARATIONS = [AST::StructDef, AST::EnumDef, AST::Def, AST::InterfaceDef, AST::ImplDef].freeze
         SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case/try/defer, functions"
 
         private
@@ -26,12 +27,13 @@ module Luma
           end
         end
 
-        # トップレベルは関数・構造体・列挙型の宣言だけを受ける。その他(module・impl・interfaceなど)は範囲外。
+        # トップレベルは関数・構造体・列挙型・interface・implの宣言を受ける。その他は範囲外。interface・implは、型検査が下げた
+        # `Type@Iface.method` の関数(型付きの木の子)を下げるので、宣言そのものはHIRに載せず飛ばす(ADR 0050)。
         # ジェネリックな関数・列挙型の雛形(`def f[T]`・`enum Box[T]`)は下げない: 型検査が単相化した実体(関数 `f[Int]` は型付きの木の
         # 子、列挙型 `Box[Int]` は列挙型表)を下げる(ADR 0044)。
         def reject_unsupported_items(program)
           program.items.each do |item|
-            next if item.is_a?(AST::StructDef) || item.is_a?(AST::EnumDef) || item.is_a?(AST::Def)
+            next if DECLARATIONS.any? { |declaration| item.is_a?(declaration) }
 
             unsupported!(item.class.name.split("::").last, item.span)
           end
