@@ -30,13 +30,24 @@ module Luma
         args = node.arguments.map { |argument| eval_node(argument) }
         return call_method(node, array, args) unless array.is_a?(Array)
 
-        if node.name == "push"
-          array.push(args.first)
+        eval_array_method(node, array, args)
+      end
+
+      # `len`・`pop` は ADR 0058 決定1(ADR 0059)。`pop` は空なら trap ではなく None(型引数は実行時の値に無い)。
+      def eval_array_method(node, array, args)
+        case node.name
+        when "len" then array.length
+        when "pop" then eval_pop(array)
+        when "push" then array.push(args.first) && UNIT
         else
           checked_index(array, args.first, node.span)
           array[args.first] = args.last
+          UNIT
         end
-        UNIT
+      end
+
+      def eval_pop(array)
+        array.empty? ? EnumValue.new("Option", "None", []) : EnumValue.new("Option", "Some", [array.pop])
       end
 
       # 実装のメソッド `value.name(args)`。型検査済みなので、値の型名と名前から実装が一意に決まる(ADR 0026)。

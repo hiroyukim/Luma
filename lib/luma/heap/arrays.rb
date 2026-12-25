@@ -9,6 +9,8 @@ module Luma
 
       def array_push(ref, value) = fetch(ref).fields.push(value)
 
+      def array_pop(ref) = fetch(ref).fields.pop
+
       def array_set(ref, index, value)
         fetch(ref).fields[index] = value
       end

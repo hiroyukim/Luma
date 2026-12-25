@@ -4,7 +4,7 @@ module Luma
   class Compiler
     # 配列のコード生成(ADR 0017)。配列型表は型ごとに1項目で、NEW_ARRAY が添字で参照する。
     module Arrays
-      METHOD_OPCODES = { "push" => :ARRAY_PUSH, "set" => :ARRAY_SET }.freeze
+      METHOD_OPCODES = { "push" => :ARRAY_PUSH, "set" => :ARRAY_SET, "len" => :ARRAY_LEN, "pop" => :ARRAY_POP }.freeze
 
       private
 
@@ -17,8 +17,15 @@ module Luma
         case node
         when AST::ArrayLit then emit(:NEW_ARRAY, [array_type_index(typed.type), typed.children.length], node.span)
         when AST::Index then emit(:INDEX_GET, nil, node.span)
-        else emit(METHOD_OPCODES.fetch(node.name), nil, node.span)
+        else emit_array_method(typed)
         end
+      end
+
+      # `pop` の結果型 Option[T] は列挙型表の添字をオペランドにする(ADR 0059)。ほかは対象と引数だけで足りる。
+      def emit_array_method(typed)
+        node = typed.node
+        operand = node.name == "pop" ? @enum_types.index { |enum| enum.name.to_sym == typed.type } : nil
+        emit(METHOD_OPCODES.fetch(node.name), operand, node.span)
       end
 
       def array_type_index(type)
