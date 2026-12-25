@@ -116,8 +116,9 @@ class HIRStructM8Test < Minitest::Test
     reject("struct N\n  next: N\nend\ndef main: Int\n  1\nend\n")
   end
 
-  def test_impl_for_a_struct_is_rejected
-    reject("#{InterfacePrograms::SHAPE}#{InterfacePrograms::RECT}def main: Int\n  1\nend\n")
+  # #42(ADR 0050)で、構造体へのimplは通る(範囲の線引きを移した)。
+  def test_impl_for_a_struct_is_now_lowered
+    assert hir("#{InterfacePrograms::SHAPE}#{InterfacePrograms::RECT}def main: Int\n  1\nend\n")
   end
 
   def test_each_block_over_a_struct_field_array_is_rejected
