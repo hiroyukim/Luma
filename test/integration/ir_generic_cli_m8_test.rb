@@ -67,16 +67,15 @@ class IRGenericCLIM8Test < Minitest::Test
     end
   end
 
-  def test_try_in_a_generic_function_is_still_rejected_with_h001
+  # #38(ADR 0041)のマージ後: ジェネリックな関数の中の `try` は単相化した実体ごとに下げられ、MIRで実行できる。
+  def test_try_in_a_generic_function_runs_through_mir_after_merge_of_try
     Dir.mktmpdir do |dir|
       path = File.join(dir, "try.lm")
       File.write(path, "def lift[T, E](r: Result[T, E]): Result[T, E]\n  v = try(r)\n  Ok(v)\nend\n" \
                        "def main: Int\n  case lift[Int, String](Ok(6))\n  in Ok(v)\n    v\n  in Err(e)\n    0\n  " \
                        "end\nend\n")
-      [["hir", path], ["run", path, "--via", "mir"]].each do |args|
-        out, err, code = run_luma(*args)
-        assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/try\.lm:2:7: error\[LUMA-H001\]/, err)
+      [["run", path, "--via", "mir"], ["run", path, "--via", "mir-interp"]].each do |args|
+        assert_equal ["6\n", "", 0], run_luma(*args), args.inspect
       end
     end
   end

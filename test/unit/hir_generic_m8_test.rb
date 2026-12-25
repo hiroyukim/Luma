@@ -98,11 +98,12 @@ class HIRGenericM8Test < Minitest::Test
     assert_equal diagnostic_of { typed(text) }.code, diagnostic_of { hir(text) }.code
   end
 
-  # 受け入れ条件5: 範囲外はH001のまま。
-  def test_try_inside_a_generic_function_is_still_h001
+  # 受け入れ条件5: 範囲外はH001のまま(`try` は #38 のマージ後は対象。単相化した実体ごとに下げられる)。
+  def test_try_inside_a_generic_function_is_lowered_per_instance_after_merge_of_try
     text = "def lift[T, E](r: Result[T, E]): Result[T, E]\n  v = try(r)\n  Ok(v)\nend\n" \
            "def main: Int\n  case lift[Int, String](Ok(6))\n  in Ok(v)\n    v\n  in Err(e)\n    0\n  end\nend\n"
-    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
+    assert_includes hir(text).functions.map(&:name), "lift[Int,String]"
+    assert_equal 6, run_mir_vm(text).value
   end
 
   def test_generic_function_with_a_block_is_still_h001
