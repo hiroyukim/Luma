@@ -1,6 +1,6 @@
 # ADR 0063: Std::Bytes と Std::Text の実装(Issue #54、ADR 0057 決定2・3の実装)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。ADR 0057 の案Aを実装する範囲の設計判断)。後から覆せる。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。ADR 0057 の案Aを実装する範囲の設計判断)。後から覆せる。
 
 ## 決定(ADR 0057 の通り。新しい組込み・構文・診断codeは足さない)
 `stdlib/bytes.lm`(`module Std::Bytes`)と `stdlib/text.lm`(`module Std::Text`)を Luma で書く。使う組込みは既存の `to_bytes`・`byte_length` と、ADR 0062 の `bytes_get`・`bytes_slice`・`bytes_concat`・`bytes_from_array` だけ(`string_from_utf8` は使わない。復号は Luma で書く)。`require "std/bytes"`・`require "std/text"` で読み込む(ADR 0024)。

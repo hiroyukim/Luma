@@ -1,6 +1,6 @@
 # ADR 0064: Reader・Writer・Closer の実装と契約テストの方式(Issue #56、ADR 0056 決定3〜6の実装)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。ADR 0056 決定3〜6を実装する範囲の設計判断)。後から覆せる。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。ADR 0056 決定3〜6を実装する範囲の設計判断)。後から覆せる。
 
 ## 決定(ADR 0056 の通り。新しい組込み・構文・診断codeは足さない)
 - `stdlib/io.lm` に `interface Reader`(`read(max: Int): Result[Option[Bytes], IoError]`)、`interface Writer`(`write(bytes: Bytes): Result[Int, IoError]`)、`interface Closer`(`close(): Result[Unit, IoError]`)を宣言する。`require "std/io"` で読み込む。契約(`max <= 0` は `Err(InvalidInput)`、`None` は EOF で EOF の後も `None`、部分成功の後の失敗は保留、`write` は 0〜長さ、`close` の2回目は `Err(Closed)`)は、インターフェースの前のコメントと教材に書く。

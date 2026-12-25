@@ -1,6 +1,6 @@
 # ADR 0062: Bytes と String の組込み5つ(Issue #53、ADR 0057 決定1の実装)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。ADR 0057 の案Aを実装する範囲の設計判断)。後から覆せる。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。ADR 0057 の案Aを実装する範囲の設計判断)。後から覆せる。
 
 ## 決定(ADR 0057 決定1の通り。新しい意味は足さない)
 `bytes_get(Bytes, Int): Int`、`bytes_slice(Bytes, Int, Int): Bytes`(開始位置・長さ、コピー)、`bytes_concat(Bytes, Bytes): Bytes`、`bytes_from_array(Array[Int]): Bytes`、`string_from_utf8(Bytes): Option[String]`。名前は暫定のまま。stdlib の中の使用を想定するが、公開範囲は制限しない(`host_*` などと同じ)。引数は左から右に評価してから範囲を検査する。

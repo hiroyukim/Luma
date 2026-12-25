@@ -1,6 +1,6 @@
 # ADR 0060: ErrorKind の変種と IoKind・IoError・Error の実装(Issue #55、暫定)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。後から覆せる)。根拠: ADR 0056 決定1・2・7、ADR 0006、ADR 0025、ADR 0019。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。後から覆せる)。根拠: ADR 0056 決定1・2・7、ADR 0006、ADR 0025、ADR 0019。
 
 ## 背景
 ADR 0056 は `IoKind`・`IoError` と、共通 `Error { kind: ErrorKind, message: String }` を決め、`ErrorKind` の変種は実装Issueで整理するとした。実装の制約として、**列挙型のコンストラクタはプログラム全体で1つの名前空間**で、同名の変種は `LUMA-T005` で拒否される。このため `ErrorKind` に `NotFound` などの `IoKind` と同名の変種を置けない。
