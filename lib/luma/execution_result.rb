@@ -37,6 +37,17 @@ module Luma
                          primary_span: span))
     end
 
+    # `bytes_get`・`bytes_slice` の位置・長さが範囲外(ADR 0057・0062)。位置は呼出し式。
+    def self.bytes_out_of_range(span, message)
+      new(Diagnostic.new(code: "LUMA-R006", message: message, primary_span: span))
+    end
+
+    # `bytes_from_array` の要素が 0〜255 でない(ADR 0057・0062)。位置は呼出し式。
+    def self.byte_value_out_of_range(span, value)
+      new(Diagnostic.new(code: "LUMA-R007", message: "bytes_from_array element #{value} is not a byte (0..255)",
+                         primary_span: span))
+    end
+
     # 検証を通った列でも、別の変種の引数を読もうとした(ADR 0018)。コンパイラは出さない列を守るtrap。
     def self.variant_mismatch(span, expected, actual)
       new(Diagnostic.new(code: "LUMA-R004", message: "read of a field of #{expected} from a value of #{actual}",

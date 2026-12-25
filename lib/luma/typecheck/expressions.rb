@@ -79,7 +79,14 @@ module Luma
         end
         args = check_arguments(node, explicit_params(node, sig), "function")
         args << check_do_block(node.block, sig.params.last) if node.block
-        TypedNode.new(node, sig.return_type, args)
+        TypedNode.new(node, call_result_type(sig, node), args)
+      end
+
+      # 組込み `string_from_utf8` の Option[String] は、その時点で単相化して列挙型表に載せる(`pop` と同じ。ADR 0062)。
+      def call_result_type(sig, node)
+        return sig.return_type unless sig.return_type == Builtins::OPTION_OF_STRING
+
+        instantiate(@templates.fetch("Option"), [:String], node.span)
       end
 
       # 引数の個数と型を検査して、型付きの引数の列を返す。whatは診断の文言(関数かブロックか)。

@@ -71,3 +71,44 @@ Verifierも型を追跡するので、手書きのバイトコードで `STR_TO_
 - 連結演算子 `+`、比較、添字、スライス、複数行文字列、`Bytes` リテラルは未対応。
 - 値はRubyの文字列のままで、自作ヒープ・GCへの載せ替えは別Issue。
 - 次は `Array[T]` と構造体(ADR 0006の添字とジェネリクス型適用の曖昧さの決定が先)。
+
+## Bytes と String の変換と部分列(Issue #53、ADR 0062、暫定)
+**バイトと文字の区別。** `Bytes` は0〜255の並び、`String` はUTF-8として正しいバイト列。どちらも不変で、`bytes_slice`・`bytes_concat` は**新しい値へコピー**する(費用は長さに比例)。ループの中で `bytes_concat` を繰り返すと全体で2乗の費用になるので、`Array[Int]` に `push` して最後に `bytes_from_array` で一度に作る。
+
+| 組込み | 型 | 失敗 |
+|---|---|---|
+| `bytes_get(b, i)` | `(Bytes, Int): Int`(0〜255) | 範囲外は trap `LUMA-R006` |
+| `bytes_slice(b, start, len)` | `(Bytes, Int, Int): Bytes` | `0 <= start`、`0 <= len`、`start + len <= 長さ` を外れると `LUMA-R006` |
+| `bytes_concat(a, b)` | `(Bytes, Bytes): Bytes` | なし |
+| `bytes_from_array(xs)` | `(Array[Int]): Bytes` | 要素が0〜255でないと `LUMA-R007` |
+| `string_from_utf8(b)` | `(Bytes): Option[String]` | 不正なUTF-8は `None`(trapにしない) |
+
+**失敗の区別(設計書3.4節)。** プログラムの誤り(範囲外、バイトの範囲違反)はtrap、予期できる外部入力の失敗(不正なUTF-8)は値(`None`)。呼出し側が `IoError(kind: InvalidData)` などへ変える。不正とみなす列は、過長な符号(`C0 80`、`E0 80 AF` など)、サロゲート(`ED A0 80`〜`ED BF BF`)、U+10FFFF を超える列(`F4 90 80 80`)、途中で切れた列、孤立した継続バイト、`FF`。
+
+```ruby
+def decode(b: Bytes): Int
+  case string_from_utf8(b)
+  in Some(s)
+    scalar_count(s) * 1000 + bytesize(s)
+  in None
+    0 - 1
+  end
+end
+def main: Int
+  b = to_bytes("aあ")                  # 61 E3 81 82 の4バイト、スカラー値は2個
+  decode(b) * 10 + decode(bytes_slice(b, 0, 2))   # 先頭2バイトは「あ」の途中で切れていて None(-1)
+end
+```
+```sh
+ruby -Ilib bin/luma run 上の例.lm       # => 20039  (2004 * 10 - 1)
+```
+意図的な失敗例。
+
+```
+bytes_get(to_bytes("ab"), 2)               # LUMA-R006(trap、終了コード1。位置は呼出し式)
+bytes_from_array([1, 256])                 # LUMA-R007
+to_bytes("a") == to_bytes("a")             # LUMA-T001 Bytes に == は使えない(内容比較は Lumaで書く)
+```
+対応するコード: 範囲とUTF-8の規則は `Builtins::ByteFunctions`(参照評価器とVMが共有)、命令は `BYTES_GET`・`BYTES_SLICE`・`BYTES_CONCAT`・`BYTES_FROM_ARRAY`・`STR_FROM_BYTES`(VMは `VM::BytesOps`、型の流れの検査は `Verifier::BytesEffects`)。
+
+制約: MIR対応は未実装(`luma ir` は LUMA-H001)。`Std::Bytes`・`Std::Text` は別Issue。`find`・`split` などはこれらの組込みの上にLumaで書く方針。

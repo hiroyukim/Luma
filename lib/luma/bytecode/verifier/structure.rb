@@ -56,6 +56,8 @@ module Luma
           HOST_ERROR: [nil, 1, 1],
           MAKE_BLOCK: [:block, 0, 1], BLOCK_END: [nil, 0, 0], CALL_BLOCK: [:call_block, nil, 1], ARRAY_LEN: [nil, 1, 1],
           ARRAY_POP: [:enum, 1, 1],
+          BYTES_GET: [nil, 2, 1], BYTES_SLICE: [nil, 3, 1], BYTES_CONCAT: [nil, 2, 1], BYTES_FROM_ARRAY: [nil, 1, 1],
+          STR_FROM_BYTES: [:enum, 1, 1],
           NEW_MAP: [:map, 0, 1], MAP_SET: [nil, 3, 1], MAP_GET: [:enum, 2, 1], MAP_HAS: [nil, 2, 1],
           MAP_REMOVE: [nil, 2, 1], MAP_LEN: [nil, 1, 1], MAP_KEYS: [nil, 1, 1]
         }.freeze
