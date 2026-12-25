@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "effects"
+require_relative "block_stores"
 
 module Luma
   module Bytecode
@@ -11,10 +12,13 @@ module Luma
       class Flow
         include Reporting
         include Effects
+        include BlockStores
 
         def initialize(program, region)
           @program = program
           @region = region
+          @store_types = Hash.new { |hash, slot| hash[slot] = [] }
+          @block_slots = []
         end
 
         def check
@@ -54,6 +58,7 @@ module Luma
           instruction = @program.instructions[index]
           stack = @states[index][0].dup
           locals = @states[index][1].dup
+          check_block_store(index, instruction, stack)
           apply(index, instruction, stack, locals)
           state = [stack, locals]
           case instruction.opcode
