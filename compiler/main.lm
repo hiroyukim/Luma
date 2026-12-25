@@ -1,0 +1,15 @@
+# C1(Luma製コンパイラ)の入口(Issue #62、SH2)。`luma exec c1.lbc -- tokens|ast <file> [--json]`。
+# 引数は host_args() で受け取る。実際の処理は cli.lm の Luma::Cli.run で、C0なら返すはずの終了コード(0, 2)を返す。
+# Host ABI に exit が無い(self_hosting.md 6節: `main` の Err が終了コード1)ので、非0は Err にして終了コード1にする。
+# C0 は CLI 不正・コンパイルエラーで 2 を返すので、ここは意図して一致していない(Issue にコメントで記録した未決)。
+require "std/error"
+require "cli"
+
+def main: Result[Unit, Error]
+  code = Luma::Cli.run(host_args())
+  if code == 0
+    Ok(())
+  else
+    Err(Error.new(kind: Invalid, message: "exit status #{code} (C1 can not choose exit codes yet)"))
+  end
+end

@@ -1,0 +1,101 @@
+# SH2 の差分テスト用の入口(テスト専用。compiler/ の部品を require して、C0 と同じ観察結果を出す)。
+# 使い方(`--` の後): loc FILE OFFSET... / diag|warn FILE CODE MESSAGE START END [NOTE...] / slice FILE START END
+# 失敗は値で標準出力に出す(trap にしない)。compiler/ の他のファイルと同じディレクトリに置いて実行する。
+require "std/io"
+require "std/file"
+require "std/text"
+require "std/bytes"
+require "span"
+require "source"
+require "diagnostic"
+
+def load_source(path: String): Source
+  f = case Std::File.open(path, 0)
+  in Ok(x)
+    x
+  in Err(_)
+    return Luma::Source.make(0, path, to_bytes(""))
+  end
+  b = case Std::File.read_all(f)
+  in Ok(x)
+    x
+  in Err(_)
+    to_bytes("")
+  end
+  Std::File.close_quietly(f)
+  Luma::Source.make(0, path, b)
+end
+
+def num(text: String): Int
+  case Std::Text.parse_int(text)
+  in Some(n)
+    n
+  in None
+    0 - 999
+  end
+end
+
+def probe_loc(src: Source, args: Array[String]): Int
+  i = 2
+  while i < args.len()
+    off = num(args[i])
+    case Luma::Source.location(src, off)
+    in Some(l)
+      puts("#{off} #{l.line} #{l.column}")
+    in None
+      puts("#{off} none")
+    end
+    i = i + 1
+  end
+  0
+end
+
+def probe_diag(src: Source, args: Array[String], warning: Bool): Int
+  start = num(args[4])
+  stop = num(args[5])
+  span: Option[Span] = None
+  if start >= 0
+    span = Some(Luma::Span.make(0, start, stop))
+  end
+  d = Luma::Diagnostic.make(args[2], args[3], span)
+  if warning
+    d = Luma::Diagnostic.with_severity(d, SevWarning)
+  end
+  notes: Array[String] = []
+  i = 6
+  while i < args.len()
+    notes.push(args[i])
+    i = i + 1
+  end
+  d = Luma::Diagnostic.with_notes(d, notes)
+  case Luma::Diagnostic.format(d, src)
+  in Some(text)
+    puts(text)
+  in None
+    puts("unlocatable")
+  end
+  0
+end
+
+def probe_slice(src: Source, args: Array[String]): Int
+  s = Luma::Span.make(0, num(args[2]), num(args[3]))
+  host_write(1, Luma::Source.slice(src, s))
+  puts("|#{Luma::Span.length(s)}")
+  0
+end
+
+def main: Unit
+  args = host_args()
+  src = load_source(args[1])
+  code = 0
+  if Std::Bytes.equals(to_bytes(args[0]), to_bytes("loc"))
+    code = probe_loc(src, args)
+  elsif Std::Bytes.equals(to_bytes(args[0]), to_bytes("diag"))
+    code = probe_diag(src, args, false)
+  elsif Std::Bytes.equals(to_bytes(args[0]), to_bytes("warn"))
+    code = probe_diag(src, args, true)
+  else
+    code = probe_slice(src, args)
+  end
+  ()
+end

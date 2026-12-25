@@ -1,0 +1,18 @@
+# Span: ソース上のUTF-8バイト位置の半開区間 [start_byte, end_byte)(C0の lib/luma/span.rb に対応。CLAUDE.md第6節)。
+# 行・列は表示用で、ここには持たせない(Luma::Source.location で求める)。構造体のフィールドは再代入できないので、
+# 不変の値として作り、変更は新しい値を返す形で書く(self_hosting.md 10節の未決1: フィールド書込みに依存しない)。
+struct Span
+  source_id: Int
+  start_byte: Int
+  end_byte: Int
+end
+
+module Luma::Span
+  def make(source_id: Int, start_byte: Int, end_byte: Int): Span
+    Span.new(source_id: source_id, start_byte: start_byte, end_byte: end_byte)
+  end
+
+  def length(s: Span): Int
+    s.end_byte - s.start_byte
+  end
+end
