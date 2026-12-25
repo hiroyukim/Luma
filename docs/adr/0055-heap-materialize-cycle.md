@@ -1,6 +1,6 @@
 # ADR 0055: Heap#materialize の循環検出と `<cycle>` 表示(Issue #49)
 
-日付: 2026-12-25 / 状態: 暫定(ユーザー承認待ち。表示形式と検出方式はこのIssueでの暫定判断)。根拠はADR 0014(ヒープ)、ADR 0017(可変Array)、ADR 0053(履歴のopt-in)、CLAUDE.md 第7節(GC)・第10節(観察出力)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。性能: 固定ワークロード比0.66、examples比1.01)。根拠はADR 0014(ヒープ)、ADR 0017(可変Array)、ADR 0053(履歴のopt-in)、CLAUDE.md 第7節(GC)・第10節(観察出力)。
 
 ## 問題
 可変の `Array` が入ったため、`struct Node` の `kids: Array[Node]` に自分自身を `push` すると、言語から循環を作れる。`Heap#materialize` は循環を検出せず無限再帰し、`SystemStackError` で落ちた。ADR 0014 の「構造体は不変なので循環を作れない」は成り立たない。#48 で履歴は既定で記録されなくなったが、`--trace` の値スタック表示(`trace_value`)、`record_history: true`、最終値の取り出しは同じ `materialize` を通るので、循環を持つ値が観察されると落ちる。#48 の後でも、再現コードの `luma run` 自体は(履歴を取らないため)通るが、`--trace` と `record_history: true` では落ちた。
