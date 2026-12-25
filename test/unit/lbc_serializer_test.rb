@@ -71,9 +71,9 @@ class LbcSerializerTest < Minitest::Test
   # 差分: 直接実行(run)とbuild→load経由の結果(値・trap)が一致する。
   PROGRAMS.each do |name, text|
     define_method("test_differential_#{name}") do
-      direct = Luma::VM.new.run(compile(text))
+      direct = Luma::VM.new(record_history: true).run(compile(text))
       loaded, = Luma::Bytecode::Serializer.load(lbc_of(text)[2])
-      via = Luma::VM.new.run(loaded)
+      via = Luma::VM.new(record_history: true).run(loaded)
       assert_equal [direct.value, direct.trap&.to_h], [via.value, via.trap&.to_h]
       assert_equal direct.stack_history, via.stack_history
     end

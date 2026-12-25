@@ -39,8 +39,22 @@ class ExecutionTest < Minitest::Test
     assert_equal expected, eval_vm(text).value
   end
 
-  def test_stack_transitions
+  # Issue #48 / ADR 0053: 履歴は既定では保存しない。
+  def test_stack_history_is_not_recorded_by_default
     result = eval_vm("1 + 2 * 3")
+    assert_equal 7, result.value
+    assert_empty result.stack_history
+  end
+
+  def test_stack_history_is_empty_for_a_trap_by_default
+    result = eval_vm("1 / 0")
+    assert_equal "LUMA-R001", result.trap.code
+    assert_empty result.stack_history
+  end
+
+  def test_stack_transitions
+    program = Luma::Compiler.new.compile(parse("1 + 2 * 3"))
+    result = Luma::VM.new(record_history: true).run(program)
     assert_equal [[1], [1, 2], [1, 2, 3], [1, 6], [7]], result.stack_history
   end
 
