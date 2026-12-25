@@ -117,8 +117,9 @@ class HIRGenericM8Test < Minitest::Test
     assert_equal "LUMA-P005", diagnostic_of { hir(text) }.code
   end
 
-  def test_interface_is_still_h001
+  # #42(ADR 0050)で、interfaceの宣言は通る(型パラメータ制約・既定メソッド・継承は前段が拒否する)。
+  def test_interface_is_now_accepted
     text = "interface Named\n  def tag: Int\nend\ndef main: Int\n  1\nend\n"
-    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
+    assert_equal ["main"], hir(text).functions.map(&:name)
   end
 end
