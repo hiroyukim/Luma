@@ -1,0 +1,145 @@
+# Std::Text(ADR 0057 決定2・3、ADR 0063)。UTF-8の復号、バイト位置から(行、列)への変換、整数の解析。
+# String は不変UTF-8、バイト列は Bytes と分ける。ここの関数は Bytes を読む(String からは to_bytes で渡す)。
+# 失敗は trap ではなく値(None): 不正なUTF-8や位置の誤りは、呼出し側が IoError(InvalidData) などに変える。
+struct DecodedScalar
+  value: Int
+  width: Int
+end
+
+# 1始まりの行と、Unicodeスカラー値単位の1始まりの列(設計書3節。バイト位置の Span とは別の数)。
+struct LineColumn
+  line: Int
+  column: Int
+end
+
+module Std::Text
+  # 継続バイト(10xxxxxx)か。pos が範囲内のときだけ呼ぶ。
+  def is_cont(b: Bytes, pos: Int): Bool
+    bytes_get(b, pos) >= 128 && bytes_get(b, pos) <= 191
+  end
+
+  # pos から1スカラー値を復号する。値と幅(バイト数)を返す。次は拒否して None:
+  # 範囲外の pos、孤立した継続バイト、C0・C1・F5以上の先頭、途中で切れた列、継続バイトの誤り、
+  # 過長な符号(E0 80..9F、F0 80..8F)、サロゲート(ED A0..BF)、U+10FFFF 超(F4 90..)。
+  def decode_scalar(b: Bytes, pos: Int): Option[DecodedScalar]
+    n = byte_length(b)
+    if pos < 0 || pos >= n
+      None
+    else
+      b0 = bytes_get(b, pos)
+      if b0 < 128
+        Some(DecodedScalar.new(value: b0, width: 1))
+      elsif b0 >= 194 && b0 <= 223
+        if pos + 1 < n && is_cont(b, pos + 1)
+          Some(DecodedScalar.new(value: ((b0 - 192) * 64) + (bytes_get(b, pos + 1) - 128), width: 2))
+        else
+          None
+        end
+      elsif b0 >= 224 && b0 <= 239
+        decode3(b, pos, b0)
+      elsif b0 >= 240 && b0 <= 244
+        decode4(b, pos, b0)
+      else
+        None
+      end
+    end
+  end
+
+  def decode3(b: Bytes, pos: Int, b0: Int): Option[DecodedScalar]
+    if pos + 2 < byte_length(b) && is_cont(b, pos + 1) && is_cont(b, pos + 2)
+      b1 = bytes_get(b, pos + 1)
+      if (b0 == 224 && b1 < 160) || (b0 == 237 && b1 > 159)
+        None
+      else
+        value = ((b0 - 224) * 4096) + ((b1 - 128) * 64) + (bytes_get(b, pos + 2) - 128)
+        Some(DecodedScalar.new(value: value, width: 3))
+      end
+    else
+      None
+    end
+  end
+
+  def decode4(b: Bytes, pos: Int, b0: Int): Option[DecodedScalar]
+    if pos + 3 < byte_length(b) && is_cont(b, pos + 1) && is_cont(b, pos + 2) && is_cont(b, pos + 3)
+      b1 = bytes_get(b, pos + 1)
+      if (b0 == 240 && b1 < 144) || (b0 == 244 && b1 > 143)
+        None
+      else
+        value = ((b0 - 240) * 262144) + ((b1 - 128) * 4096) + ((bytes_get(b, pos + 2) - 128) * 64) +
+                (bytes_get(b, pos + 3) - 128)
+        Some(DecodedScalar.new(value: value, width: 4))
+      end
+    else
+      None
+    end
+  end
+
+  # バイト位置 offset(0 以上、長さ以下。半開区間の終端も可)を、1始まりの(行, 列)にする。
+  # 行は LF ごとに増える(CRLF の CR は前の行に含む)。先頭から復号して数えるので、offset より前に不正な
+  # UTF-8 がある、offset がスカラー値の途中にある、範囲外、のいずれかは None。offset より後ろは見ない。
+  def line_column(b: Bytes, offset: Int): Option[LineColumn]
+    if offset < 0 || offset > byte_length(b)
+      None
+    else
+      pos = 0
+      line = 1
+      column = 1
+      ok = true
+      while ok && pos < offset
+        case decode_scalar(b, pos)
+        in Some(d)
+          if d.value == 10
+            line = line + 1
+            column = 1
+          else
+            column = column + 1
+          end
+          pos = pos + d.width
+        in None
+          ok = false
+        end
+      end
+      if ok && pos == offset
+        Some(LineColumn.new(line: line, column: column))
+      else
+        None
+      end
+    end
+  end
+
+  # 10進の整数。先頭の `-` は1つまで、あとは ASCII の数字が1個以上だけ(空白・`+`・`_`・全角数字は None)。
+  # Int は任意精度なので、桁あふれはしない。
+  def parse_int(text: String): Option[Int]
+    b = to_bytes(text)
+    n = byte_length(b)
+    negative = n > 0 && bytes_get(b, 0) == 45
+    i = 0
+    if negative
+      i = 1
+    end
+    if i >= n
+      None
+    else
+      value = 0
+      ok = true
+      while ok && i < n
+        c = bytes_get(b, i)
+        if c >= 48 && c <= 57
+          value = (value * 10) + (c - 48)
+        else
+          ok = false
+        end
+        i = i + 1
+      end
+      if ok
+        if negative
+          Some(0 - value)
+        else
+          Some(value)
+        end
+      else
+        None
+      end
+    end
+  end
+end

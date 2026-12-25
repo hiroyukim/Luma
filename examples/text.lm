@@ -1,0 +1,24 @@
+# Std::Bytes と Std::Text(ADR 0057・0063)。バイト位置 Span と、表示用の(行, 列)の違いを見る。
+# "aあ\nい" は a(1バイト) あ(3) LF(1) い(3)で8バイト。バイト位置 5 は2行目の先頭、8 は終端(2行目の列2)。2 は「あ」の途中なので none。
+require "std/bytes"
+require "std/text"
+require "std/io"
+
+def show(b: Bytes, offset: Int): Unit
+  case Std::Text.line_column(b, offset)
+  in Some(p)
+    puts("#{offset} -> #{p.line}:#{p.column}")
+  in None
+    puts("#{offset} -> none")
+  end
+end
+
+def main: Unit
+  b = to_bytes("aあ\nい")
+  show(b, 0)
+  show(b, 2)
+  show(b, 5)
+  show(b, 8)
+  show(b, 99)
+  puts("#{Std::Bytes.length(b)} bytes")
+end
