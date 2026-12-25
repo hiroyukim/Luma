@@ -20,7 +20,7 @@ HALT      最終値 7
 ## 対応するコード
 - `Luma::Evaluator`(lib/luma/evaluator.rb): 参照評価器
 - `Luma::Compiler`(lib/luma/compiler.rb): AST→`Bytecode::Program`(命令・定数表・命令ごとのSpan表)
-- `Luma::VM`(lib/luma/vm.rb): 値スタックの遷移を `ExecutionResult#stack_history` に残す
+- `Luma::VM`(lib/luma/vm.rb): 値スタックの遷移を、`VM.new(record_history: true)` のときだけ `ExecutionResult#stack_history` に残す(ADR 0053)
 - `Luma::IntMath`: 除算・剰余の意味を一箇所に集約
 
 ## 除算の意味

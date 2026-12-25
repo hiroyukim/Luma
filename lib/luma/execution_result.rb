@@ -8,7 +8,7 @@ module Luma
   MAX_CALL_DEPTH = 1000
 
   # 実行結果。値とtrapを区別する。コンパイルエラー(CompileError)や実装バグ(Rubyの例外)とは別物。
-  # stack_historyはVMだけが埋める(各命令実行後の値スタックの写し)。
+  # stack_historyはVMだけが、record_history: true のときだけ埋める(各命令実行後の値スタックの写し。既定は空)。
   ExecutionResult = Struct.new(:value, :trap, :stack_history, keyword_init: true) do
     def initialize(value: nil, trap: nil, stack_history: [])
       super

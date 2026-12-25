@@ -46,14 +46,17 @@ module Luma
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
     # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。
-    def initialize(trace: nil, heap: nil, resources: Host::Resources.new, console: Host::Console.new,
-                   text_files: Host::TextFiles.new(Host::FileSystem.new))
+    # record_historyを真にしたときだけ、各命令後の値スタックの写しをstack_historyに残す(ADR 0053)。
+    # 写しは命令数と配列の大きさに比例して時間とメモリを使うので、既定では残さない。--traceは履歴を使わない。
+    # 資源の窓口はそれぞれ差し替え対象なので、キーワードで受ける(個別に1行だけ上限を外す)。
+    def initialize(trace: nil, heap: nil, resources: Host::Resources.new, console: Host::Console.new, # rubocop:disable Metrics/ParameterLists
+                   text_files: Host::TextFiles.new(Host::FileSystem.new), record_history: false)
       @trace = trace
+      @record_history = record_history
       @resources = resources
       @console = console
       @text_files = text_files
-      @heap = heap || Heap.new
-      @heap.add_root_source(self)
+      @heap = (heap || Heap.new).tap { |h| h.add_root_source(self) }
     end
 
     def run(program)
@@ -85,7 +88,7 @@ module Luma
       ins = program.instructions[index]
       executing = @frames.last
       next_pc = CONTROL.include?(ins.opcode) ? control(program, ins, index) : data(program, ins, index)
-      @history << @stack.map { |v| @heap.materialize(v) }.freeze
+      record_history_entry
       trace_line(program, index, ins, executing)
       next_pc
     end
