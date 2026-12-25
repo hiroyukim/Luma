@@ -12,6 +12,7 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 | 参照評価器 / コンパイラ / VM / `luma run` | あり(M2・M4)。`def main: Int` の戻り値を表示。ローカル・if/while・関数・再帰。ゼロ除算はtrap(終了コード1)、再帰上限1000超過は `LUMA-R002` |
 | Verifier / trace / 型検査 | あり(M3・M4) |
 | `Array[T]` の `len` / `pop` | あり(Issue #51、[ADR 0059](docs/adr/0059-array-len-pop.md)、暫定)。`xs.len(): Int`、`xs.pop(): Option[T]`(空は `None`)。新しい命令 `ARRAY_POP`。MIR対応は未実装(`luma ir` は LUMA-H001)。[教材](docs/lessons/m5-arrays.md) |
+| `Map[K, V]`(組込みのジェネリック型) | あり(Issue #52、[ADR 0061](docs/adr/0061-map-builtin-type.md)、暫定。[教材](docs/lessons/m5-maps.md))。空の Map は `Map[K, V]()`。`set`・`get: Option[V]`・`has`・`remove: Bool`・`len`・`keys: Array[K]`(挿入順、削除して再挿入は末尾)。キーは `Int`・`String`(内容で比較)・`Bool` だけ(それ以外は LUMA-T069)。新しい命令 `NEW_MAP`・`MAP_*`、ヒープ種別 `:map`。MIR対応は未実装(`luma ir` は LUMA-H001)。`Set`・リテラル・`values()` は未対応 |
 | `IoKind`・`IoError`・`Error{kind,message}`・`Std::IO.to_error` | あり(M7、[ADR 0060](docs/adr/0060-error-kind-variants.md)、暫定。[教材](docs/lessons/m7-io-error.md))。`Reader`/`Writer`/`Closer`、Hostの失敗コードから `IoKind` への対応は未対応 |
 | 自作ヒープ / マーク&スイープGC | あり(M5、[ADR 0014](docs/adr/0014-m5-heap-gc.md))。`luma run --gc-stress --gc-stats` |
 | `.lbc`(JSON) / `luma build` / `exec` / `disasm` | あり(M7、[ADR 0015](docs/adr/0015-m7-lbc-format.md)、暫定)。`luma build x.lm -o x.lbc` → `luma exec x.lbc` |

@@ -13,7 +13,7 @@ module Luma
         when AST::If then eval_if(node)
         when AST::While then eval_while(node)
         when AST::Return then raise ReturnSignal, node.value ? eval_node(node.value) : UNIT
-        when AST::Call then eval_call(node)
+        when AST::Call then eval_named_call(node)
         when AST::Case, AST::Try, AST::Defer then eval_enum_expr(node)
         else eval_struct(node)
         end

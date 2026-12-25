@@ -6,7 +6,7 @@ module Luma
       # 構造体表の検査(ADR 0013)。Structureが使う。名前は空でなく重複せず組込み型名と衝突しない。
       # フィールド名は文字列で重複せず、型は組込み型か表の構造体。
       module StructTable
-        RESERVED_NAMES = %w[Int Bool Unit String Bytes Never Array Fn].freeze
+        RESERVED_NAMES = %w[Int Bool Unit String Bytes Never Array Map Fn].freeze
 
         private
 
@@ -15,7 +15,9 @@ module Luma
           return true if %i[Int Bool Unit String Bytes].include?(type) || @struct_names.include?(type) ||
                          @enum_names.include?(type)
 
-          Types.array?(type) && known_type?(Types.element(type))
+          return known_type?(Types.element(type)) if Types.array?(type)
+
+          Types.map?(type) && Types::MAP_KEY_TYPES.include?(Types.map_key(type)) && known_type?(Types.map_value(type))
         end
 
         def check_struct_table

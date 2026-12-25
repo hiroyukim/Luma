@@ -28,6 +28,7 @@ module Luma
 
         array = eval_node(node.object)
         args = node.arguments.map { |argument| eval_node(argument) }
+        return eval_map_method(node, array, args) if array.is_a?(Hash)
         return call_method(node, array, args) unless array.is_a?(Array)
 
         eval_array_method(node, array, args)

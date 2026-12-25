@@ -26,7 +26,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-V011 | Verifier | 関数表の不正、関数内のHALT、入口コードのRETURN/RETURN_UNWIND、`top_locals` の不正 |
 | LUMA-V012 | Verifier | 命令のオペランドの型が合わない(条件がBoolでない、戻り値の型違い、CALL引数の型違い、StringとBytesの取り違え)(ADR 0011・0012) |
 | LUMA-V013 | Verifier | 構造体表の不正(名前の重複・組込み型名との衝突・フィールド名の重複・未知の型)(ADR 0013) |
-| LUMA-V014 | Verifier | 配列型表の不正(配列型でない項目、要素型が未知)(ADR 0017) |
+| LUMA-V014 | Verifier | 配列型表・Map型表の不正(配列型・Map型でない項目、要素型・値の型が未知、Mapのキー型が Int・String・Bool でない)(ADR 0017・0061) |
 | LUMA-V015 | Verifier | 列挙型表の不正(名前の重複・組込み型名や構造体名との衝突・コンストラクタ名の重複・未知の型)(ADR 0018) |
 | LUMA-R004 | 実行時trap | 検証を通った列で、別のコンストラクタの引数を読んだ(`GET_VARIANT_FIELD`、MIRの `VariantField`)。コンパイラは出さない列を守る(ADR 0018・0039) |
 | LUMA-W001 | 警告 | パターンの束縛が外側のローカルを隠す。Spanは束縛の名前(ADR 0016) |
@@ -60,7 +60,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-T021 | 型検査 | `try` のオペランドのエラー型が、関数のエラー型と完全一致しない(暗黙の変換なし)。Spanはオペランド(ADR 0016・0019) |
 | LUMA-T022 | 型検査 | 単相化の上限: 多相再帰(自分自身を異なる型引数で参照する `enum`)、または具体的な型の総数が上限32を超える。ジェネリックな関数では、自分自身を異なる型引数で呼ぶ多相再帰、特殊化の総数が上限256を超える、特殊化が別の特殊化を呼んで深さ8を超える(ADR 0006・0022)。Spanは呼出し `f[...](...)` 全体 |
 | LUMA-T023 | 型検査 | 1つの宣言(`enum`・ジェネリックな `def`)の型パラメータが4個を超える。Spanは宣言全体(ADR 0016・0019・0022) |
-| LUMA-T024 | 型検査 | 型引数の不正(`Array` の型引数が1個でない、`Array` と列挙型以外に型引数がある、列挙型の型引数の個数が型パラメータと合わない、型引数なしの `Option`、ジェネリックな関数の型引数の個数違いと型引数の省略、ジェネリックでない関数への型引数)(ADR 0017・0019・0022) |
+| LUMA-T024 | 型検査 | 型引数の不正(`Array` の型引数が1個でない、`Map` の型引数が2個でない、`Array` と列挙型以外に型引数がある、列挙型の型引数の個数が型パラメータと合わない、型引数なしの `Option`、ジェネリックな関数の型引数の個数違いと型引数の省略、ジェネリックでない関数への型引数)(ADR 0017・0019・0022・0061) |
 | LUMA-T025 | 型検査 | 空配列リテラル `[]` の要素型を決められない(型付きのローカル宣言の初期値以外)(ADR 0017) |
 | LUMA-T026 | 型検査 | 型パラメータを決められない: 引数のない `None`、`Ok(1)` の `E`、`Err("e")` の `T` などを、期待される型(型注釈・引数・戻り型・フィールド)の無い位置で使った(ADR 0019) |
 | LUMA-T027 | 型検査 | `defer` の本体の型が `Unit` でない。Spanは本体の最後の文(ADR 0020) |
@@ -88,11 +88,12 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-T066 | 型検査 | 型が実装する複数のインターフェースに同名のメソッドがあり、`value.name(...)` が曖昧。Spanはメソッド呼出し全体(ADR 0026) |
 | LUMA-T067 | 型検査 | インターフェースの名前を型として使った(仮引数・戻り型・フィールド・ローカルの型注釈・`impl` の対象)。Spanは型の記述(ADR 0026) |
 | LUMA-T068 | 型検査 | `impl` のメソッドが型パラメータを持つ。Spanはメソッドの `def` 全体(ADR 0026) |
+| LUMA-T069 | 型検査 | `Map` のキー型が `Int`・`String`・`Bool` のどれでもない(`Bytes`・`Unit`・構造体・列挙型・`Array`・`Map` など)。型注釈 `Map[K, V]` と `Map[K, V]()` の両方。Spanはキー型の記述(ADR 0058・0061) |
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |
 | LUMA-V018 | Verifier | ブロック本体の `STORE_LOCAL` が、共有する外側のローカルの型を壊す: `MAKE_BLOCK` の時点で型が決まっているslotへの型違いの代入、または本体が書いたslotへ(本体の内外を問わず)型の異なる代入がある(ADR 0054) |
-| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、`Bytes` をpayloadに持つ列挙型、利用者のジェネリックな列挙型、ブロック付きメソッド・`Bytes` の配列、ジェネリクス、`do` ブロック、Hostを使う組込み関数(`open_resource`/`close_resource` を除く)など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes` を持つフィールド、列挙型を挟まない自己参照の構造体は引き続き対象外。列挙型(宣言・コンストラクタ・`case/in`・`Option`/`Result`の生成と照合。`defer` は除く)は #34 で対応した(ADR 0039)。`try(expr)` は #38 で対応した(ADR 0041。新しい診断codeは無い)。`defer` と資源の組込み(`open_resource`/`close_resource`)は #39 で対応した(ADR 0048・0049。MIR検証の M017・M018 を追加)。`interface`/`impl` とメソッド呼出しは #42 で対応した(ADR 0050。新しい診断codeは無い。`Bytes` を使うメソッド・構造体は引き続き対象外) |
+| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、`Bytes` をpayloadに持つ列挙型、利用者のジェネリックな列挙型、ブロック付きメソッド・`Bytes` の配列、`Map`(型・`Map[K, V]()`・メソッド。ADR 0061)、ジェネリクス、`do` ブロック、Hostを使う組込み関数(`open_resource`/`close_resource` を除く)など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes` を持つフィールド、列挙型を挟まない自己参照の構造体は引き続き対象外。列挙型(宣言・コンストラクタ・`case/in`・`Option`/`Result`の生成と照合。`defer` は除く)は #34 で対応した(ADR 0039)。`try(expr)` は #38 で対応した(ADR 0041。新しい診断codeは無い)。`defer` と資源の組込み(`open_resource`/`close_resource`)は #39 で対応した(ADR 0048・0049。MIR検証の M017・M018 を追加)。`interface`/`impl` とメソッド呼出しは #42 で対応した(ADR 0050。新しい診断codeは無い。`Bytes` を使うメソッド・構造体は引き続き対象外) |
 | LUMA-M001 | MIR検証 | ブロックに終端(jump/branch/return/trap)が無い(ADR 0027) |
 | LUMA-M002 | MIR検証 | entryから到達できないブロックがある(ADR 0027) |
 | LUMA-M003 | MIR検証 | jump/branchの先、またはentryのブロックが存在しない(ADR 0027) |

@@ -4,6 +4,8 @@ require_relative "obj_ref"
 require_relative "heap/stats"
 require_relative "heap/arrays"
 require_relative "heap/enums"
+require_relative "heap/maps"
+require_relative "heap/objects"
 require_relative "heap/materialize"
 require_relative "host/clock"
 
@@ -14,12 +16,15 @@ module Luma
   class Heap
     include Arrays
     include Enums
+    include Maps
+    include Objects
     include Materialize
 
-    # kind は :string / :bytes / :struct / :array / :enum。payload は文字列の内容・構造体名・enum の [型名, 変種名]。fields はObjRefか即値の列。
+    # kind は :string / :bytes / :struct / :array / :enum / :map。payload は文字列の内容・構造体名・enum の [型名, 変種名]・
+    # map の挿入順の表({キーの等しさの代表 => [キー, 値]}。ADR 0061)。fields はObjRefか即値の列(mapは空で、payload の中身がマーク対象)。
     HeapObject = Struct.new(:id, :kind, :payload, :fields, :marked)
 
-    KINDS = %i[string bytes struct array enum].freeze
+    KINDS = %i[string bytes struct array enum map].freeze
     WORD = 8 # 構造体の論理バイト数: フィールド1個あたり(ADR 0014。Rubyの実メモリ量ではない)
     DEFAULT_THRESHOLD = 1024
 
@@ -106,7 +111,7 @@ module Luma
       until worklist.empty?
         object = worklist.pop
         scanned += 1
-        object.fields.each { |value| push_ref(worklist, value) }
+        references(object).each { |value| push_ref(worklist, value) }
       end
       scanned
     end
@@ -135,7 +140,7 @@ module Luma
 
     def logical_bytes
       @objects.each_value.sum do |object|
-        %i[struct array enum].include?(object.kind) ? WORD * object.fields.length : object.payload.bytesize
+        logical_size(object)
       end
     end
   end

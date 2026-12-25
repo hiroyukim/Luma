@@ -25,6 +25,23 @@ module Luma
     # 型引数を持つ型の記号。引数はカンマ区切りで空白なし(:"Result[Int,String]")。引数が無ければ名前そのもの(ADR 0019)。
     def applied(name, args) = args.empty? ? name.to_sym : :"#{name}[#{args.join(',')}]"
 
+    # Map[K, V](ADR 0058 決定2・0061)の記号。`Map[キー,値]`(例: :"Map[String,Array[Int]]")。型引数の表記を使う。
+    MAP = "Map"
+    # キーにできる型(ADR 0058 決定2)。等しさは Int・Bool が値、String が内容(バイト列)。
+    MAP_KEY_TYPES = %i[Int String Bool].freeze
+
+    def map_of(key, value) = applied(MAP, [key, value])
+
+    def map?(type)
+      parts = type.is_a?(Symbol) ? split(type) : nil
+      !parts.nil? && parts[0] == MAP && parts[1].length == 2
+    end
+
+    # Mapのキーの型・値の型。Mapでなければnil。
+    def map_key(type) = map?(type) ? split(type)[1][0] : nil
+
+    def map_value(type) = map?(type) ? split(type)[1][1] : nil
+
     # 関数型(ブロックの型。ADR 0021)の記号。`Fn[引数の型..., 戻り型]`(例: :"Fn[Int,Int]"、引数なしなら :"Fn[Unit]")。
     # 型引数の表記を使うので、split・列挙型の記号と同じ規則で読める。関数型はブロック引数の位置だけに現れる(第2級)。
     FUNCTION = "Fn"

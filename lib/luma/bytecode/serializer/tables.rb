@@ -26,6 +26,15 @@ module Luma
           types.map { |type| type_symbol(type) }
         end
 
+        # Map型表(ADR 0061)。キーが無い文書は空の表として読む(同じ互換の項目)。
+        def decode_map_types(document)
+          return [] unless document.key?("map_types")
+
+          types = list(document, "map_types")
+          malformed("map_types must be strings") unless types.all?(String)
+          types.map { |type| type_symbol(type) }
+        end
+
         # ブロック型表(ADR 0021)。キーが無い文書は空の表として読む(同じ互換の項目)。
         def decode_block_types(document)
           return [] unless document.key?("block_types")

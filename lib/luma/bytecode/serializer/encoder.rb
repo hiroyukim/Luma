@@ -24,6 +24,12 @@ module Luma
         def type_tables(program)
           { structs: program.structs.map { |s| struct_type(s) }, array_types: program.array_types.map(&:to_s),
             enums: program.enums.map { |e| enum_type(e) }, block_types: program.block_types.map(&:to_s) }
+            .merge(map_type_table(program))
+        end
+
+        # Map型表(ADR 0061)は、Mapを使うプログラムだけに書く。使わないプログラムの .lbc は従来と同じ内容になる。
+        def map_type_table(program)
+          program.map_types.empty? ? {} : { map_types: program.map_types.map(&:to_s) }
         end
 
         def struct_type(struct)

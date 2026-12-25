@@ -21,6 +21,7 @@ module Luma
       def type_table_lines(program)
         program.structs.map { |s| struct_text(s) } + program.enums.map { |e| enum_text(e) } +
           program.array_types.each_with_index.map { |t, i| "array_type #{i}: #{t}" } +
+          program.map_types.each_with_index.map { |t, i| "map_type #{i}: #{t}" } +
           program.block_types.each_with_index.map { |t, i| "block_type #{i}: #{t}" }
       end
 
