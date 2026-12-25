@@ -3,18 +3,21 @@
 require_relative "lowering_blocks"
 require_relative "lowering_control"
 require_relative "lowering_heap"
+require_relative "lowering_enums"
 
 module Luma
   module MIR
     # HIRからMIRへ下げる(ADR 0027)。評価順(左から右、短絡、除数の0判定の位置)と、ゼロ除算・再帰上限のtrapを保つ。
     # - if/while/&&/|| は、ブロックとjump/branchに展開する。値を持つifと&&/||は、隠しローカル(temp)に代入して合流する
     #   (phiは#27のSSAまで使わない)。
+    # - case/in は、腕ごとの IsVariant の判定とbranchに展開する(ADR 0039)。値を持つcaseは、ifと同じく隠しローカルへ代入して合流する。
     # - `/` と `%` は「除数 == 0 を比べる → branch → 0ならTrap終端、そうでなければ除算」の形にする。
     # - returnの後など、どこからも飛んでこないブロックは作らない(値のIDも使わない)。
     class Lowering
       include Blocks
       include Control
       include HeapValues
+      include Variants
 
       def lower(hir)
         @types = hir.types
@@ -71,6 +74,7 @@ module Luma
         when HIR::Return then lower_return(expr)
         when HIR::Interp then lower_interp(expr)
         when HIR::BuiltinCall then lower_builtin(expr)
+        when HIR::Case then lower_case(expr)
         else lower_array_node(expr)
         end
       end

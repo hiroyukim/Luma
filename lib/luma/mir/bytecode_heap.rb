@@ -3,10 +3,15 @@
 module Luma
   module MIR
     class BytecodeGen
-      # 文字列・配列・構造体(ヒープ値)の命令の出力(ADR 0030・0033・0035)。BytecodeGenが使う(@slots・@array_types・@struct_ids・
+      # 文字列・配列・構造体・列挙型(ヒープ値)の命令の出力(ADR 0030・0033・0035・0039)。BytecodeGenが使う(@slots・@array_types・@struct_ids・
       # @value_types・emit・MEASURES は BytecodeGen側)。
       module HeapOps
         private
+
+        def bytecode_program(functions)
+          Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans, functions: functions,
+                                top_locals: 0, array_types: @array_types, structs: struct_table, enums: enum_table)
+        end
 
         # ヒープ命令(ADR 0030)。結果のObjRefは値のslotに入る。slotはフレームのローカルなので、VMのGCルートになる
         # (オペランドもslotにあるので、割当て中に回収されない)。
@@ -49,8 +54,39 @@ module Luma
           when FieldGet
             emit(:LOAD_LOCAL, @slots.fetch(instruction.object), span)
             emit(:GET_FIELD, [struct_table_index(@value_types.fetch(instruction.object)), instruction.index], span)
+          else generate_enum_operation(instruction, span)
           end
         end
+
+        # 列挙型(ADR 0039)。payloadを宣言順に積んで NEW_VARIANT [列挙型表の添字, コンストラクタの位置]、対象を積んで IS_VARIANT・
+        # GET_VARIANT_FIELD [列挙型表の添字, コンストラクタの位置, payloadの位置]。列挙型表(Bytecode::Program#enums)は generate が型表から作る。
+        def generate_enum_operation(instruction, span)
+          case instruction
+          when NewVariant
+            instruction.fields.each { |field| emit(:LOAD_LOCAL, @slots.fetch(field), span) }
+            emit(:NEW_VARIANT, [enum_table_index(instruction.type), instruction.variant], span)
+          when IsVariant
+            emit(:LOAD_LOCAL, @slots.fetch(instruction.value), span)
+            emit(:IS_VARIANT, [enum_table_index(@value_types.fetch(instruction.value)), instruction.variant], span)
+          when VariantField then emit_variant_field(instruction, span)
+          end
+        end
+
+        def emit_variant_field(instruction, span)
+          emit(:LOAD_LOCAL, @slots.fetch(instruction.value), span)
+          enum = enum_table_index(@value_types.fetch(instruction.value))
+          emit(:GET_VARIANT_FIELD, [enum, instruction.variant, instruction.index], span)
+        end
+
+        # 列挙型表。型表にある列挙型を、表の順に、宣言順の [コンストラクタ名, payloadの型の列] で並べる。
+        def enum_table
+          @enum_ids.map do |id|
+            variants = @types.variants_of(id).map { |name, types| [name, types.map { |type| type_name(type) }] }
+            Bytecode::EnumType.new(name: type_name(id).to_s, variants: variants)
+          end
+        end
+
+        def enum_table_index(type) = @enum_ids.index(type)
 
         # 構造体表(ADR 0035)。型表にある構造体を、表の順(フィールドの型が先)に、宣言順の [フィールド名, 型] で並べる。
         def struct_table

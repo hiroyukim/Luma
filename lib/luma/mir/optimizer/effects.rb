@@ -16,6 +16,8 @@ module Luma
       # - 構造体(ADR 0035): NewStruct は割当てだけ(trapせず状態も書かない。未使用なら消せる)。FieldGet はtrapしない(nullが無い)が、
       #   オブジェクトの中身を読むので reads_state とする(今の構造体は不変だが、将来フィールドの更新が入っても分類を変えずに済む
       #   ように保守的に倒す。reads_state は消す・動かさない判断のうち「消す」を妨げない)。書込み命令は言語に無い。
+      # - 列挙型(ADR 0039・0040): NewVariant は割当てだけ(未使用なら消せる)。IsVariant はtrapしない読み(reads_state。不変だが FieldGet と同じ
+      #   保守的な分類)で、未使用なら消せる。VariantField は別の変種に対しtrap(R004)しうるので may_trap で、結果が未使用でも消さない。
       # - io: Host(ファイル・時計・ネットワーク・プロセス・出力)に触れる。
       # - allocates: ヒープにオブジェクトを割り当てる。割当ては、trapせず、状態もHostも書かず、言語から同一性を観察
       #   できない(Stringに ==・参照比較は無い)。観察できるのはGC統計だけなので、結果が未使用なら削除してよい。
@@ -45,7 +47,9 @@ module Luma
           NewString => ALLOCATES, Concat => ALLOCATES, ToS => ALLOCATES, StrMeasure => PURE,
           NewArray => ALLOCATES, ArrayGet => PURE.with(may_trap: true, reads_state: true),
           ArrayPush => PURE.with(writes_state: true), ArraySet => PURE.with(may_trap: true, writes_state: true),
-          NewStruct => ALLOCATES, FieldGet => PURE.with(reads_state: true)
+          NewStruct => ALLOCATES, FieldGet => PURE.with(reads_state: true),
+          NewVariant => ALLOCATES, IsVariant => PURE.with(reads_state: true),
+          VariantField => PURE.with(may_trap: true, reads_state: true)
         }.freeze
 
         DIVISION = %i[div rem].freeze

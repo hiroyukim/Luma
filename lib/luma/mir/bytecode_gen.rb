@@ -28,8 +28,7 @@ module Luma
         emit(:CALL, [@index.fetch(program.main), 0], main.span)
         emit(:HALT, nil, program.span)
         functions = program.functions.map { |function| generate_function(function) }
-        Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans, functions: functions,
-                              top_locals: 0, array_types: @array_types, structs: struct_table)
+        bytecode_program(functions)
       end
 
       private
@@ -40,6 +39,7 @@ module Luma
         @constants = []
         @array_types = []
         @struct_ids = types.struct_ids
+        @enum_ids = types.enum_ids
         @spans = []
       end
 

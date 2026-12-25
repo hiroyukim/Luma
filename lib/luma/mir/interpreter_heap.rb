@@ -45,7 +45,34 @@ module Luma
             values[instruction.dest] = @heap.allocate_struct(@types.name_of(instruction.type).to_s, fields)
           when FieldGet then values[instruction.dest] =
                                @heap.fields(values.fetch(instruction.object)).fetch(instruction.index)
+          else variant_step(instruction, values)
           end
+        end
+
+        # 列挙型(ADR 0039)。payload(即値かObjRef)は列挙値オブジェクトの fields に持つ(GCが走査する)。割当て(NewVariant)は、
+        # payloadの値を値環境(ルート)に置いたまま行う。判定はtrapしない。読み出しは、別の変種ならtrapする(LUMA-R004。VMと同じ)。
+        def variant_step(instruction, values)
+          case instruction
+          when NewVariant
+            fields = instruction.fields.map { |field| values.fetch(field) }
+            values[instruction.dest] = @heap.allocate_enum(@types.name_of(instruction.type).to_s,
+                                                           instruction.constructor, fields)
+          when IsVariant then values[instruction.dest] = variant_name(values.fetch(instruction.value)) ==
+                                                         instruction.constructor
+          when VariantField then values[instruction.dest] = variant_payload(instruction, values)
+          end
+        end
+
+        def variant_name(ref) = @heap.fetch(ref).payload.last
+
+        def variant_payload(instruction, values)
+          object = @heap.fetch(values.fetch(instruction.value))
+          unless object.payload.last == instruction.constructor
+            raise Luma::Trap.variant_mismatch(instruction.span, "#{object.payload.first}.#{instruction.constructor}",
+                                              object.payload.join("."))
+          end
+
+          object.fields.fetch(instruction.index)
         end
 
         def allocate_array(instruction, values)

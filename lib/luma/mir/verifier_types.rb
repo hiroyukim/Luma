@@ -2,6 +2,7 @@
 
 require_relative "verifier_arrays"
 require_relative "verifier_structs"
+require_relative "verifier_enums"
 
 module Luma
   module MIR
@@ -10,6 +11,7 @@ module Luma
       module TypeChecks
         include ArrayChecks
         include StructChecks
+        include EnumChecks
 
         private
 

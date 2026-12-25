@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "ids"
+require_relative "hir/rejected_declarations"
 
 module Luma
   # 型付きHIR(設計書4・10節、Issue #26)。型検査済みの木(TypedNode)から作る、不変で明示IDを持つ木。
@@ -10,33 +11,41 @@ module Luma
   # - 式は必ずtype(TypeId)とspanを持つ。`Never` は値を生まない式(returnなど)の型。
   module HIR
     # 型表。名前とTypeIdの対応を持つ。組込みの割当ては固定(Int=t0, Bool=t1, Unit=t2, Never=t3, String=t4)で、
-    # HIRとMIRが共有する。String・配列・構造体はヒープ値で、MIRでは即値ではなくObjRefを指す参照型 `Ref[String]` /
-    # `Ref[Array[Int]]` / `Ref[User]` として扱う(ADR 0030・0033・0035)。即値型(Int/Bool/Unit/Never)とは heap_ref? で区別する。
-    # 配列型(`Array[T]`、型の記号はTypesの規則)と構造体型(公称型の名前の記号)は、HIRへ下げる途中で最初に現れた順に
-    # t5 から割り当てる(要素・フィールドの型が先)。要素・フィールドの型が表に無い(Bytes・列挙型など)型や、直接の自己参照を
-    # 持つ構造体は、id_of が nil を返す(= HIRが H001 で拒否する)。
-    # structs は宣言された構造体の {名前 => [[フィールド名, 型の名前], ...]}(宣言順)。表に載るのは id_of で引かれたものだけ。
+    # HIRとMIRが共有する。String・配列・構造体・列挙型はヒープ値で、MIRでは即値ではなくObjRefを指す参照型 `Ref[String]` /
+    # `Ref[Array[Int]]` / `Ref[User]` / `Ref[Option[Int]]` として扱う(ADR 0030・0033・0035・0039)。即値型(Int/Bool/Unit/Never)とは
+    # heap_ref? で区別する。
+    # 配列型(`Array[T]`、型の記号はTypesの規則)・構造体型(公称型の名前の記号)・列挙型(単相化済みの型の記号。`Option[Int]` など)は、
+    # HIRへ下げる途中で最初に現れた順に t5 から割り当てる(要素・フィールド・payloadの型が先)。要素・フィールド・payloadの型が表に無い
+    # (Bytesなど)型や、列挙型を挟まずに自分自身を含む構造体は、id_of が nil を返す(= HIRが H001 で拒否する)。
+    # 列挙型を挟む自己参照(`List = Nil | Cons(Int, List)`、構造体と列挙型が互いを含む型)は、値を作れるので許す。その場合は参照される時点で
+    # 先にIDを予約する(完成の前に引かれる)。
+    # structs は宣言された構造体の {名前 => [[フィールド名, 型の名前], ...]}(宣言順)、enums は型検査の列挙型表
+    # [[型名, [[コンストラクタ名, [引数の型の名前, ...]], ...]], ...]。表に載るのは id_of で引かれたものだけ。
     class TypeTable
       NAMES = %i[Int Bool Unit Never String].freeze
       HEAP_REFS = %i[String].freeze
 
-      def initialize(structs = {})
+      def initialize(structs = {}, enums = [])
         @names = NAMES.dup
         @declared = structs.to_h do |name, fields|
           [name.to_sym, fields.map do |field, type|
             [field.to_s, type.to_sym]
           end]
         end
+        @declared_enums = declared_enums(enums)
         @fields = {}
+        @variants = {}
         @interning = []
+        @rejected = RejectedDeclarations.find(@declared, @declared_enums, NAMES)
       end
 
       def id_of(name)
         name = name.to_sym
         index = @names.index(name)
         return TypeId.new(index) if index
+        return reserve(name) if @interning.include?(name)
 
-        intern_array(name) || intern_struct(name)
+        intern_array(name) || intern_struct(name) || intern_enum(name)
       end
 
       def name_of(id) = @names.fetch(id.index)
@@ -44,7 +53,7 @@ module Luma
       # ヒープ値(ObjRefで指す型)か。即値(Int/Bool/Unit)はfalse。
       def heap_ref?(id)
         name = name_of(id)
-        HEAP_REFS.include?(name) || Types.array?(name) || @fields.key?(name)
+        HEAP_REFS.include?(name) || Types.array?(name) || @fields.key?(name) || @variants.key?(name)
       end
 
       # 配列型の要素の型のID。配列型でなければnil。
@@ -64,6 +73,17 @@ module Luma
       # 表にある構造体型のID(表に載った順。フィールドの型が先)。
       def struct_ids = entries.filter_map { |id, name| id if @fields.key?(name) }
 
+      def enum?(id) = @variants.key?(name_of(id))
+
+      # 列挙型の宣言順の [コンストラクタ名, [payloadの型のID, ...]] の列。列挙型でなければnil。
+      def variants_of(id) = @variants[name_of(id)]
+
+      # コンストラクタの宣言順の位置。無ければnil。
+      def variant_index(id, constructor) = variants_of(id)&.index { |name, _types| name == constructor }
+
+      # 表にある列挙型のID(表に載った順)。
+      def enum_ids = entries.filter_map { |id, name| id if @variants.key?(name) }
+
       # 観察出力用の名前。ヒープ値は `Ref[String]` / `Ref[Array[Int]]` のように参照であることを示す。
       def display_name(id) = heap_ref?(id) ? "Ref[#{name_of(id)}]" : name_of(id).to_s
 
@@ -71,27 +91,60 @@ module Luma
 
       private
 
+      def declared_enums(enums)
+        enums.to_h do |name, variants|
+          [name.to_sym, variants.map { |constructor, types| [constructor.to_s, types.map(&:to_sym)] }]
+        end
+      end
+
       # 要素の型が表にある配列型だけを、末尾に追加する(要素の型を先に追加する)。
       def intern_array(name)
         return nil unless Types.array?(name) && id_of(Types.element(name))
 
-        @names << name
-        TypeId.new(@names.length - 1)
+        slot(name)
       end
 
       # 宣言済みで、全フィールドの型が表にある構造体だけを、末尾に追加する(フィールドの型を先に追加する)。
-      # 解決中の構造体を再び引く(直接・間接の自己参照)と値を作れない型なので、nilにする。
       def intern_struct(name)
         fields = @declared[name]
-        return nil if fields.nil? || @interning.include?(name)
+        return nil if fields.nil? || @rejected.include?(name)
 
-        @interning.push(name)
-        ids = fields.map { |_field, type| id_of(type) }
-        @interning.pop
+        ids = resolving(name) { fields.map { |_field, type| id_of(type) } }
         return nil if ids.any?(&:nil?)
 
-        @names << name
         @fields[name] = fields.map(&:first).zip(ids).freeze
+        slot(name)
+      end
+
+      # 宣言済みで、全payloadの型が表にある列挙型だけを、末尾に追加する(payloadの型を先に追加する)。
+      def intern_enum(name)
+        variants = @declared_enums[name]
+        return nil if variants.nil? || @rejected.include?(name)
+
+        ids = resolving(name) { variants.map { |_constructor, types| types.map { |type| id_of(type) } } }
+        return nil if ids.flatten.any?(&:nil?)
+
+        @variants[name] = variants.map(&:first).zip(ids).freeze
+        slot(name)
+      end
+
+      def resolving(name)
+        @interning.push(name)
+        yield
+      ensure
+        @interning.pop
+      end
+
+      # 型の記号のIDを返す。まだ無ければ末尾に追加する(自己参照で先に予約されていればそのID)。
+      def slot(name)
+        index = @names.index(name)
+        return TypeId.new(index) if index
+
+        reserve(name)
+      end
+
+      def reserve(name)
+        @names << name
         TypeId.new(@names.length - 1)
       end
     end
@@ -131,6 +184,14 @@ module Luma
     StructNew = Data.define(:name, :fields, :type, :span)
     # フィールド参照 `object.name`。objectを評価してから読む。構造体は不変なので、値は生成時のものから変わらない。
     FieldGet = Data.define(:object, :name, :type, :span)
+    # 列挙型のコンストラクタ `Circle(3)` / 引数なしの `Empty`(ADR 0018・0039)。variantは宣言順の位置、fieldsは左から右に評価する
+    # payload(引数なしは空)。結果は新しい列挙値(型は列挙型。Option/Resultは単相化した型)。
+    VariantNew = Data.define(:constructor, :variant, :fields, :type, :span)
+    # `case subject / in ... / end`。subjectを1回だけ評価し、armsを上から順に試す。値は選んだ腕の値。
+    Case = Data.define(:subject, :arms, :type, :span)
+    # 1本の腕。constructorがnilなら `else` の腕(variantもnil、bindingsは空)。bindingsはpayloadの位置ごとのローカル(SymbolId)で、
+    # `_` はnil。束縛は腕ごとの新しいローカルで、外側の同名のローカルを書き換えない(ADR 0018)。typeは本体の型。
+    CaseArm = Data.define(:constructor, :variant, :bindings, :body, :type, :span)
     # 文字列補間。partsは左から右に評価する式(テキストはString型のConst)。結果はString。
     Interp = Data.define(:parts, :type, :span)
     # 組込み関数の呼出し(ADR 0012のbytesize/scalar_countだけ)。nameは文字列、argumentsは1個。

@@ -48,6 +48,7 @@ module Luma
             object = lower_expr(expr.object)
             index = @types.field_index(expr.object.type, expr.name)
             define(FieldGet, expr.span, type: expr.type, object: object, index: index, field: expr.name)
+          else lower_variant_new(expr)
           end
         end
 

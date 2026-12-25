@@ -91,6 +91,16 @@ module Luma
         case instruction
         when NewStruct then ["new_struct", instruction.fields.join(", ")].reject(&:empty?).join(" ")
         when FieldGet then "get_field #{instruction.object}, #{instruction.index} (#{instruction.field})"
+        else enum_text(instruction)
+        end
+      end
+
+      # 例: `new_variant Rect, v1, v2`・`new_variant Empty`・`is_variant v3, Circle`・`variant_field v3, Rect.1`。
+      def enum_text(instruction)
+        case instruction
+        when NewVariant then ["new_variant #{instruction.constructor}", *instruction.fields].join(", ")
+        when IsVariant then "is_variant #{instruction.value}, #{instruction.constructor}"
+        when VariantField then "variant_field #{instruction.value}, #{instruction.constructor}.#{instruction.index}"
         end
       end
 
