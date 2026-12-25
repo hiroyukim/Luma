@@ -32,4 +32,14 @@ w.close()                         # 残りを流して File を閉じる
 - `close()` を忘れると、バッファのバイトはファイルに届かず、fd も台帳に残る。
 
 ## 制約と次の発展
-`File` 専用で、`Reader`/`Writer` を型として受ける `copy` などは型パラメータ制約(#36)の後。次の単位は `read_line` と `Std::FS.read_text` の置換、最後に札方式の廃止(Issue #61 の残り)。
+`File` 専用で、`Reader`/`Writer` を型として受ける `copy` などは型パラメータ制約(#36)の後。
+
+## 単位2: 行読みと read_text の置換(ADR 0070、暫定)
+`Std::File.read_line(f)` は `Result[Option[String], IoError]`。
+```
+"a\r\nb\n\nc"  →  Some("a"), Some("b"), Some(""), Some("c"), None
+```
+CRLF は1つの改行(CR は行に含めない)、空の行は `Some("")`、EOF は `None`。`read(1)` を繰り返す(行の先を読み進めない。バッファ付きは `BufReader[R]` で #36 の後)。行が不正な UTF-8 なら `Err(InvalidData)`。
+`Std::FS.read_text(path)` は、`open` → `read_all` → `close_quietly` → `string_from_utf8` の組合せで、札方式を使わない。不正な UTF-8 は `Err(Error(kind: Io(InvalidData)))`、メッセージは従来と同じ `cannot read PATH: 理由`。
+実行例: `ruby --disable-gems -Ilib bin/luma run examples/lines/main.lm` は `3`。意図的な失敗: 存在しないパスは `error: cannot read ...: No such file or directory`(終了コード1)、`\xFF` を含むファイルは `error: cannot read ...: not valid UTF-8`。
+対応: `Std::File.read_line`(`stdlib/file.lm`)、`Std::FS.read_text`(`stdlib/fs.lm`)。制約: `puts` と札方式の廃止は次の単位(Issue #61 の残り)。

@@ -85,7 +85,8 @@ class IRModuleCLIM8Test < Minitest::Test
   def test_std_io_and_fs_are_h001_on_the_mir_route_but_run_on_ast
     _, err, code = run_luma("run", "examples/lines/main.lm", "--via", "mir")
     assert_equal 2, code
-    assert_match(%r{stdlib/fs\.lm:\d+:\d+: error\[LUMA-H001\].*host_read_text}, err)
+    # puts(stdlib/io.lm)が先に見つかる。read_text は fd 経由(stdlib/file.lm)になったので、fs.lm の札の組込みはもう無い(ADR 0070)。
+    assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*host_write_line}, err)
     main = "require \"std/io\"\ndef main: Unit\n  puts(\"hi\")\nend\n"
     with_project("main.lm" => main) do |dir|
       out, _, code = run_luma("run", File.join(dir, "main.lm"))
