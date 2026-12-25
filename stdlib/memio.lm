@@ -1,0 +1,180 @@
+# Std::Mem(ADR 0064、暫定): Reader・Writer・Closer を満たすメモリ上の具体型と、それを使う write_all・read_all・
+# close_quietly。型パラメータ制約(#36)が無く Reader/Writer を型として受けられないので、これらは具体型 MemReader・
+# MemWriter 専用の関数にしてある(#36 の後に、任意の Writer を受ける write_all などへ置き換える)。
+# 可変な状態は Array[Int] に持つ(構造体のフィールドは再代入できないため。配列は共有される)。
+require "std/error"
+require "std/io"
+require "std/bytes"
+
+# data を、1回の raw read で最大 chunk バイトずつ返す(部分read)。fail_at が 0 以上なら、その位置まで読んだ後の
+# read は Err(Other) になる(それより前のバイトは先に返す)。fail_at が負なら失敗しない。state = [位置]。
+struct MemReader
+  data: Bytes
+  chunk: Int
+  fail_at: Int
+  state: Array[Int]
+end
+
+# 1回の write が受け付ける最大バイト数が room(部分write。0 なら進捗0)。fail_at が 0 以上なら、その総バイト数を
+# 書いた後の write は Err(Other)。state = [閉じたか(0/1), write の呼出し回数]、buf = 書いたバイト。
+struct MemWriter
+  room: Int
+  fail_at: Int
+  buf: Array[Int]
+  state: Array[Int]
+end
+
+impl Reader for MemReader
+  def read(max: Int): Result[Option[Bytes], IoError]
+    if max <= 0
+      Err(IoError.new(kind: InvalidInput, message: "read: max must be positive"))
+    else
+      pos = self.state[0]
+      if self.fail_at >= 0 && pos >= self.fail_at
+        Err(IoError.new(kind: Other, message: "read failed"))
+      elsif pos >= byte_length(self.data)
+        Ok(None)
+      else
+        n = self.chunk
+        if n > max
+          n = max
+        end
+        if n > byte_length(self.data) - pos
+          n = byte_length(self.data) - pos
+        end
+        if self.fail_at >= 0 && n > self.fail_at - pos
+          n = self.fail_at - pos
+        end
+        self.state.set(0, pos + n)
+        Ok(Some(bytes_slice(self.data, pos, n)))
+      end
+    end
+  end
+end
+
+impl Writer for MemWriter
+  def write(bytes: Bytes): Result[Int, IoError]
+    self.state.set(1, self.state[1] + 1)
+    total = byte_length(bytes)
+    if total == 0
+      Ok(0)
+    elsif self.fail_at >= 0 && self.buf.len() >= self.fail_at
+      Err(IoError.new(kind: Other, message: "write failed"))
+    else
+      n = self.room
+      if n > total
+        n = total
+      end
+      if self.fail_at >= 0 && n > self.fail_at - self.buf.len()
+        n = self.fail_at - self.buf.len()
+      end
+      i = 0
+      while i < n
+        self.buf.push(bytes_get(bytes, i))
+        i = i + 1
+      end
+      Ok(n)
+    end
+  end
+end
+
+impl Closer for MemWriter
+  def close(): Result[Unit, IoError]
+    if self.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "already closed"))
+    else
+      self.state.set(0, 1)
+      Ok(())
+    end
+  end
+end
+
+module Std::Mem
+  def reader(data: Bytes, chunk: Int, fail_at: Int): MemReader
+    MemReader.new(data: data, chunk: chunk, fail_at: fail_at, state: [0])
+  end
+
+  def writer(room: Int, fail_at: Int): MemWriter
+    buf: Array[Int] = []
+    MemWriter.new(room: room, fail_at: fail_at, buf: buf, state: [0, 0])
+  end
+
+  # これまでに書いたバイト。
+  def contents(w: MemWriter): Bytes
+    bytes_from_array(w.buf)
+  end
+
+  # write が呼ばれた回数(write_all の反復を見るため)。
+  def calls(w: MemWriter): Int
+    w.state[1]
+  end
+
+  # 残りを反復して書く。進捗0(長さが正の入力に0を返す)は、最初の1回で Err(WriteZero) にする(無限反復しない)。
+  # write の失敗はそのまま返す(書いた分は残る)。長さ0の入力は write を呼ばずに成功する。
+  def write_all(w: MemWriter, bytes: Bytes): Result[Unit, IoError]
+    rest = bytes
+    failure: Option[IoError] = None
+    failed = false
+    while failed == false && byte_length(rest) > 0
+      case w.write(rest)
+      in Ok(n)
+        if n <= 0
+          failure = Some(IoError.new(kind: WriteZero, message: "write made no progress"))
+          failed = true
+        else
+          rest = bytes_slice(rest, n, byte_length(rest) - n)
+        end
+      in Err(e)
+        failure = Some(e)
+        failed = true
+      end
+    end
+    case failure
+    in Some(e)
+      Err(e)
+    in None
+      Ok(())
+    end
+  end
+
+  # EOF まで反復して読み切る。失敗は(それまでに得たバイトを捨てて)Err で返す。
+  def read_all(r: MemReader): Result[Bytes, IoError]
+    acc: Array[Int] = []
+    failure: Option[IoError] = None
+    done = false
+    while done == false
+      case r.read(4096)
+      in Ok(o)
+        case o
+        in Some(b)
+          i = 0
+          while i < byte_length(b)
+            acc.push(bytes_get(b, i))
+            i = i + 1
+          end
+        in None
+          done = true
+        end
+      in Err(e)
+        failure = Some(e)
+        done = true
+      end
+    end
+    case failure
+    in Some(e)
+      Err(e)
+    in None
+      Ok(bytes_from_array(acc))
+    end
+  end
+
+  # close の失敗を捨てる(名前で示す)。defer の本体はUnitで try を使えないので、defer ではこちらを使う。
+  def close_quietly(c: MemWriter): Unit
+    case c.close()
+    in Ok(_)
+      ()
+    in Err(_)
+      ()
+    end
+  end
+end

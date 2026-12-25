@@ -1,7 +1,25 @@
 # Std::IO(ADR 0025)。puts は組込み host_write_line(Host::Console)の薄い包み。短縮形 `puts(value)` はResolverが
 # この関数へ解決する。値は String だけ(Int などは "#{n}" で文字列にする。制約付きジェネリクスは未導入)。
 # to_error は IoError から Error への明示の変換(ADR 0056 決定2。暗黙の変換は無い)。
+# Reader・Writer・Closer は契約を宣言するインターフェース(ADR 0056 決定3〜5、ADR 0064)。インターフェース名は型として
+# 使えない(T067、ADR 0026)ので、これらを引数に取る合成(copy など)は型パラメータ制約(#36)の後。具体型は impl で満たす。
 require "std/error"
+
+# read(max): max <= 0 は Err(InvalidInput)。None は EOF で、EOF の後も None。Some は 1〜max バイト。
+# 部分成功の後に失敗したときは、得たバイトを返し、保留した失敗を次の呼出しで返す。EOF は UnexpectedEof ではない。
+interface Reader
+  def read(max: Int): Result[Option[Bytes], IoError]
+end
+
+# write(bytes): 書いたバイト数(0〜長さ)を返す。部分書込みを許す。
+interface Writer
+  def write(bytes: Bytes): Result[Int, IoError]
+end
+
+# close(): 2回目以降は Err(Closed)。
+interface Closer
+  def close(): Result[Unit, IoError]
+end
 
 module Std::IO
   def puts(value: String): Unit
