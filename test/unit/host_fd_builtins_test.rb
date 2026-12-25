@@ -114,12 +114,11 @@ class HostFdBuiltinsTest < Minitest::Test
     end
   end
 
-  # --- 既存の札方式・Console・TextFiles は変更しない ---
-  def test_existing_ticket_builtins_are_unchanged
+  # --- 札方式・host_write_line は ADR 0071 で廃止した(単位3)。fd の組込みだけが残る ---
+  def test_ticket_builtins_are_retired_and_fd_builtins_remain
     %w[host_write_line host_read_text host_take_text host_error_message].each do |name|
-      assert Luma::Builtins::FUNCTIONS.key?(name), name
+      refute Luma::Builtins::FUNCTIONS.key?(name), name
     end
-    assert_equal %i[String], Luma::Builtins::FUNCTIONS["host_read_text"].params
-    assert_equal :HOST_READ, Luma::Builtins::FUNCTIONS["host_read_text"].opcode
+    assert_equal :FD_WRITE, Luma::Builtins::FUNCTIONS["host_write"].opcode
   end
 end

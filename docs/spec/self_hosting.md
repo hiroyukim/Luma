@@ -82,7 +82,7 @@ Hostは、OS資源に触れる低水準操作だけを提供する。高水準�
 
 - fd の 0・1・2 は、標準入力・標準出力・標準エラーとして、あらかじめ開いている。書出しのバッファはLuma側で持つ(Hostはバッファしない)。
 - **含めない**: `exit`(`main` の `Result` の `Err` が終了コード1)、`env`、`stat`(存在確認は `open` の `NotFound`)、時計・ネットワーク・ディレクトリ列挙(M12で別に決める)。
-- **ADR 0025 の札方式(`host_read_text` など)、`host_write_line`、`Host::Console`、`Host::TextFiles` は、SH1で `File` 型の実装後に、新しいADRで廃止する。** それまでは現行の動作を保つ。
+- **ADR 0025 の札方式(`host_read_text` など)、`host_write_line`、`Host::Console`、`Host::TextFiles` は、SH1で `File` 型の実装後に、新しいADRで廃止する。** 廃止した(ADR 0071、暫定。Issue #61 の単位3)。`puts` は fd 1 への `host_write`。
 - すべてのHost呼出しは `lib/luma/host/` を経由し、偽I/Oで差し替えられる。Rubyの任意メソッドや内部オブジェクトを利用者へ公開しない。失敗は trap にしない(CLAUDE.md第6節)。
 - Hostが返す一時値は、ヒープ上の値になるまでGCルートに含める(CLAUDE.md第7節)。
 
@@ -112,7 +112,7 @@ Hostは、OS資源に触れる低水準操作だけを提供する。高水準�
 
 ## 9. 影響する既存の決定
 
-- ADR 0025(Std::IO/FS の札方式): SH1で `File` 型の実装後に、新しいADRで廃止する(ADR 0065)。
+- ADR 0025(Std::IO/FS の札方式): SH1で `File` 型の実装後に、新しいADRで廃止する(ADR 0065)。ADR 0071 で廃止・上書きした。
 - ADR 0026以降のインターフェース: Reader/Writerの合成には制約付きジェネリクス(#36)が必要。決まるまで、具体型のReader/Writerで実装する。
 - ADR 0056〜0058・0060〜0064: IoError・Reader/Writer/Closer、Std::Bytes/Text、Array の `len`・`pop` と `Map` は決定・実装済み。
 - #44(既定経路のMIR化)・#45(e-graphの既定接続): 独立。SH4で参照する。

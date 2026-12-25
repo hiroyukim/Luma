@@ -74,7 +74,7 @@ class IRModuleCLIM8Test < Minitest::Test
   end
 
   def test_h001_in_a_library_names_the_library_file
-    lib = "def bad: Int\n  a = [1]\n  a.each do |v|\n    host_write_line(\"x\")\n  end\n  1\nend\n"
+    lib = "def bad: Int\n  a = [1]\n  a.each do |v|\n    n = host_close(1)\n  end\n  1\nend\n"
     with_project("main.lm" => "require \"lib\"\ndef main: Int\n  1\nend\n", "lib.lm" => lib) do |dir|
       out, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal [2, ""], [code, out]
@@ -85,15 +85,16 @@ class IRModuleCLIM8Test < Minitest::Test
   def test_std_io_and_fs_are_h001_on_the_mir_route_but_run_on_ast
     _, err, code = run_luma("run", "examples/lines/main.lm", "--via", "mir")
     assert_equal 2, code
-    # puts(stdlib/io.lm)が先に見つかる。read_text は fd 経由(stdlib/file.lm)になったので、fs.lm の札の組込みはもう無い(ADR 0070)。
-    assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*host_write_line}, err)
+    # puts(stdlib/io.lm)が先に見つかる。puts は fd 1 への書込み(ADR 0071)で、最初に未対応と分かるのは Bytes 型(`bytes = to_bytes(...)`)。
+    # read_text も fd 経由(stdlib/file.lm、ADR 0070)で、fs.lm の札の組込みはもう無い。
+    assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
     main = "require \"std/io\"\ndef main: Unit\n  puts(\"hi\")\nend\n"
     with_project("main.lm" => main) do |dir|
       out, _, code = run_luma("run", File.join(dir, "main.lm"))
       assert_equal [0, "hi\n"], [code, out]
       _, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal 2, code
-      assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*host_write_line}, err)
+      assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
     end
   end
 end

@@ -35,9 +35,9 @@ ruby -Ilib bin/luma run examples/lines/main.lm        # 3 (sample.txt は "alpha
 |---|---|
 | 標準ライブラリを言語で書く | `stdlib/io.lm`(`module Std::IO`)、`stdlib/fs.lm`(`module Std::FS`)、`stdlib/error.lm`(`struct Error`) |
 | 名前空間 | `module Std::IO` は1つの名前(`Parser::Modules#parse_module_name`)。呼出し `Std::IO.puts(x)` は `parse_qualified_call`、解決は `Resolver` と `ResolverNames`(短縮形 `PRELUDE_ALIASES`) |
-| Host API(外界への窓口) | `Host::Console`(標準出力、IO注入)、`Host::TextFiles`(`Host::FileSystem#read` 経由のUTF-8読込み)。VMと参照評価器に注入できるので、テストは偽I/Oを使う |
-| 組込み(固定の低水準命令) | `Builtins::FUNCTIONS` の `host_write_line`・`host_read_text`・`host_take_text`・`host_error_message`・`byte_array`、命令 `HOST_*`・`BYTES_TO_ARRAY`(Verifier: `TextEffects`) |
-| 失敗は値 | `read_text` は `Result[String, Error]`。札(ticket)の符号で `Ok`/`Err` を作る(`stdlib/fs.lm`) |
+| Host API(外界への窓口) | `Host::Fds`(fd 0・1・2 と開いたファイル。標準出力は fd 1。ADR 0066)。VMと参照評価器に注入できるので、テストは偽I/Oを使う。(当初の `Host::Console`・`Host::TextFiles` は ADR 0071 で廃止) |
+| 組込み(固定の低水準命令) | `Builtins::FUNCTIONS` の `host_open`・`host_read`・`host_write`・`host_close`(fd。`puts` は `host_write(1, ...)`)・`byte_array`、命令 `FD_*`・`BYTES_TO_ARRAY`(Verifier: `FdEffects`・`TextEffects`)。当初の `host_write_line`・`host_read_text` などは ADR 0071 で廃止 |
+| 失敗は値 | `read_text` は `Result[String, Error]`。fd の `open`・`read_all` の結果から `Ok`/`Err` を作る(`stdlib/fs.lm`、ADR 0070。当初の札(ticket)方式は ADR 0071 で廃止) |
 | `main` の結果 | `Entry.main_kind`、`CLI::Execution#report_value`: `Ok` は終了0、`Err` は `error: ...` と終了1 |
 
 ## 実行コマンドと期待結果・意図的な失敗例

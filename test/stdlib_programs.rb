@@ -47,18 +47,18 @@ module StdlibPrograms
     typed = Luma::TypeChecker.new.check(program)
     ref_out = StringIO.new
     vm_out = StringIO.new
-    ref = Luma::Evaluator.new(**host_options(fs, files, ref_out)).evaluate(program)
-    vm = Luma::VM.new(**host_options(fs, files, vm_out)).run(Luma::Compiler.new.compile(typed))
+    ref = Luma::Evaluator.new(**host_options(files, ref_out)).evaluate(program)
+    vm = Luma::VM.new(**host_options(files, vm_out)).run(Luma::Compiler.new.compile(typed))
     [RunOutcome.new(ref, ref_out.string), RunOutcome.new(vm, vm_out.string)]
   end
 
-  def host_options(file_system, files, output)
-    { console: Luma::Host::Console.new(output), text_files: Luma::Host::TextFiles.new(file_system), fds: fds_for(files) }
+  def host_options(files, output)
+    { fds: fds_for(files, output) }
   end
 
-  def fds_for(files)
-    Luma::Host::Fds.new(stdin: StringIO.new, stdout: StringIO.new, stderr: StringIO.new,
-                        file_system: StdlibFdFS.new(files))
+  # puts は fd 1 へ書く(ADR 0071)ので、標準出力の偽物 output を Host::Fds の fd 1 に渡す。
+  def fds_for(files, stdout = StringIO.new)
+    Luma::Host::Fds.new(stdin: StringIO.new, stdout: stdout, stderr: StringIO.new, file_system: StdlibFdFS.new(files))
   end
 
   def stdlib_error(text, files = {})

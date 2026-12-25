@@ -66,7 +66,7 @@ luma run examples/blocks.lm --via mir --gc-stress # 146
 どの `--via`(`ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp`)も、既定の経路と同じ値を出す(`test/integration/ir_block_cli_m8_test.rb`)。
 
 ## 意図的な失敗例
-- `times(3) do |i| host_write_line("x") end` は、Hostの出力の組込みがMIR経路の範囲外なので `LUMA-H001`(位置はその呼出し)。
+- `times(3) do |i| host_close(1) end` は、Hostの組込み(fdの `host_close` など)がMIR経路の範囲外なので `LUMA-H001`(位置はその呼出し)。
 - ブロックの中の `return`・`try`・`defer` は、MIRに届く前に型検査が `LUMA-T042`・`T020`・`T041` で拒否する。
 - 0除算・配列の範囲外・深さ超過(R002)は、ブロックの中でも、評価器・AST経路VMと同じ位置・codeでtrapする。
 

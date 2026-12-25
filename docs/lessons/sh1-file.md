@@ -42,4 +42,13 @@ w.close()                         # 残りを流して File を閉じる
 CRLF は1つの改行(CR は行に含めない)、空の行は `Some("")`、EOF は `None`。`read(1)` を繰り返す(行の先を読み進めない。バッファ付きは `BufReader[R]` で #36 の後)。行が不正な UTF-8 なら `Err(InvalidData)`。
 `Std::FS.read_text(path)` は、`open` → `read_all` → `close_quietly` → `string_from_utf8` の組合せで、札方式を使わない。不正な UTF-8 は `Err(Error(kind: Io(InvalidData)))`、メッセージは従来と同じ `cannot read PATH: 理由`。
 実行例: `ruby --disable-gems -Ilib bin/luma run examples/lines/main.lm` は `3`。意図的な失敗: 存在しないパスは `error: cannot read ...: No such file or directory`(終了コード1)、`\xFF` を含むファイルは `error: cannot read ...: not valid UTF-8`。
-対応: `Std::File.read_line`(`stdlib/file.lm`)、`Std::FS.read_text`(`stdlib/fs.lm`)。制約: `puts` と札方式の廃止は次の単位(Issue #61 の残り)。
+対応: `Std::File.read_line`(`stdlib/file.lm`)、`Std::FS.read_text`(`stdlib/fs.lm`)。
+## 単位3: puts の fd 1 化と札方式の廃止(ADR 0071、暫定)
+解決する問題: 標準出力もファイルと同じ fd 操作(`host_write(1, bytes)`)で書けるので、出力専用の窓口(`host_write_line`・`Host::Console`)と、読込み専用の「札」(`host_read_text`・`host_take_text`・`host_error_message`・`Host::TextFiles`)は要らなくなった。Host は fd の入口だけ、論理(改行を足す、部分書込みの反復)は言語側に置く。
+```
+puts("héllo")   # = host_write(1, to_bytes("héllo\n")) を、書き切るまで反復
+```
+変換前後: 以前は文字列を丸ごと Ruby の `Console#puts` に渡し、1回で「本文 + LF」が書かれた。今は `Std::IO.puts`(`stdlib/io.lm`)が `Bytes` にして `host_write` を呼び、返った書込みバイト数だけ進めて残りを再び書く(`write` は一部だけ書いてよい)。進捗0(`0`)・失敗(負)は、そこで打ち切る(`puts` は `Unit` を返すので失敗を返せない。暫定。従来は閉じた標準出力でRubyの例外が漏れた)。
+対応: `Std::IO.puts`(`stdlib/io.lm`)、`Host::Fds#write`(fd 1 は注入された標準出力。`lib/luma/host/fds.rb`)。`puts` が `File` 型を使わないのは、`std/file` が `std/io` の契約(`Reader`・`Writer`・`Closer`)を使うので循環するため。
+実行例と期待結果: `ruby --disable-gems -Ilib bin/luma run examples/lines/main.lm` は `3`(`--gc-stress` でも同じ)。意図的な失敗: `host_write_line("x")` は、組込みが無いので、その呼出しの位置で型検査が拒否する。`luma exec` は、廃止した命令(`HOST_WRITE` など)を含む `.lbc` を `LUMA-V001` で拒否する。
+制約と次: 標準出力への書込みの失敗の知らせ方(`Err`・trap・終了コード)は未決。`Std::IO` を `Writer` の上に載せ直すのは #36 の後。`copy`・`BufReader[R]` も同じ。MIR化は未対応(`luma run --via mir` で `puts` を含むと `LUMA-H001`)。

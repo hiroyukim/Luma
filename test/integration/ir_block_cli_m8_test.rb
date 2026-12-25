@@ -68,11 +68,11 @@ class IRBlockCLIM8Test < Minitest::Test
   def test_out_of_scope_syntax_in_a_block_is_still_rejected_with_h001
     Dir.mktmpdir do |dir|
       path = File.join(dir, "host.lm")
-      File.write(path, "def main: Int\n  a = [1]\n  a.each do |v|\n    host_write_line(\"x\")\n  end\n  1\nend\n")
+      File.write(path, "def main: Int\n  a = [1]\n  a.each do |v|\n    n = host_close(1)\n  end\n  1\nend\n")
       [["hir", path], ["ir", path], ["run", path, "--via", "mir"]].each do |args|
         out, err, code = run_luma(*args)
         assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/host\.lm:4:5: error\[LUMA-H001\]/, err)
+        assert_match(/host\.lm:4:9: error\[LUMA-H001\]/, err)
       end
     end
   end

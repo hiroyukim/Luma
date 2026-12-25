@@ -33,7 +33,7 @@ module Luma
 
         operand = @stack.last
         value = operand.is_a?(ObjRef) ? @heap.string(operand) : operand
-        result = Builtins::STREAM_OPCODES.include?(opcode) ? stream_op(opcode, value) : Builtins.apply(opcode, value)
+        result = Builtins.apply(opcode, value)
         @stack.pop
         push(allocate_result(result))
       end

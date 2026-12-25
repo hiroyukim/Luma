@@ -50,10 +50,8 @@ module LbcHelpers
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
     blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)
-    # HOST_WRITE・HOST_READ・HOST_TAKE・HOST_ERROR・BYTES_TO_ARRAY(ADR 0025)。emitは呼ばない(出力しない)。
-    host: "def emit(s: String): Unit\n  host_write_line(s)\nend\n" \
-          "def main: Int\n  ticket = host_read_text(\"/nonexistent/x\")\n  bytes = byte_array(to_bytes(\"ab\"))\n  " \
-          "bytes[1] + bytesize(host_error_message(ticket)) + bytesize(host_take_text(ticket))\nend\n",
+    # BYTES_TO_ARRAY(ADR 0025)。札方式の HOST_WRITE・HOST_READ・HOST_TAKE・HOST_ERROR は ADR 0071 で廃止した。
+    host: "def main: Int\n  bytes = byte_array(to_bytes(\"ab\"))\n  bytes[1] + bytes[0]\nend\n",
     expression: "1 + 2 * 3 - 4 / 2",
     trap: "def main: Int\n  1 / 0\nend\n"
   }.freeze

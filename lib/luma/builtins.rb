@@ -33,13 +33,6 @@ module Luma
       "close_resource" => Spec.new(params: [:Int], return_type: :Unit, opcode: :RES_CLOSE),
       # Bytesの各バイト(0〜255)を並べた配列。バイト列の走査(行数など)を対象言語で書くための最小のAPI(ADR 0025)。
       "byte_array" => Spec.new(params: [:Bytes], return_type: :"Array[Int]", opcode: :BYTES_TO_ARRAY),
-      # Std::IO / Std::FS の土台(ADR 0025)。stdlib/ の中だけで使う想定の低水準API。名前は暫定。
-      # 1行を標準出力へ書く(Host::Console)。
-      "host_write_line" => Spec.new(params: [:String], return_type: :Unit, opcode: :HOST_WRITE),
-      # UTF-8テキストを読む(Host::TextFiles)。正の札=成功、負の札=失敗。札で本文・メッセージを1回だけ取り出す。
-      "host_read_text" => Spec.new(params: [:String], return_type: :Int, opcode: :HOST_READ),
-      "host_take_text" => Spec.new(params: [:Int], return_type: :String, opcode: :HOST_TAKE),
-      "host_error_message" => Spec.new(params: [:Int], return_type: :String, opcode: :HOST_ERROR),
       # 最小Host ABI(self_hosting.md 6節、ADR 0065・0066。名前は暫定)。0以上が成功、負が失敗で -r が種別コード。
       # mode は 0=読み、1=書き(作成して切詰め)、2=追記。メッセージとバイト列は取り出し関数で1回だけ取り出す。
       "host_open" => Spec.new(params: %i[String Int], return_type: :Int, opcode: :FD_OPEN),
@@ -54,10 +47,6 @@ module Luma
     # Hostの状態を使う組込み命令。純粋な `apply` ではなく、VMと評価器がHostの資源表へ渡す。
     HOST_OPCODES = %i[RES_OPEN RES_CLOSE].freeze
 
-    # 入出力・テキストファイルの窓口(Host::Console / Host::TextFiles)を使う組込み命令(ADR 0025)。
-    # 資源表と違い失敗してもtrapにならないので、窓口を渡して純粋な組込みと同じ形で適用する。
-    STREAM_OPCODES = %i[HOST_WRITE HOST_READ HOST_TAKE HOST_ERROR].freeze
-
     # 複数の引数・Option を返す組込み命令(ByteFunctions)。1引数の `apply` ではなく、引数の列で適用する。
     BYTES_OPCODES = ByteFunctions::OPCODES
 
@@ -70,7 +59,7 @@ module Luma
 
     # VMのデータ命令として実行する組込み命令(TO_Sを含む)。
     VM_OPCODES = (%i[TO_S STR_BYTESIZE STR_SCALARS STR_TO_BYTES BYTES_SIZE BYTES_TO_ARRAY RES_OPEN RES_CLOSE] +
-                  STREAM_OPCODES + BYTES_OPCODES + FD_OPCODES).freeze
+                  BYTES_OPCODES + FD_OPCODES).freeze
 
     # `#{expr}` の表示変換を受けられる型。Bytesは含めない(StringとBytesを混同しない)。
     DISPLAYABLE = %i[Int Bool Unit String].freeze
@@ -97,17 +86,6 @@ module Luma
     end
 
     def concat(values) = values.join.freeze
-
-    # 窓口を使う組込み命令(STREAM_OPCODES)を適用する。参照評価器とVMが同じ実装を使う。
-    def apply_stream(opcode, value, console, text_files)
-      case opcode
-      when :HOST_WRITE then console.puts(value).then { UNIT }
-      when :HOST_READ then text_files.read_text(value)
-      when :HOST_TAKE then text_files.take_text(value)
-      when :HOST_ERROR then text_files.error_message(value)
-      else raise ArgumentError, "unknown host opcode: #{opcode}"
-      end
-    end
 
     # 引数1個の組込み命令を適用する。opcodeは固定表のもの。
     def apply(opcode, value)

@@ -67,7 +67,7 @@ class IRTryCLIM8Test < Minitest::Test
   def test_out_of_scope_host_builtin_is_still_rejected_with_h001
     Dir.mktmpdir do |dir|
       path = File.join(dir, "host.lm")
-      File.write(path, "def main: Int\n  host_write_line(\"x\")\n  1\nend\n")
+      File.write(path, "def main: Int\n  host_close(1)\n  1\nend\n")
       [["hir", path], ["ir", path], ["run", path, "--via", "mir"]].each do |args|
         out, err, code = run_luma(*args)
         assert_equal [2, ""], [code, out], args.inspect

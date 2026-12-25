@@ -60,12 +60,12 @@ class M8ModuleTest < Minitest::Test
 
   # 受け入れ条件4: Hostを使う標準ライブラリ(host_*)は範囲外。H001で、Spanはライブラリのファイル(source_id != 0)を指す。
   def test_host_builtin_in_a_library_is_h001_in_the_library_file
-    lib = "module Std::IO\n  def puts(value: String): Unit\n    host_write_line(value)\n  end\nend\n"
-    result = load_files({ "/proj/lib/io.lm" => lib }, "require \"lib/io\"\ndef main: Unit\n  Std::IO.puts(\"x\")\nend\n")
+    lib = "module Std::IO\n  def puts(value: String): Int\n    host_close(1)\n  end\nend\n"
+    result = load_files({ "/proj/lib/io.lm" => lib }, "require \"lib/io\"\ndef main: Int\n  Std::IO.puts(\"x\")\nend\n")
     e = assert_raises(Luma::CompileError) { mir_of(result) }
     assert_equal "LUMA-H001", e.diagnostic.code
     assert_equal 1, e.diagnostic.primary_span.source_id
-    assert_match(/host_write_line/, e.diagnostic.message)
+    assert_match(/host_close/, e.diagnostic.message)
   end
 
   # #41(ADR 0044)のマージ後: モジュール内のジェネリックな関数も単相化した実体が平坦な関数表に載る。
