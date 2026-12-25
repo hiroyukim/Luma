@@ -1,0 +1,28 @@
+# M8の例(ジェネリクス): 単相化した実体(id[Int]・id[String]・unbox[Int]・Box[Int])がHIR・MIRの関数表・型表に並ぶ。
+# luma hir examples/mir_generic.lm / luma ir examples/mir_generic.lm --ssa
+# luma run examples/mir_generic.lm --via mir-interp --gc-stress
+enum Box[T]
+  Full(T)
+  Empty
+end
+
+def id[T](x: T): T
+  x
+end
+
+def unbox[T](b: Box[T], fallback: T): T
+  case b
+  in Full(v)
+    v
+  in Empty
+    fallback
+  end
+end
+
+def main: Int
+  a = id[Int](40)
+  n = bytesize(id[String]("hé"))
+  full = unbox[Int](Full(2), 0)
+  empty = unbox[Int](Empty, 100)
+  a + n + full + empty
+end

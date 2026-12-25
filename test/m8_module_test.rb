@@ -68,10 +68,10 @@ class M8ModuleTest < Minitest::Test
     assert_match(/host_write_line/, e.diagnostic.message)
   end
 
-  def test_generic_function_in_a_module_is_h001
+  # #41(ADR 0044)のマージ後: モジュール内のジェネリックな関数も単相化した実体が平坦な関数表に載る。
+  def test_generic_function_in_a_module_is_lowered_after_merge_of_generics
     lib = "module G\n  def id[T](x: T): T\n    x\n  end\nend\n"
     result = load_files({ "/proj/g.lm" => lib }, "require \"g\"\ndef main: Int\n  G::id[Int](1)\nend\n")
-    e = assert_raises(Luma::CompileError) { hir_of(result) }
-    assert_equal "LUMA-H001", e.diagnostic.code
+    assert_equal 1, Luma::VM.new.run(Luma::MIR::BytecodeGen.new.generate(mir_of(result))).value
   end
 end

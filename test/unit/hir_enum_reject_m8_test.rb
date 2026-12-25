@@ -35,9 +35,10 @@ class HIREnumRejectM8Test < Minitest::Test
     reject("def f(o: Option[Bytes]): Int\n  1\nend\ndef main: Int\n  1\nend\n")
   end
 
-  def test_user_declared_generic_enum_is_rejected_at_the_declaration
-    text = "enum Box[T]\n  Full(T)\n  Void\nend\ndef main: Int\n  1\nend\n"
-    assert_equal 0, reject(text).primary_span.start_byte
+  # Issue #41(ADR 0044): 利用者宣言のジェネリックな列挙型は、単相化後の `Box[Int]` が型表に載る(宣言の位置ではH001にしない)。
+  def test_user_declared_generic_enum_is_accepted_after_monomorphization
+    text = "enum Box[T]\n  Full(T)\n  Void\nend\ndef main: Int\n  b: Box[Int] = Full(1)\n  1\nend\n"
+    assert_includes hir(text).types.enum_ids.map { |id| hir(text).types.name_of(id) }, :"Box[Int]"
   end
 
   def test_directly_self_referential_struct_is_still_rejected

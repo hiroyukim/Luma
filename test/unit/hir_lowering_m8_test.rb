@@ -95,10 +95,9 @@ class HIRLoweringM8Test < Minitest::Test
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
   end
 
-  def test_generic_function_is_rejected_at_the_definition
+  # Issue #41(ADR 0044): ジェネリックな関数は単相化後の実体で通る。範囲外(型パラメータ制約・interface)はH001のまま(test/unit/hir_generic_m8_test.rb)。
+  def test_generic_function_template_is_not_an_unsupported_item
     text = "def id[T](x: T): T\n  x\nend\ndef main: Int\n  id[Int](1)\nend\n"
-    diagnostic = diagnostic_of { hir(text) }
-    assert_equal "LUMA-H001", diagnostic.code
-    assert_equal 0, diagnostic.primary_span.start_byte
+    assert_equal %w[id[Int] main], hir(text).functions.map(&:name).sort
   end
 end

@@ -12,6 +12,7 @@ module Luma
         # 利用された Option/Result の具体的な型は、使われた位置(型注釈・式)で type_id が載せる(範囲外なら使用位置でH001)。
         def intern_enums(program)
           program.items.grep(AST::EnumDef).each do |definition|
+            next unless definition.params.empty? # 雛形は載せない。単相化した `Box[Int]` が型表の入力にある(ADR 0044)
             next if @types.id_of(definition.name)
 
             reject_enum(definition)
