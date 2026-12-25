@@ -238,6 +238,56 @@ module Std::File
     end
   end
 
+  # 1行を読む(ADR 0070、暫定)。LF で終わる行は LF を除いて、直前が CR ならその CR も除く(CRLF が1つの改行。
+  # 単独の CR は行に残る)。LF が無いまま EOF なら、残りを最後の行として返す。バイトが無いまま EOF なら
+  # Ok(None)(空の行 Some("") とは別)。1バイトずつ read するので、行の後ろのバイトは読み進めない(バッファ付きの
+  # 行読みは BufReader[R] で、#36 の後)。行は UTF-8 として復号し、不正なら Err(InvalidData)(その行は消費済み)。
+  # 失敗(読みの失敗・Closed)は、それまでの部分行を捨てて Err。
+  def read_line(f: File): Result[Option[String], IoError]
+    acc: Array[Int] = []
+    failure: Option[IoError] = None
+    done = false
+    at_eof = false
+    while done == false
+      case f.read(1)
+      in Ok(o)
+        case o
+        in Some(b)
+          c = bytes_get(b, 0)
+          if c == 10
+            done = true
+          else
+            acc.push(c)
+          end
+        in None
+          done = true
+          at_eof = true
+        end
+      in Err(e)
+        failure = Some(e)
+        done = true
+      end
+    end
+    case failure
+    in Some(e)
+      Err(e)
+    in None
+      if at_eof && acc.len() == 0
+        Ok(None)
+      else
+        if at_eof == false && acc.len() > 0 && acc[acc.len() - 1] == 13
+          dropped = acc.pop()
+        end
+        case string_from_utf8(bytes_from_array(acc))
+        in Some(s)
+          Ok(Some(s))
+        in None
+          Err(IoError.new(kind: InvalidData, message: "line is not valid UTF-8"))
+        end
+      end
+    end
+  end
+
   # close の失敗を捨てる(名前で示す)。defer の本体はUnitで try を使えないので、defer ではこちらを使う。
   def close_quietly(f: File): Unit
     case f.close()
