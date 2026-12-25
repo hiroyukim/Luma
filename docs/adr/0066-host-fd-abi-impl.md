@@ -1,6 +1,6 @@
 # ADR 0066: Host の fd 操作・host_args・取り出し関数と偽I/O(Issue #58、SH0、ADR 0065 の実装)
 
-日付: 2026-12-25 / 状態: 暫定(実装 Issue #58 の設計判断。後から覆せる)。ADR 0065 の決定1・2をそのまま実装する。`docs/spec/self_hosting.md`(v0.2、承認済み)の未決事項(10節)は確定していない。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。テスト3037件・RuboCop指摘なし、性能: 固定ワークロード比1.02、examples比0.71。元の記述: 実装 Issue #58 の設計判断。後から覆せる)。ADR 0065 の決定1・2をそのまま実装する。`docs/spec/self_hosting.md`(v0.2、承認済み)の未決事項(10節)は確定していない。
 
 ## 決定(ADR 0065 の通り。新しい意味は足さない)
 組込み7つ: `host_open(String, Int): Int`、`host_read(Int, Int): Int`、`host_write(Int, Bytes): Int`、`host_close(Int): Int`、`host_args(): Array[String]`、`host_take_error_message(): String`、`host_take_bytes(): Bytes`。戻り値は 0以上が成功、負が失敗で `-r` が種別コード(1 NotFound、2 PermissionDenied、3 InvalidInput、7 Closed、8 Other。4・5・6 はLuma側)。失敗はtrapにしない。型の誤りは既存の診断(T001・T009)で拒否する。

@@ -1,6 +1,6 @@
 # ADR 0069: File 型と read_all・write_all・close_quietly、書出しバッファ(Issue #61 の最初の単位、SH1、暫定)
 
-日付: 2026-12-25 / 状態: 暫定(実装 Issue #61 の設計判断。後から覆せる)。ADR 0065 決定1〜3、ADR 0056・0064(契約)、ADR 0066(Host の fd 操作)を、`File` 型としてLumaで実装する。`docs/spec/self_hosting.md`(v0.2)の未決事項(10節)は確定していない。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。テスト3037件・RuboCop指摘なし、性能: 固定ワークロード比1.02、examples比0.71。元の記述: 実装 Issue #61 の設計判断。後から覆せる)。ADR 0065 決定1〜3、ADR 0056・0064(契約)、ADR 0066(Host の fd 操作)を、`File` 型としてLumaで実装する。`docs/spec/self_hosting.md`(v0.2)の未決事項(10節)は確定していない。
 
 ## 範囲
 Issue #61 は大きいので、縦に完成する最初の単位だけを実装した。
