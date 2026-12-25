@@ -2,6 +2,8 @@
 
 日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。内容は暫定判断として記録、後から覆せる)。根拠は設計書3.6節(読込み・出力の行、標準ライブラリ目標例)、3.3節/104行(`main` の戻り型)、8節(Goを参考にした標準ライブラリ)、9節(最初の実用到達点: 行数)、12節(M7)。設計書が定めない細部は、案が無い点を最小で保守的に置いた暫定判断で、実装で見直してよい。
 
+**注記(ADR 0071、2026-12-25): 判断5(札方式の組込み・`host_write_line`)、判断6(`Host::Console`・`Host::TextFiles`・札)、判断9(CLI が `Console`・`TextFiles` を渡す)は、[ADR 0071](0071-retire-token-scheme.md) で廃止・上書きされた。`puts`・`read_text` は fd 経由(ADR 0069・0070・0071)。以下は当時の記録。**
+
 ## 範囲
 Issue #25 の受け入れ条件: `Std::IO.puts` と短縮形 `puts`、`Std::FS.read_text`(Host経由)、行数(空0行・LF数+末尾非LFで1行・CRLFは1改行)、対象言語のテストと `main: Result[Unit, Error]` の `Err` は終了1。
 含めない(Issueへ記録): Reader/Writer・部分read/write・Close・バッファ・copy、`Std::Path`、`puts` のIntなど非String引数、Std::Text、書込み系のFS API。Net/HTTP/JSON/Timeは範囲外。

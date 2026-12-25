@@ -44,7 +44,7 @@ ruby -Ilib bin/luma run --via opt-interp examples/requires/main.lm
 ```sh
 ruby -Ilib bin/luma run --via mir examples/lines/main.lm
 ```
-`stdlib/fs.lm:7:14: error[LUMA-H001]: call to builtin 'host_read_text' ...`。Std::IO/FSはHostを使うので、MIR経路は未対応(AST経路は動く)。診断は、ライブラリのファイルを指す。
+`stdlib/io.lm:30:13: error[LUMA-H001]: type Bytes is not supported by the HIR/MIR pipeline yet ...`(`puts` の `bytes = to_bytes(...)`。ADR 0071 以前は `stdlib/fs.lm` の `host_read_text` の呼出し)。Std::IO/FSはHostを使うので、MIR経路は未対応(AST経路は動く)。診断は、ライブラリのファイルを指す。
 
 ## 制約と発展
 - 読み込んだ関数は、使われなくてもすべて下げる。`require "std/io"` だけでH001になる。

@@ -50,17 +50,15 @@ module Luma
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
-    # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。fdsはfd操作・引数の窓口(ADR 0066)。
+    # fdsはfd操作・引数・標準入出力の窓口(ADR 0066。標準出力は fd 1 で、puts もここへ書く。ADR 0071)。
     # record_historyを真にしたときだけ、各命令後の値スタックの写しをstack_historyに残す(ADR 0053)。
     # 写しは命令数と配列の大きさに比例して時間とメモリを使うので、既定では残さない。--traceは履歴を使わない。
     # 資源の窓口はそれぞれ差し替え対象なので、キーワードで受ける(個別に1行だけ上限を外す)。
-    def initialize(trace: nil, heap: nil, resources: Host::Resources.new, console: Host::Console.new, # rubocop:disable Metrics/ParameterLists
-                   text_files: Host::TextFiles.new(Host::FileSystem.new), fds: Host::Fds.new, record_history: false)
+    def initialize(trace: nil, heap: nil, resources: Host::Resources.new,
+                   fds: Host::Fds.new, record_history: false)
       @trace = trace
       @record_history = record_history
       @resources = resources
-      @console = console
-      @text_files = text_files
       @fds = fds
       @heap = (heap || Heap.new).tap { |h| h.add_root_source(self) }
     end

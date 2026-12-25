@@ -58,8 +58,7 @@ module Luma
       def main_return_type(program) = program.functions.find { |function| function.name == "main" }&.return_type
 
       def execute(program, trace, gc_stress)
-        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress), console: Host::Console.new(@stdout),
-                    text_files: Host::TextFiles.new(@fs),
+        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress),
                     fds: Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs,
                                        args: @program_args))
         [vm.run(program), vm.heap]

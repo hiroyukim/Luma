@@ -13,9 +13,6 @@ module Luma
         result.is_a?(Array) ? @heap.allocate_array(result) : result
       end
 
-      # 出力・テキスト読込みの組込み命令(ADR 0025)。窓口は注入されたHost::Console / Host::TextFiles。
-      def stream_op(opcode, value) = Builtins.apply_stream(opcode, value, @console, @text_files)
-
       # fd操作・引数・取り出し(ADR 0066)。オペランドは値スタックに残したまま結果を割り当て、最後に取り除く。
       # 文字列の配列は、各文字列を値スタックに置いて(ルート)から配列を割り当てる(割当て中に回収されない)。
       def fd_op(opcode)

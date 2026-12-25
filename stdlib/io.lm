@@ -1,5 +1,9 @@
-# Std::IO(ADR 0025)。puts は組込み host_write_line(Host::Console)の薄い包み。短縮形 `puts(value)` はResolverが
-# この関数へ解決する。値は String だけ(Int などは "#{n}" で文字列にする。制約付きジェネリクスは未導入)。
+# Std::IO(ADR 0025、ADR 0071 で puts を置換)。puts は本文と LF を1つの Bytes にして、Host の fd 1(標準出力)へ
+# host_write で書く(札方式の host_write_line と Host::Console は廃止)。部分書込みは残りを反復し、進捗0・失敗は
+# そこで打ち切る(puts は Unit を返すので、失敗を値で返す先が無い。ADR 0071 暫定判断)。File 型を使わないので、
+# std/io は std/file を読み込まない(std/file が std/io の Reader・Writer・Closer を使うので、読むと循環する)。
+# 短縮形 `puts(value)` はResolverがこの関数へ解決する。値は String だけ(Int などは "#{n}" で文字列にする。
+# 制約付きジェネリクスは未導入)。
 # to_error は IoError から Error への明示の変換(ADR 0056 決定2。暗黙の変換は無い)。
 # Reader・Writer・Closer は契約を宣言するインターフェース(ADR 0056 決定3〜5、ADR 0064)。インターフェース名は型として
 # 使えない(T067、ADR 0026)ので、これらを引数に取る合成(copy など)は型パラメータ制約(#36)の後。具体型は impl で満たす。
@@ -23,7 +27,18 @@ end
 
 module Std::IO
   def puts(value: String): Unit
-    host_write_line(value)
+    bytes = to_bytes("#{value}\n")
+    total = byte_length(bytes)
+    done = 0
+    while done < total
+      n = host_write(1, bytes_slice(bytes, done, total - done))
+      if n <= 0
+        done = total
+      else
+        done = done + n
+      end
+    end
+    ()
   end
 
   def to_error(e: IoError): Error

@@ -75,13 +75,13 @@ module FileTypeHelpers # rubocop:disable Metrics/ModuleLength -- 行数の大半
   def execute(index, program, bytecode, files, fs_options)
     fs = ProbeFS.new(files, **fs_options)
     out = StringIO.new
-    fds = Luma::Host::Fds.new(stdin: StringIO.new, stdout: StringIO.new, stderr: StringIO.new, file_system: fs)
-    console = Luma::Host::Console.new(out)
+    # puts は fd 1(標準出力)へ書く(ADR 0071)ので、out を fd 1 に渡す。
+    fds = Luma::Host::Fds.new(stdin: StringIO.new, stdout: out, stderr: StringIO.new, file_system: fs)
     result =
       case index
-      when 0 then Luma::Evaluator.new(console: console, fds: fds).evaluate(program)
-      when 1 then Luma::VM.new(console: console, fds: fds).run(bytecode)
-      else Luma::VM.new(console: console, fds: fds, heap: Luma::Heap.new(stress: true)).run(bytecode)
+      when 0 then Luma::Evaluator.new(fds: fds).evaluate(program)
+      when 1 then Luma::VM.new(fds: fds).run(bytecode)
+      else Luma::VM.new(fds: fds, heap: Luma::Heap.new(stress: true)).run(bytecode)
       end
     Run.new(result, out.string, fds, fs)
   end

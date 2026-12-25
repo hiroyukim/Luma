@@ -112,10 +112,10 @@ class HIRBlockM8Test < Minitest::Test
 
   # 範囲外は引き続き H001(Issue #40 受け入れ条件6)。ブロックの中のHost出力の組込みは、その呼出しの位置で拒否する。
   def test_out_of_scope_constructs_in_a_block_are_still_h001
-    text = "def main: Int\n  a = [1]\n  a.each do |v|\n    host_write_line(\"x\")\n  end\n  1\nend\n"
+    text = "def main: Int\n  a = [1]\n  a.each do |v|\n    n = host_close(1)\n  end\n  1\nend\n"
     diagnostic = diagnostic_of { hir(text) }
     assert_equal "LUMA-H001", diagnostic.code
-    assert_equal text.index("host_write_line"), diagnostic.primary_span.start_byte
+    assert_equal text.index("host_close"), diagnostic.primary_span.start_byte
   end
 
   def test_front_end_diagnostics_are_not_replaced_by_h001

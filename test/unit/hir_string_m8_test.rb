@@ -77,7 +77,7 @@ class HIRStringM8Test < Minitest::Test
   end
 
   def test_host_output_builtins_are_still_rejected
-    text = "def main: Int\n  host_write_line(\"x\")\n  1\nend\n"
+    text = "def main: Int\n  host_close(1)\n  1\nend\n"
     assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code, text
   end
 end

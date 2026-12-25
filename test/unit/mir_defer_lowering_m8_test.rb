@@ -22,7 +22,7 @@ class MIRDeferLoweringM8Test < Minitest::Test
   # --- 受け入れ条件3: Host組込みは open_resource / close_resource だけ。 ---
 
   def test_other_host_builtins_remain_h001_at_the_call
-    ["host_write_line(\"x\")\n0", "b = to_bytes(\"x\")\n0", "host_read_text(\"f\")"].each do |body|
+    ["host_close(1)\n0", "b = to_bytes(\"x\")\n0", "host_open(\"f\", 0)"].each do |body|
       text = defer_prog("", body)
       diagnostic = diagnostic_of { hir(text) }
       assert_equal "LUMA-H001", diagnostic.code, body

@@ -44,13 +44,9 @@ module Luma
     BlockClosure = Struct.new(:block, :env)
 
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
-    # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。
-    # fdはfd操作・引数の窓口(Host::Fds、ADR 0066)。
-    def initialize(resources: Host::Resources.new, console: Host::Console.new,
-                   text_files: Host::TextFiles.new(Host::FileSystem.new), fds: Host::Fds.new)
+    # fdsはfd操作・引数・標準入出力の窓口(Host::Fds、ADR 0066。標準出力は fd 1 で、puts もここへ書く。ADR 0071)。
+    def initialize(resources: Host::Resources.new, fds: Host::Fds.new)
       @resources = resources
-      @console = console
-      @text_files = text_files
       @fds = fds
     end
 

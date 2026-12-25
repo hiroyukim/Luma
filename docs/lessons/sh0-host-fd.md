@@ -42,7 +42,7 @@ ruby -Ilib bin/luma run --gc-stress prog.lm  # 同じ結果
 ## 実装の制約と次に発展させる点
 - 取り出す対象が無いときは空を返す(暫定、ADR 0066)。fd の状態・向きの違いのコードも暫定。
 - MIR化は未対応(`luma ir` は `LUMA-H001`)。
-- 次: `File` 型(`Reader`/`Writer`/`Closer` の `impl`)、`read_all`・`write_all`・`read_line`、札方式の廃止(SH1)。
+- 次: `File` 型(`Reader`/`Writer`/`Closer` の `impl`)、`read_all`・`write_all`・`read_line`、札方式の廃止(SH1。ADR 0071 で完了)。
 
 ## コマンドライン引数の渡し方(Issue #59、ADR 0067)
 `host_args()` の値は、`luma exec` / `luma run` の `--` の後ろ。プログラム名は含まず、`--` が無ければ空の配列。
