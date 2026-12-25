@@ -3,6 +3,7 @@
 require_relative "verifier_arrays"
 require_relative "verifier_structs"
 require_relative "verifier_enums"
+require_relative "verifier_defers"
 
 module Luma
   module MIR
@@ -12,6 +13,7 @@ module Luma
         include ArrayChecks
         include StructChecks
         include EnumChecks
+        include DeferChecks
 
         private
 
@@ -24,7 +26,7 @@ module Luma
           case instruction
           when LoadLocal then local_of(block, instruction, instruction.local)
           when StoreLocal then check_store(block, instruction)
-          when Call then check_call(block, instruction)
+          when Call, DeferPush, ResourceOp then check_call_or_defer(block, instruction)
           when Phi then check_phi_types(block, instruction)
           when Param then check_param(block, instruction)
           else check_heap_types(block, instruction)
@@ -93,23 +95,6 @@ module Luma
         def check_store(block, instruction)
           local = local_of(block, instruction, instruction.local)
           expect_type(block, instruction, @value_types.fetch(instruction.source), local.type, "stored value")
-        end
-
-        def check_call(block, instruction)
-          callee = @functions[instruction.callee]
-          fail_block(block, "LUMA-M007", "unknown function #{instruction.callee}", instruction) unless callee
-          check_arity(block, instruction, callee)
-          param_types = callee.locals.to_h { |local| [local.symbol, local.type] }
-          callee.params.zip(instruction.arguments).each do |param, argument|
-            expect_type(block, instruction, @value_types.fetch(argument), param_types.fetch(param), "argument")
-          end
-        end
-
-        def check_arity(block, instruction, callee)
-          return if callee.params.length == instruction.arguments.length
-
-          fail_block(block, "LUMA-M007", "call to #{callee.name} passes #{instruction.arguments.length} arguments, " \
-                                         "expected #{callee.params.length}", instruction)
         end
 
         def check_terminator_types(block)

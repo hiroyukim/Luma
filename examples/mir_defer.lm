@@ -1,0 +1,28 @@
+# M8の例(defer): 関数の終了時に、登録の逆順で実行される。登録は実行時で、本体は登録時のローカルの写しを見る。
+# luma hir examples/mir_defer.lm / luma ir examples/mir_defer.lm --opt
+# luma run examples/mir_defer.lm --via mir-interp --gc-stress
+def work(acc: Array[Int], n: Int): Int
+  h = open_resource("data")
+  defer do
+    close_resource(h)
+  end
+  x = n
+  defer do
+    acc.set(0, acc[0] * 10 + x)
+  end
+  x = x + 100
+  i = 0
+  while i < 2
+    defer do
+      acc.set(0, acc[0] * 10 + i + 1)
+    end
+    i = i + 1
+  end
+  x
+end
+
+def main: Int
+  acc = [0]
+  r = work(acc, 4)
+  r * 10000 + acc[0]
+end

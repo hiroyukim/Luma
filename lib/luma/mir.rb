@@ -153,14 +153,17 @@ module Luma
 
     # localsは仮引数(先頭、paramsと同じ順)・利用者のローカル・下げるときの隠しローカル(temp)。blocksの先頭がentry。
     # formは :locals(可変ローカル。LoadLocal/StoreLocal)か :ssa(Phi/Param。ローカルは仮引数だけ残る)。
-    Function = Data.define(:symbol, :name, :params, :locals, :return_type, :blocks, :entry, :span, :form) do
-      def initialize(form: :locals, **fields) = super
+    # defer_bodyは、deferの本体を切り出した関数(ADR 0048)。Callでは呼べず、DeferPushだけが登録する。仮引数は登録時のローカルの写し。
+    Function = Data.define(:symbol, :name, :params, :locals, :return_type, :blocks, :entry, :span, :form,
+                           :defer_body) do
+      def initialize(form: :locals, defer_body: false, **fields) = super
     end
 
     Program = Data.define(:types, :functions, :main, :span)
   end
 end
 
+require_relative "mir/defer_instructions"
 require_relative "mir/lowering"
 require_relative "mir/operands"
 require_relative "mir/dominance"

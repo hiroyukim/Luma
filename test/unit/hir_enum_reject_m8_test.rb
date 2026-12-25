@@ -3,7 +3,7 @@
 require "m8_helpers"
 require "m8_enum_programs"
 
-# Issue #34 受け入れ条件6(範囲外は黙って成功させず LUMA-H001 で拒否する: defer・範囲外のpayload・利用者のジェネリック列挙型・impl)。
+# Issue #34 受け入れ条件6(範囲外は黙って成功させず LUMA-H001 で拒否する: 範囲外のpayload・利用者のジェネリック列挙型・impl)。
 # `try` はIssue #38(ADR 0041)でMIR化したので、ここからは除いた(mir_try_lowering_m8_test.rb が検査する)。
 # 根拠: Issue #34 範囲外の節、ADR 0027(H001)、ADR 0039 第1節。
 class HIREnumRejectM8Test < Minitest::Test
@@ -17,9 +17,11 @@ class HIREnumRejectM8Test < Minitest::Test
     diagnostic
   end
 
-  def test_defer_is_still_rejected
-    reject("def work(log: Array[Int]): Int\n  defer do\n    log.push(1)\n  end\n  10\nend\n" \
-           "def main: Int\n  log: Array[Int] = []\n  work(log)\nend\n")
+  # `defer` は Issue #39(ADR 0048)でMIR化したので、H001の拒否対象から外した(mir_defer_lowering_m8_test.rb が検査する)。
+  def test_defer_is_accepted_since_the_defer_issue
+    text = "def work(log: Array[Int]): Int\n  defer do\n    log.push(1)\n  end\n  10\nend\n" \
+           "def main: Int\n  log: Array[Int] = []\n  work(log)\nend\n"
+    assert_equal(1, hir(text).functions.first.body.statements.count { |node| node.is_a?(Luma::HIR::Defer) })
   end
 
   def test_enum_with_a_bytes_payload_is_rejected_at_the_payload_type

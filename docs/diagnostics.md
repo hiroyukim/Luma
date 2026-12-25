@@ -91,7 +91,7 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |
-| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、`Bytes` をpayloadに持つ列挙型、利用者のジェネリックな列挙型、ブロック付きメソッド・`Bytes` の配列、ジェネリクス、`do` ブロック、`defer`、組込み関数、`interface`/`impl` など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes` を持つフィールド、列挙型を挟まない自己参照の構造体は引き続き対象外。列挙型(宣言・コンストラクタ・`case/in`・`Option`/`Result`の生成と照合。`defer` は除く)は #34 で対応した(ADR 0039)。`try(expr)` は #38 で対応した(ADR 0041。新しい診断codeは無い) |
+| LUMA-H001 | HIR/MIR | HIR・MIRの経路が未対応の構文・型(`Bytes`と`Bytes`を使う組込み、Hostを使う組込み、`Bytes` をpayloadに持つ列挙型、利用者のジェネリックな列挙型、ブロック付きメソッド・`Bytes` の配列、ジェネリクス、`do` ブロック、Hostを使う組込み関数(`open_resource`/`close_resource` を除く)、`interface`/`impl` など)。Spanは該当ノード。`luma hir`・`luma ir`・`luma run --via mir|mir-interp` が報告する(ADR 0027)。文字列(`String`・補間・`bytesize`・`scalar_count`)は #31 で対応した(ADR 0030)。配列(`Array[T]`・リテラル・添字・`push`/`set`)は #32 で対応した(ADR 0033)。構造体(宣言・`Name.new`・フィールド参照)は #33 で対応した(ADR 0035)。`Bytes` を持つフィールド、列挙型を挟まない自己参照の構造体は引き続き対象外。列挙型(宣言・コンストラクタ・`case/in`・`Option`/`Result`の生成と照合。`defer` は除く)は #34 で対応した(ADR 0039)。`try(expr)` は #38 で対応した(ADR 0041。新しい診断codeは無い)。`defer` と資源の組込み(`open_resource`/`close_resource`)は #39 で対応した(ADR 0048・0049。MIR検証の M017・M018 を追加) |
 | LUMA-M001 | MIR検証 | ブロックに終端(jump/branch/return/trap)が無い(ADR 0027) |
 | LUMA-M002 | MIR検証 | entryから到達できないブロックがある(ADR 0027) |
 | LUMA-M003 | MIR検証 | jump/branchの先、またはentryのブロックが存在しない(ADR 0027) |
@@ -108,6 +108,8 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-M014 | MIR検証 | 配列の要素型の不一致: `NewArray` の要素・`ArrayPush`/`ArraySet` の値の型が配列の要素型と違う、`ArrayGet` の結果型が要素型と違う(ADR 0033)。対象が配列型でない・`NewArray` の結果型が配列型でないのは M013(Ref型と即値型の取り違え)、添字が `Int` でない・push/setの結果がUnitでないのは M008 |
 | LUMA-M015 | MIR検証 | 構造体のフィールドの不一致: `NewStruct` のフィールド値の個数・型が宣言と違う、`FieldGet` の添字が範囲外・名前が宣言と違う・結果の型がフィールドの型と違う(ADR 0035)。対象が構造体型でない・`NewStruct` の結果型が構造体型でないのは M013 |
 | LUMA-M016 | MIR検証 | 列挙型のコンストラクタ・payloadの不一致: `NewVariant` のpayloadの個数・型が宣言と違う、`NewVariant`/`IsVariant`/`VariantField` の `variant` が範囲外・`constructor` が宣言の名前と違う、`VariantField` の添字が範囲外・結果の型がpayloadの型と違う(ADR 0039)。対象が列挙型でない・`NewVariant` の結果型が列挙型でないのは M013。`IsVariant` の結果がBoolでないのは M008 |
+| LUMA-M017 | MIR検証 | `DeferPush` の不一致: 呼出し先が無い・`defer_body` の関数でない、引数の個数・型が本体の仮引数と違う、登録の結果や本体の戻り型がUnitでない(ADR 0048・0049)。コンパイラの内部不変条件で、利用者のプログラムの誤りでは起きないはず |
+| LUMA-M018 | MIR検証 | deferの本体の関数を `Call` で呼ぶ、または本体の中に `DeferPush`(deferのネストは T029 で拒否済み)(ADR 0048・0049) |
 
 L・Pの個別の意味は `lib/luma/lexer.rb`・`lib/luma/parser.rb` のメッセージが正。ここでは区分のみ示す。
 trapに付加された失敗(defer中の追加失敗、ADR 0020)は、診断の `notes` に入り、stderrに `  note: ...` の行として続く。

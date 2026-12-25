@@ -56,6 +56,8 @@ module Luma
         def operands(expr, *fields) = fields.to_h { |field| [field, lower_expr(expr.public_send(field))] }
 
         def lower_builtin(expr)
+          return lower_resource_op(expr) if Defers::RESOURCE_OPS.key?(expr.name)
+
           source = lower_expr(expr.arguments.first)
           define(StrMeasure, expr.span, type: expr.type, op: expr.name.to_sym, source: source)
         end

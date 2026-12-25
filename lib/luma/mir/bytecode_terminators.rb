@@ -7,6 +7,18 @@ module Luma
       module Terminators
         private
 
+        # ブロックを並び順に出し、分岐先を埋める。関数の本体と、deferの本体(ADR 0048)が使う。
+        def generate_blocks(function)
+          @starts = {}
+          @patches = []
+          function.blocks.each_with_index do |block, i|
+            @starts[block.id] = @instructions.length
+            block.instructions.each { |instruction| generate_instruction(instruction) }
+            generate_terminator(block, function.blocks[i + 1]&.id)
+          end
+          @patches.each { |at, target| patch(at, @starts.fetch(target)) }
+        end
+
         def generate_terminator(block, next_id)
           terminator = block.terminator
           span = terminator.span
@@ -18,11 +30,17 @@ module Luma
             emit(:LOAD_LOCAL, @slots.fetch(terminator.condition), span)
             @patches << [emit(:JUMP_IF_FALSE, nil, span), terminator.else_target]
             jump_unless_next(terminator.then_target, next_id, span)
-          when Return
-            emit(:LOAD_LOCAL, @slots.fetch(terminator.value), span)
-            emit(:RETURN, nil, span)
+          when Return then generate_return(terminator, span)
           when Trap then generate_trap(terminator, block.id)
           end
+        end
+
+        # deferの本体(@defer_exitsが配列)のreturnは、関数から戻らず、本体の終わり(DEFER_END)へ飛ぶ。値(Unit)は使わない。
+        def generate_return(terminator, span)
+          return @defer_exits << emit(:JUMP, nil, span) if @defer_exits
+
+          emit(:LOAD_LOCAL, @slots.fetch(terminator.value), span)
+          emit(:RETURN, nil, span)
         end
 
         # phiの辺上のコピー。全ての入力を先に読んでから書く(並列コピー。phi同士が互いを参照しても壊れない)。

@@ -24,6 +24,9 @@ module Luma
           when Try then ["try", [expr.operand]]
           when Case then ["case", [expr.subject, *expr.arms]]
           when CaseArm then ["arm #{arm_text(expr)}", [expr.body]]
+          when Defer then ["defer(captures: #{expr.captures.map do |symbol|
+            local_text(symbol)
+          end.join(', ')})", [expr.body]]
           else describe_array(expr)
           end
         end

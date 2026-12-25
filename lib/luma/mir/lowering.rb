@@ -4,6 +4,7 @@ require_relative "lowering_blocks"
 require_relative "lowering_control"
 require_relative "lowering_heap"
 require_relative "lowering_enums"
+require_relative "lowering_defers"
 
 module Luma
   module MIR
@@ -18,6 +19,7 @@ module Luma
       include Control
       include HeapValues
       include Variants
+      include Defers
 
       def lower(hir)
         @types = hir.types
@@ -25,13 +27,18 @@ module Luma
         @bool = @types.id_of(:Bool)
         @int = @types.id_of(:Int)
         @next_symbol = hir.symbol_count
-        functions = hir.functions.map { |function| lower_function(function) }
+        @defer_functions = []
+        functions = hir.functions.flat_map do |function|
+          [lower_function(function), *@defer_functions.slice!(0..)] # 本体は、登録する関数の直後に置く
+        end
         Program.new(types: @types, functions: functions, main: hir.main, span: hir.span)
       end
 
       private
 
       def lower_function(function)
+        @function_name = function.name
+        @defer_count = 0
         @locals = function.locals.dup
         @drafts = []
         @live = []
@@ -74,7 +81,7 @@ module Luma
         when HIR::Return then lower_return(expr)
         when HIR::Interp then lower_interp(expr)
         when HIR::BuiltinCall then lower_builtin(expr)
-        when HIR::Case, HIR::Try then lower_enum_node(expr)
+        when HIR::Case, HIR::Try, HIR::Defer then lower_enum_node(expr)
         else lower_array_node(expr)
         end
       end
