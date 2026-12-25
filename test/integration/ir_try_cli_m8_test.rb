@@ -63,15 +63,15 @@ class IRTryCLIM8Test < Minitest::Test
     end
   end
 
-  def test_defer_is_still_rejected_with_h001
+  # `defer` は Issue #39(ADR 0048)でMIR化したので、ここの拒否の例は、別の範囲外(Hostの出力の組込み)にした。
+  def test_out_of_scope_host_builtin_is_still_rejected_with_h001
     Dir.mktmpdir do |dir|
-      path = File.join(dir, "defer.lm")
-      File.write(path, "def w(log: Array[Int]): Int\n  defer do\n    log.push(1)\n  end\n  10\nend\n" \
-                       "def main: Int\n  log: Array[Int] = []\n  w(log)\nend\n")
+      path = File.join(dir, "host.lm")
+      File.write(path, "def main: Int\n  host_write_line(\"x\")\n  1\nend\n")
       [["hir", path], ["ir", path], ["run", path, "--via", "mir"]].each do |args|
         out, err, code = run_luma(*args)
         assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/defer\.lm:2:3: error\[LUMA-H001\]/, err)
+        assert_match(/host\.lm:2:3: error\[LUMA-H001\]/, err)
       end
     end
   end

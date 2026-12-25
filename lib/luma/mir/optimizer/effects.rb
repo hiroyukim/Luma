@@ -41,6 +41,12 @@ module Luma
         CALL = Effect.new(may_trap: true, reads_state: true, writes_state: true, io: true, allocates: true,
                           foldable: false)
 
+        # deferの登録(ADR 0048)は、関数の終了時に本体が実行される約束を作る。登録そのものはtrapしないが、消す・並べ替えると
+        # 終了時の実行(順序・資源のclose)が変わるので、状態を書き(writes_state)、Hostに触れる(io)ものとして扱う。
+        DEFER = PURE.with(writes_state: true, io: true)
+        # 資源の開閉(Host)。closeは開いていないハンドルでtrap(R005)しうるので、まとめて may_trap とする。結果が未使用でも消さない。
+        RESOURCE = PURE.with(may_trap: true, writes_state: true, io: true)
+
         TABLE = {
           Const => PURE, Unary => FOLDABLE, Binary => FOLDABLE, Phi => PURE, Param => PURE,
           LoadLocal => PURE.with(reads_state: true), StoreLocal => PURE.with(writes_state: true), Call => CALL,
@@ -49,7 +55,8 @@ module Luma
           ArrayPush => PURE.with(writes_state: true), ArraySet => PURE.with(may_trap: true, writes_state: true),
           NewStruct => ALLOCATES, FieldGet => PURE.with(reads_state: true),
           NewVariant => ALLOCATES, IsVariant => PURE.with(reads_state: true),
-          VariantField => PURE.with(may_trap: true, reads_state: true)
+          VariantField => PURE.with(may_trap: true, reads_state: true),
+          DeferPush => DEFER, ResourceOp => RESOURCE
         }.freeze
 
         DIVISION = %i[div rem].freeze

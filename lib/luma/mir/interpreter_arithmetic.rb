@@ -10,6 +10,8 @@ module Luma
 
         private
 
+        def negate(instruction, values) = -values.fetch(instruction.source)
+
         # 固定表の演算子名だけを使う。div/remの除数は、直前の分岐が0でないと確かめている。
         def binary(instruction, values)
           left = values.fetch(instruction.left)

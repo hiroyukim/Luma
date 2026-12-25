@@ -104,10 +104,8 @@ class MIRTryLoweringM8Test < Minitest::Test
 
   # --- 範囲外は引き続きH001 ---
 
-  def test_defer_and_do_remain_h001
-    defer_text = "def work(log: Array[Int]): Int\n  defer do\n    log.push(1)\n  end\n  10\nend\n" \
-                 "def main: Int\n  log: Array[Int] = []\n  work(log)\nend\n"
-    assert_equal "LUMA-H001", diagnostic_of { hir(defer_text) }.code
+  # `defer` は Issue #39(ADR 0048)でMIR化したので、ここからは除いた(mir_defer_*_m8_test.rb が検査する)。
+  def test_do_blocks_remain_h001
     assert_equal "LUMA-H001", diagnostic_of { hir(EACH_BLOCK) }.code
   end
 

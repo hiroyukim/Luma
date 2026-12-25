@@ -60,6 +60,7 @@ module Luma
           when IsVariant then values[instruction.dest] = variant_name(values.fetch(instruction.value)) ==
                                                          instruction.constructor
           when VariantField then values[instruction.dest] = variant_payload(instruction, values)
+          else defer_step(instruction, values)
           end
         end
 

@@ -69,6 +69,7 @@ module Luma
             emit(:LOAD_LOCAL, @slots.fetch(instruction.value), span)
             emit(:IS_VARIANT, [enum_table_index(@value_types.fetch(instruction.value)), instruction.variant], span)
           when VariantField then emit_variant_field(instruction, span)
+          else generate_defer_operation(instruction, span)
           end
         end
 

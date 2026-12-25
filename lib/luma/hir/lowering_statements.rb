@@ -5,9 +5,10 @@ module Luma
     class Lowering
       # 文と呼出しの下げ方。Loweringが使う(IDの採番など状態はLoweringが持つ)。
       module Statements
-        BUILTINS = %w[bytesize scalar_count].freeze
+        # Hostを使う組込みは、資源の開閉(open_resource/close_resource。ADR 0048)だけを範囲に入れる。
+        BUILTINS = %w[bytesize scalar_count open_resource close_resource].freeze
         DECLARATIONS = [AST::StructDef, AST::EnumDef, AST::Def, AST::InterfaceDef, AST::ImplDef].freeze
-        SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case, functions"
+        SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case/try/defer, functions"
 
         private
 
@@ -41,6 +42,7 @@ module Luma
         def lower_other_statement(typed, type)
           return lower_case(typed, type) if typed.node.is_a?(AST::Case)
           return lower_try(typed, type) if typed.node.is_a?(AST::Try)
+          return lower_defer(typed, type) if typed.node.is_a?(AST::Defer)
 
           unsupported!(typed.node.class.name.split("::").last, typed.node.span)
         end

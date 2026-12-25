@@ -2,6 +2,7 @@
 
 require_relative "bytecode_terminators"
 require_relative "bytecode_heap"
+require_relative "bytecode_defers"
 
 module Luma
   module MIR
@@ -12,6 +13,7 @@ module Luma
     class BytecodeGen
       include Terminators
       include HeapOps
+      include Defers
 
       OPCODES = {
         add: :ADD, sub: :SUB, mul: :MUL, div: :DIV, rem: :REM,
@@ -23,11 +25,11 @@ module Luma
       def generate(program)
         Verifier.new.verify(program)
         reset_tables(program.types)
-        @index = program.functions.each_with_index.to_h { |function, i| [function.symbol, i] }
+        emitted = index_functions(program)
         main = program.functions.find { |function| function.symbol == program.main }
         emit(:CALL, [@index.fetch(program.main), 0], main.span)
         emit(:HALT, nil, program.span)
-        functions = program.functions.map { |function| generate_function(function) }
+        functions = emitted.map { |function| generate_function(function) }
         bytecode_program(functions)
       end
 
@@ -41,6 +43,7 @@ module Luma
         @struct_ids = types.struct_ids
         @enum_ids = types.enum_ids
         @spans = []
+        @defer_exits = nil
       end
 
       # SSAのphiは、辺上のコピーへ戻す(設計書6節、ADR 0028 第5節)。先にcritical edgeを分割しておく。
@@ -48,14 +51,7 @@ module Luma
         function = prepare(function)
         entry = @instructions.length
         assign_slots(function)
-        @starts = {}
-        @patches = []
-        function.blocks.each_with_index do |block, i|
-          @starts[block.id] = @instructions.length
-          block.instructions.each { |instruction| generate_instruction(instruction) }
-          generate_terminator(block, function.blocks[i + 1]&.id)
-        end
-        @patches.each { |at, target| patch(at, @starts.fetch(target)) }
+        generate_blocks(function)
         bytecode_function(function, entry)
       end
 

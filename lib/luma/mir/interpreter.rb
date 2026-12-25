@@ -2,6 +2,7 @@
 
 require_relative "interpreter_heap"
 require_relative "interpreter_arithmetic"
+require_relative "interpreter_defers"
 
 module Luma
   module MIR
@@ -10,22 +11,28 @@ module Luma
     # 文字列(Ref[String])は自作Heap(ADR 0014)のObjRefで持つ。GCのルートは、実行中の全フレームの値環境(値のID → 値)と
     # ローカルで、このインタプリタがルート供給元(each_gc_root)としてHeapに登録される(ADR 0030 第5節)。値は定義された
     # 時点でルートに入るので、まだ名前を持たない一時値(補間の部分など)も、使い終わるまで回収されない。
+    # defer(ADR 0048)は、フレームごとの解放リスト(登録の列)で持つ。関数の終了(returnとtrap)で、後に登録したものから本体を
+    # 実行する。登録時の値の写しはGCのルート(待機中のdefer)。本体は、呼出しの深さを増やさず(VMはフレームの中で本体を実行する)、
+    # 値環境とローカルを持つ別のフレームで動く。
     class Interpreter
       include HeapOps
       include Arithmetic
+      include Defers
 
       # 燃料(命令と終端の実行回数の上限)。差分テストで、無限ループを失敗にするために使う。nilなら無制限。
       class OutOfFuel < StandardError; end
 
-      # フレーム。値環境(ValueId → 値)とローカル(SymbolId → 値)。どちらもGCのルート。
-      Frame = Struct.new(:defined, :locals)
+      # フレーム。値環境(ValueId → 値)とローカル(SymbolId → 値)と、登録済みのdefer(Deferred)の列(末尾が最後の登録)。すべてGCのルート。
+      Frame = Struct.new(:defined, :locals, :defers)
 
       attr_reader :heap
 
       # heapを渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
-      def initialize(fuel: nil, heap: Luma::Heap.new)
+      # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
+      def initialize(fuel: nil, heap: Luma::Heap.new, resources: Host::Resources.new)
         @fuel = fuel
         @heap = heap
+        @resources = resources
         @frames = []
         @heap.add_root_source(self)
       end
@@ -34,6 +41,7 @@ module Luma
         @frames.each do |frame|
           frame.defined.each_value(&block)
           frame.locals.each_value(&block)
+          frame.defers.each { |deferred| deferred.arguments.each(&block) }
         end
       end
 
@@ -55,10 +63,10 @@ module Luma
         raise Luma::Trap.stack_overflow(span) if @depth >= MAX_CALL_DEPTH
 
         @depth += 1
-        frame = Frame.new({}, function.params.zip(arguments).to_h)
+        frame = Frame.new({}, function.params.zip(arguments).to_h, [])
         @frames.push(frame)
         begin
-          execute(function, frame)
+          run_frame(function, frame)
         ensure
           @frames.pop
           @depth -= 1
@@ -113,16 +121,11 @@ module Luma
         when Const then values[instruction.dest] = instruction.value
         when LoadLocal, Param then values[instruction.dest] = locals.fetch(instruction.local)
         when StoreLocal then locals[instruction.local] = values.fetch(instruction.source)
-        when Unary then values[instruction.dest] = -values.fetch(instruction.source)
+        when Unary then values[instruction.dest] = negate(instruction, values)
         when Binary then values[instruction.dest] = binary(instruction, values)
-        when Call then values[instruction.dest] = call_function(instruction, values)
+        when Call then values[instruction.dest] = call(*call_operands(instruction, values))
         else heap_step(instruction, values)
         end
-      end
-
-      def call_function(instruction, values)
-        arguments = instruction.arguments.map { |argument| values.fetch(argument) }
-        call(@functions.fetch(instruction.callee), arguments, instruction.span)
       end
     end
   end

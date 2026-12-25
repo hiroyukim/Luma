@@ -11,9 +11,9 @@ module Luma
         return node if map.empty?
 
         case node
-        when StoreLocal, Unary, ToS, StrMeasure then node.with(source: node_source(node, map))
+        when StoreLocal, Unary, ToS, StrMeasure, ResourceOp then node.with(source: node_source(node, map))
         when Binary then node.with(left: map.fetch(node.left, node.left), right: map.fetch(node.right, node.right))
-        when Call then node.with(arguments: node.arguments.map { |value| map.fetch(value, value) }.freeze)
+        when Call, DeferPush then node.with(arguments: node.arguments.map { |value| map.fetch(value, value) }.freeze)
         else replace_lists(node, map)
         end
       end

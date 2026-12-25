@@ -51,7 +51,13 @@ module Luma
 
         def payload_type(type, constructor) = @types.variants_of(type).fetch(variant_of(type, constructor)).last.first
 
-        def lower_enum_node(expr) = expr.is_a?(HIR::Try) ? lower_try(expr) : lower_case(expr)
+        def lower_enum_node(expr)
+          case expr
+          when HIR::Try then lower_try(expr)
+          when HIR::Defer then lower_defer(expr)
+          else lower_case(expr)
+          end
+        end
 
         def lower_case(expr)
           result = value_temp(expr.type)

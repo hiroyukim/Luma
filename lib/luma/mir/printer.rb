@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require_relative "printer_defers"
+
 module Luma
   module MIR
     # MIRの観察用の表示(`luma ir`)。ブロックごとに、命令を1行ずつ、最後に終端を出す。
     # 例: `v2 = binary add v0, v1 : Int`、`branch v3, bb1, bb2`、`trap division-by-zero (/)`。
     class Printer
+      include DeferText
+
       def print(program)
         @types = program.types
         lines = ["mir program (main = #{program.main})"]
@@ -26,7 +30,8 @@ module Luma
         params = function.params.map { |symbol| local_text(symbol, typed: true) }.join(", ")
         ret = @types.display_name(function.return_type)
         ssa = function.form == :ssa
-        ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}#{' [ssa]' if ssa}",
+        ["function #{function.name}##{function.symbol}(#{params}) -> #{ret}#{' [ssa]' if ssa}" \
+         "#{' [defer-body]' if function.defer_body}",
          *(ssa ? [] : [locals_line(function)]),
          *function.blocks.flat_map { |block| block_lines(block, block.id == function.entry) }]
       end
@@ -101,6 +106,7 @@ module Luma
         when NewVariant then ["new_variant #{instruction.constructor}", *instruction.fields].join(", ")
         when IsVariant then "is_variant #{instruction.value}, #{instruction.constructor}"
         when VariantField then "variant_field #{instruction.value}, #{instruction.constructor}.#{instruction.index}"
+        else defer_text(instruction)
         end
       end
 
