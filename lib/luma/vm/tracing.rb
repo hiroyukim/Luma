@@ -6,6 +6,11 @@ module Luma
     module Tracing
       private
 
+      # record_history: true のときだけ、値スタックの写しを残す(ADR 0053)。
+      def record_history_entry
+        @history << @stack.map { |v| @heap.materialize(v) }.freeze if @record_history
+      end
+
       # 例: "0000 CONST 0  => [1]"。命令の実行後の値スタックを示す。関数を持つプログラムでは、
       # 実行したフレームと(CALLでは)呼出し先を足す。
       def trace_line(program, index, ins, frame)

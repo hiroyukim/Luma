@@ -29,12 +29,12 @@ class GCVMM5Test < Minitest::Test
                                 "p.x / p.y + bytesize(s)\nend\n"
   }.freeze
 
-  def stress_vm = Luma::VM.new(heap: Luma::Heap.new(stress: true))
+  def stress_vm = Luma::VM.new(heap: Luma::Heap.new(stress: true), record_history: true)
 
   def run_all(text)
     ast = parse(text)
     program = Luma::Compiler.new.compile(Luma::TypeChecker.new.check(ast))
-    [Luma::Evaluator.new.evaluate(ast), Luma::VM.new.run(program), stress_vm.run(program)]
+    [Luma::Evaluator.new.evaluate(ast), Luma::VM.new(record_history: true).run(program), stress_vm.run(program)]
   end
 
   def outcome(result) = [result.value, result.trap ? result.trap.code : "none"]
