@@ -90,6 +90,8 @@ codeは安定識別子。意味を変えず、廃止しても再利用しない�
 | LUMA-T068 | 型検査 | `impl` のメソッドが型パラメータを持つ。Spanはメソッドの `def` 全体(ADR 0026) |
 | LUMA-T069 | 型検査 | `Map` のキー型が `Int`・`String`・`Bool` のどれでもない(`Bytes`・`Unit`・構造体・列挙型・`Array`・`Map` など)。型注釈 `Map[K, V]` と `Map[K, V]()` の両方。Spanはキー型の記述(ADR 0058・0061) |
 | LUMA-R005 | 実行時trap | `close_resource` に、開いていない(未取得・閉じ済み)ハンドルを渡した。位置は呼出し式(ADR 0020) |
+| LUMA-R006 | 実行時trap | `bytes_get` の位置、または `bytes_slice` の開始位置・長さが範囲外(`0 <= start`、`0 <= len`、`start + len <= 長さ`)。位置は呼出し式(ADR 0057・0062) |
+| LUMA-R007 | 実行時trap | `bytes_from_array` の要素が 0〜255 でない。位置は呼出し式(ADR 0057・0062)。不正なUTF-8 は trap ではなく `string_from_utf8` が `None` を返す |
 | LUMA-V016 | Verifier | `DEFER`/`DEFER_END` の領域の不正: 本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/別の `DEFER`、本体の内外をまたぐ分岐、対応する `DEFER` が無い `DEFER_END`、本体の前後でスタックが変わる(ADR 0020)。`DEFER` のオペランドが後ろの `DEFER_END` でない場合は V002 |
 | LUMA-V017 | Verifier | ブロックの領域・表の不正: ブロック型表の項目が関数型でない・未知の型を含む、対応する `MAKE_BLOCK` が無い・重複する `BLOCK_END`、本体どうしが入れ子でない重なり、本体の中の `RETURN`/`RETURN_UNWIND`/`HALT`/`DEFER`/`DEFER_END`、本体の内外をまたぐ分岐、本体が結果の値をちょうど1つ残さない(ADR 0021)。オペランドの不正は V002 |
 | LUMA-V018 | Verifier | ブロック本体の `STORE_LOCAL` が、共有する外側のローカルの型を壊す: `MAKE_BLOCK` の時点で型が決まっているslotへの型違いの代入、または本体が書いたslotへ(本体の内外を問わず)型の異なる代入がある(ADR 0054) |

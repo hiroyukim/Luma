@@ -29,9 +29,15 @@ module Luma
 
         typed.children.each { |arg| emit_node(arg) }
         builtin = Builtins::FUNCTIONS[typed.node.name]
-        return emit(builtin.opcode, nil, typed.span) if builtin
+        return emit_builtin(builtin, typed) if builtin
 
         emit(:CALL, [@indices.fetch(typed.node.name), typed.children.length], typed.span)
+      end
+
+      # `string_from_utf8` だけは、結果の Option[String] の列挙型表の添字をオペランドにする(ADR 0062)。
+      def emit_builtin(builtin, typed)
+        operand = builtin.opcode == :STR_FROM_BYTES ? @enum_types.index { |enum| enum.name.to_sym == typed.type } : nil
+        emit(builtin.opcode, operand, typed.span)
       end
 
       def emit_store(typed)

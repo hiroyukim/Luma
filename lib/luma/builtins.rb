@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "byte_functions"
+
 module Luma
   # 文字列とBytesの最小API(ADR 0012)と、値の表示変換。参照評価器とVMが同じ実装を使い、結果の一致を保つ。
   # 値の表現: StringはUTF-8の不変Ruby文字列、BytesはBINARY(ASCII-8BIT)の不変Ruby文字列。エンコーディングで区別するが、
@@ -7,6 +9,9 @@ module Luma
   module Builtins
     # 組込み関数。paramsは引数の型、opcodeはVMの命令。名前は暫定(ADR 0012)。
     Spec = Struct.new(:params, :return_type, :opcode, keyword_init: true)
+
+    # 型検査が Option[String] へ置き換える目印(利用者の型名とは衝突しない)。
+    OPTION_OF_STRING = :option_of_string
 
     FUNCTIONS = {
       # UTF-8のバイト数。
@@ -16,6 +21,13 @@ module Luma
       # UTF-8のバイト列へ変換する。
       "to_bytes" => Spec.new(params: [:String], return_type: :Bytes, opcode: :STR_TO_BYTES),
       "byte_length" => Spec.new(params: [:Bytes], return_type: :Int, opcode: :BYTES_SIZE),
+      # Bytes と String の組込み5つ(ADR 0057 決定1、ADR 0062)。範囲外・バイトの範囲違反はtrap、不正なUTF-8は None。
+      "bytes_get" => Spec.new(params: %i[Bytes Int], return_type: :Int, opcode: :BYTES_GET),
+      "bytes_slice" => Spec.new(params: %i[Bytes Int Int], return_type: :Bytes, opcode: :BYTES_SLICE),
+      "bytes_concat" => Spec.new(params: %i[Bytes Bytes], return_type: :Bytes, opcode: :BYTES_CONCAT),
+      "bytes_from_array" => Spec.new(params: [:"Array[Int]"], return_type: :Bytes, opcode: :BYTES_FROM_ARRAY),
+      # 戻り型 Option[String] はその場で単相化する(型検査が :option_of_string を置き換える。Arrayの `pop` と同じ)。
+      "string_from_utf8" => Spec.new(params: [:Bytes], return_type: OPTION_OF_STRING, opcode: :STR_FROM_BYTES),
       # Host経由の資源(ADR 0020、名前は暫定)。ハンドルはInt。閉じていないハンドルのcloseはtrap(LUMA-R005)。
       "open_resource" => Spec.new(params: [:String], return_type: :Int, opcode: :RES_OPEN),
       "close_resource" => Spec.new(params: [:Int], return_type: :Unit, opcode: :RES_CLOSE),
@@ -37,9 +49,12 @@ module Luma
     # 資源表と違い失敗してもtrapにならないので、窓口を渡して純粋な組込みと同じ形で適用する。
     STREAM_OPCODES = %i[HOST_WRITE HOST_READ HOST_TAKE HOST_ERROR].freeze
 
+    # 複数の引数・Option を返す組込み命令(ByteFunctions)。1引数の `apply` ではなく、引数の列で適用する。
+    BYTES_OPCODES = ByteFunctions::OPCODES
+
     # VMのデータ命令として実行する組込み命令(TO_Sを含む)。
     VM_OPCODES = (%i[TO_S STR_BYTESIZE STR_SCALARS STR_TO_BYTES BYTES_SIZE BYTES_TO_ARRAY RES_OPEN RES_CLOSE] +
-                  STREAM_OPCODES).freeze
+                  STREAM_OPCODES + BYTES_OPCODES).freeze
 
     # `#{expr}` の表示変換を受けられる型。Bytesは含めない(StringとBytesを混同しない)。
     DISPLAYABLE = %i[Int Bool Unit String].freeze

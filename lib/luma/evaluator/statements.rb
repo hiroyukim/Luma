@@ -68,9 +68,23 @@ module Luma
         return eval_constructor(node, arguments) if @variants.key?(node.name)
 
         builtin = Builtins::FUNCTIONS[node.name]
-        return eval_builtin(builtin, arguments.first, node.span) if builtin
+        return eval_builtin_call(builtin, arguments, node.span) if builtin
 
         call_function(@functions.fetch(node.name), arguments, node.span)
+      end
+
+      def eval_builtin_call(builtin, arguments, span)
+        return eval_bytes_builtin(builtin, arguments, span) if Builtins::BYTES_OPCODES.include?(builtin.opcode)
+
+        eval_builtin(builtin, arguments.first, span)
+      end
+
+      # Bytes と String の組込み5つ(ADR 0062)。引数は左から右に評価済み。不正なUTF-8は None(trapにしない)。
+      def eval_bytes_builtin(builtin, arguments, span)
+        result = Builtins::ByteFunctions.apply(builtin.opcode, arguments, span)
+        return result unless builtin.opcode == :STR_FROM_BYTES
+
+        result ? EnumValue.new("Option", "Some", [result]) : EnumValue.new("Option", "None", [])
       end
 
       def eval_builtin(builtin, argument, span)

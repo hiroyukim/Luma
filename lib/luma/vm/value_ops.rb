@@ -6,6 +6,7 @@ module Luma
     module ValueOps
       include ArrayOps
       include MapOps
+      include BytesOps
 
       ENUM_OPCODES = %i[NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
 
@@ -27,6 +28,7 @@ module Luma
       # 引数1個の組込み命令。引数がObjRefなら中身へ戻して適用し、結果がString/Bytesならヒープへ割り当てる。
       def builtin(opcode, program, index)
         return resource_op(opcode, program.spans[index]) if Builtins::HOST_OPCODES.include?(opcode)
+        return bytes_op(program, program.instructions[index], program.spans[index]) if bytes_opcode?(opcode)
 
         operand = @stack.last
         value = operand.is_a?(ObjRef) ? @heap.string(operand) : operand
@@ -34,6 +36,8 @@ module Luma
         @stack.pop
         push(allocate_result(result))
       end
+
+      def bytes_opcode?(opcode) = Builtins::BYTES_OPCODES.include?(opcode)
 
       def allocate_text(text)
         text.encoding == Encoding::BINARY ? @heap.allocate_bytes(text) : @heap.allocate_string(text)
