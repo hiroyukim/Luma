@@ -65,6 +65,7 @@ module Luma
           case instruction
           when DeferPush then register_defer(instruction, values)
           when ResourceOp then values[instruction.dest] = resource_step(instruction, values)
+          when MakeBlock, ArrayLen then values[instruction.dest] = block_step(instruction, values)
           end
         end
 

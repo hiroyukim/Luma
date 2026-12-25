@@ -40,10 +40,10 @@ module Luma
         end
 
         def with_saved_function_state
-          saved = [@locals, @drafts, @live, @value_count, @current, @function_name, @defer_count]
+          saved = [@locals, @drafts, @live, @value_count, @current, @function_name, @defer_count, @block_count]
           yield
         ensure
-          @locals, @drafts, @live, @value_count, @current, @function_name, @defer_count = saved
+          @locals, @drafts, @live, @value_count, @current, @function_name, @defer_count, @block_count = saved
         end
 
         def lower_resource_op(expr)

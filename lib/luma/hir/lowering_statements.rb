@@ -8,7 +8,7 @@ module Luma
         # Hostを使う組込みは、資源の開閉(open_resource/close_resource。ADR 0048)だけを範囲に入れる。
         BUILTINS = %w[bytesize scalar_count open_resource close_resource].freeze
         DECLARATIONS = [AST::StructDef, AST::EnumDef, AST::Def, AST::InterfaceDef, AST::ImplDef].freeze
-        SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case/try/defer, functions"
+        SUPPORTED = "Int/Bool/Unit/String/Array/struct/enum, locals, if/while/case/try/defer/do blocks, functions"
 
         private
 
@@ -43,6 +43,8 @@ module Luma
           return lower_case(typed, type) if typed.node.is_a?(AST::Case)
           return lower_try(typed, type) if typed.node.is_a?(AST::Try)
           return lower_defer(typed, type) if typed.node.is_a?(AST::Defer)
+          return lower_do_block(typed, type) if typed.node.is_a?(AST::DoBlock)
+          return lower_block_call(typed, type) if typed.node.is_a?(AST::BlockInvoke)
 
           unsupported!(typed.node.class.name.split("::").last, typed.node.span)
         end
@@ -79,7 +81,7 @@ module Luma
           return lower_builtin(typed, type) if BUILTINS.include?(node.name)
 
           unsupported!("call to builtin '#{node.name}'", node.span) if Builtins::FUNCTIONS.key?(node.name)
-          unsupported!("call with a block or type arguments", node.span) if node.block || !node.type_args.empty?
+          unsupported!("call with type arguments", node.span) unless node.type_args.empty?
           lower_user_call(typed, type)
         end
 

@@ -16,13 +16,20 @@ module Luma
         # 関数の索引を作り、バイトコードの関数にする関数(本体以外)を返す。
         def index_functions(program)
           @defer_bodies = program.functions.select(&:defer_body).to_h { |function| [function.symbol, function] }
-          emitted = program.functions.reject(&:defer_body)
+          @block_bodies = program.functions.select(&:block_body).to_h { |function| [function.symbol, function] }
+          emitted = program.functions.reject { |function| function.defer_body || function.block_body }
           @index = emitted.each_with_index.to_h { |function, i| [function.symbol, i] }
           emitted
         end
 
         # DeferPush(登録)と ResourceOp(資源の開閉)。
         def generate_defer_operation(instruction, span)
+          if instruction.is_a?(MakeBlock) || instruction.is_a?(CallBlock) ||
+             instruction.is_a?(ArrayLen)
+            return generate_closure_operation(instruction,
+                                              span)
+          end
+
           return generate_resource_op(instruction, span) if instruction.is_a?(ResourceOp)
 
           generate_defer(instruction)
@@ -37,17 +44,18 @@ module Luma
 
         # 本体のブロックを展開し、DEFER_ENDの番号を返す。本体のreturnは、DEFER_ENDへのjumpにする(VMはDEFER_ENDで本体を止める)。
         def generate_defer_body(body, arguments)
-          saved = [@slots, @starts, @patches, @blocks, @value_types, @defer_exits]
+          saved = [@slots, @starts, @patches, @blocks, @value_types, @defer_exits, @block_exits]
           captured = arguments.map { |argument| @slots.fetch(argument) }
           body = prepare(body)
           assign_body_slots(body, captured)
           @defer_exits = []
+          @block_exits = nil
           generate_blocks(body)
           finish = emit(:DEFER_END, nil, body.span)
           @defer_exits.each { |at| patch(at, finish) }
           finish
         ensure
-          @slots, @starts, @patches, @blocks, @value_types, @defer_exits = saved
+          @slots, @starts, @patches, @blocks, @value_types, @defer_exits, @block_exits = saved
         end
 
         def assign_body_slots(body, captured)

@@ -105,8 +105,9 @@ class MIRTryLoweringM8Test < Minitest::Test
   # --- 範囲外は引き続きH001 ---
 
   # `defer` は Issue #39(ADR 0048)でMIR化したので、ここからは除いた(mir_defer_*_m8_test.rb が検査する)。
-  def test_do_blocks_remain_h001
-    assert_equal "LUMA-H001", diagnostic_of { hir(EACH_BLOCK) }.code
+  # do ブロックは Issue #40(ADR 0052)でMIR化した(mir_block_*_m8_test.rb が検査する)。
+  def test_do_blocks_are_now_lowered
+    assert(hir(EACH_BLOCK).functions.first)
   end
 
   def test_try_with_an_unsupported_result_type_is_h001_at_the_type

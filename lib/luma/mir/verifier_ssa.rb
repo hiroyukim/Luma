@@ -17,11 +17,18 @@ module Luma
           @function.blocks.each do |block|
             block.instructions.each do |instruction|
               next unless forbidden.any? { |klass| instruction.is_a?(klass) }
+              next if shared_access?(instruction)
 
               fail_block(block, "LUMA-M009", "#{instruction.class.name.split('::').last} is not allowed in " \
                                              "#{@function.form} form", instruction)
             end
           end
+        end
+
+        # SSA形式でも、ブロックと共有するローカル(ADR 0052)の読み書きは、メモリの命令のまま残す。
+        def shared_access?(instruction)
+          @function.form == :ssa && instruction.respond_to?(:local) && @shared.include?(instruction.local) &&
+            !instruction.is_a?(Param)
         end
 
         # phiはブロック先頭だけ(entryには置かない)。入力のキーは、そのブロックの前任ブロックとちょうど一致する。

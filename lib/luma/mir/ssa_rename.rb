@@ -46,7 +46,7 @@ module Luma
       def entry_params(block, pushed)
         return [] unless block.id == @function.entry
 
-        @function.params.map do |param|
+        @function.params.reject { |param| @shared.include?(param) }.map do |param|
           value = fresh_value
           @stacks[param] << value
           pushed << param
@@ -56,11 +56,20 @@ module Luma
 
       def rewrite(instruction, instructions, pushed)
         case instruction
+        when LoadLocal, StoreLocal
+          return instructions << Operands.replace(instruction, @replacement) if @shared.include?(instruction.local)
+
+          rewrite_local(instruction, pushed)
+        else instructions << Operands.replace(instruction, @replacement)
+        end
+      end
+
+      def rewrite_local(instruction, pushed)
+        case instruction
         when LoadLocal then @replacement[instruction.dest] = current(instruction.local, instruction)
-        when StoreLocal
+        else
           @stacks[instruction.local] << @replacement.fetch(instruction.source, instruction.source)
           pushed << instruction.local
-        else instructions << Operands.replace(instruction, @replacement)
         end
       end
 

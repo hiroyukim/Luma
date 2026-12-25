@@ -86,10 +86,10 @@ class MIRDeferLoweringM8Test < Minitest::Test
     assert_match(/= resource_op close v\d+ : Unit$/, out)
   end
 
-  # --- 受け入れ条件6: 範囲外(do ブロックなど)は引き続き H001。 ---
+  # --- do ブロックは Issue #40(ADR 0052)でMIR化した(mir_block_*_m8_test.rb が検査する)。 ---
 
-  def test_do_blocks_remain_h001
-    assert_equal "LUMA-H001", diagnostic_of { hir(EACH_BLOCK) }.code
+  def test_do_blocks_are_now_lowered
+    assert(hir(EACH_BLOCK).functions.first)
   end
 
   # --- 検証器・SSA・最適化の後も検証を通る ---

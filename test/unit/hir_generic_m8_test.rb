@@ -106,10 +106,12 @@ class HIRGenericM8Test < Minitest::Test
     assert_equal 6, run_mir_vm(text).value
   end
 
-  def test_generic_function_with_a_block_is_still_h001
+  # Issue #40(ADR 0052)で、doブロックは対象になった。ジェネリックな関数へのブロックも、単相化した実体ごとに下げられる。
+  def test_generic_function_with_a_block_is_lowered_per_instance
     text = "def times[T](n: Int, x: T, f: (T) -> Int): Int\n  f(x)\nend\n" \
            "def main: Int\n  times[Int](3, 5) do |x|\n    x * 2\n  end\nend\n"
-    assert_equal "LUMA-H001", diagnostic_of { hir(text) }.code
+    assert_includes hir(text).functions.map(&:name), "times[Int]"
+    assert_equal 10, run_mir_vm(text).value
   end
 
   def test_generic_struct_is_not_accepted_by_the_front_end

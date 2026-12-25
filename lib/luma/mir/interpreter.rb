@@ -3,6 +3,7 @@
 require_relative "interpreter_heap"
 require_relative "interpreter_arithmetic"
 require_relative "interpreter_defers"
+require_relative "interpreter_blocks"
 
 module Luma
   module MIR
@@ -11,6 +12,7 @@ module Luma
     # 文字列(Ref[String])は自作Heap(ADR 0014)のObjRefで持つ。GCのルートは、実行中の全フレームの値環境(値のID → 値)と
     # ローカルで、このインタプリタがルート供給元(each_gc_root)としてHeapに登録される(ADR 0030 第5節)。値は定義された
     # 時点でルートに入るので、まだ名前を持たない一時値(補間の部分など)も、使い終わるまで回収されない。
+    # doブロック(ADR 0052)は、閉包(本体の関数と、作ったフレームのローカル)を値にし、呼ぶと、そのローカルを共有する新しいフレームで動く。
     # defer(ADR 0048)は、フレームごとの解放リスト(登録の列)で持つ。関数の終了(returnとtrap)で、後に登録したものから本体を
     # 実行する。登録時の値の写しはGCのルート(待機中のdefer)。本体は、呼出しの深さを増やさず(VMはフレームの中で本体を実行する)、
     # 値環境とローカルを持つ別のフレームで動く。
@@ -18,6 +20,7 @@ module Luma
       include HeapOps
       include Arithmetic
       include Defers
+      include Blocks
 
       # 燃料(命令と終端の実行回数の上限)。差分テストで、無限ループを失敗にするために使う。nilなら無制限。
       class OutOfFuel < StandardError; end
@@ -121,9 +124,9 @@ module Luma
         when Const then values[instruction.dest] = instruction.value
         when LoadLocal, Param then values[instruction.dest] = locals.fetch(instruction.local)
         when StoreLocal then locals[instruction.local] = values.fetch(instruction.source)
-        when Unary then values[instruction.dest] = negate(instruction, values)
-        when Binary then values[instruction.dest] = binary(instruction, values)
+        when Unary, Binary then values[instruction.dest] = compute(instruction, values)
         when Call then values[instruction.dest] = call(*call_operands(instruction, values))
+        when CallBlock then values[instruction.dest] = call_block(instruction, values) # 再帰の深さのため直接呼ぶ
         else heap_step(instruction, values)
         end
       end

@@ -10,6 +10,11 @@ module Luma
 
         private
 
+        # Unary(符号反転)と Binary。
+        def compute(instruction, values)
+          instruction.is_a?(Unary) ? negate(instruction, values) : binary(instruction, values)
+        end
+
         def negate(instruction, values) = -values.fetch(instruction.source)
 
         # 固定表の演算子名だけを使う。div/remの除数は、直前の分岐が0でないと確かめている。

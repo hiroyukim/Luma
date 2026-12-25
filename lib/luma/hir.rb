@@ -45,7 +45,7 @@ module Luma
         return TypeId.new(index) if index
         return reserve(name) if @interning.include?(name)
 
-        intern_array(name) || intern_struct(name) || intern_enum(name)
+        intern_array(name) || intern_struct(name) || intern_enum(name) || intern_function(name)
       end
 
       def name_of(id) = @names.fetch(id.index)
@@ -61,6 +61,14 @@ module Luma
         element = Types.element(name_of(id))
         element && id_of(element)
       end
+
+      # 関数型(ブロックの型。ADR 0021・0052)か。閉包は作ったフレームのローカルを指す値で、ヒープの値ではない。
+      def function?(id) = Types.function?(name_of(id))
+
+      # 関数型の引数の型のIDの列と、戻り型のID。関数型でなければnil。
+      def function_params(id) = function?(id) ? Types.function_params(name_of(id)).map { |type| id_of(type) } : nil
+
+      def function_return(id) = function?(id) ? id_of(Types.function_return(name_of(id))) : nil
 
       def struct?(id) = @fields.key?(name_of(id))
 
@@ -105,6 +113,14 @@ module Luma
       end
 
       # 宣言済みで、全フィールドの型が表にある構造体だけを、末尾に追加する(フィールドの型を先に追加する)。
+      # 引数と戻り型が全て表にある関数型(`Fn[Int,Unit]`)だけを、末尾に追加する(引数・戻り型を先に追加する)。
+      def intern_function(name)
+        return nil unless Types.function?(name)
+        return nil if Types.split(name)[1].any? { |type| Types.function?(type) || id_of(type).nil? }
+
+        slot(name)
+      end
+
       def intern_struct(name)
         fields = @declared[name]
         return nil if fields.nil? || @rejected.include?(name)
@@ -205,6 +221,14 @@ module Luma
     Call = Data.define(:callee, :name, :arguments, :type, :span)
     # valueがnilなら値なしreturn(Unit)。
     Return = Data.define(:value, :type, :span)
+    # `do |a, b| ... end`(ADR 0021・0052)。値は閉包(型は関数型 `Fn[...]`)で、作ったフレームのローカルを共有する。paramsは引数のローカル
+    # (SymbolId)、capturesは外側にすでにあり、本体が読み書きする共有のローカル(宣言順)、localsは本体の中だけのローカル(引数を含む。
+    # 外へ出ない)。外側の関数のlocalsには載らない。
+    DoBlock = Data.define(:params, :captures, :locals, :body, :type, :span)
+    # 関数型のローカル(ブロック引数)の呼出し `block(x)`。blockはそのローカル(SymbolId)、引数は左から右に評価する式。
+    BlockCall = Data.define(:block, :arguments, :type, :span)
+    # `array.each do |x| ... end`(ADR 0021 6)。arrayを評価し、blockを作り、長さを反復のたびに読みながら要素を先頭から渡す。値はUnit。
+    Each = Data.define(:array, :block, :type, :span)
   end
 end
 

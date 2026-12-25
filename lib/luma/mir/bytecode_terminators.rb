@@ -37,10 +37,17 @@ module Luma
 
         # deferの本体(@defer_exitsが配列)のreturnは、関数から戻らず、本体の終わり(DEFER_END)へ飛ぶ。値(Unit)は使わない。
         def generate_return(terminator, span)
+          return generate_block_return(terminator, span) if @block_exits
           return @defer_exits << emit(:JUMP, nil, span) if @defer_exits
 
           emit(:LOAD_LOCAL, @slots.fetch(terminator.value), span)
           emit(:RETURN, nil, span)
+        end
+
+        # ブロックの本体のreturnは、関数から戻らず、値をスタックへ積んで本体の終わり(BLOCK_END)へ飛ぶ(ADR 0052)。
+        def generate_block_return(terminator, span)
+          emit(:LOAD_LOCAL, @slots.fetch(terminator.value), span)
+          @block_exits << emit(:JUMP, nil, span)
         end
 
         # phiの辺上のコピー。全ての入力を先に読んでから書く(並列コピー。phi同士が互いを参照しても壊れない)。

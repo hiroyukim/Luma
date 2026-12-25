@@ -10,7 +10,8 @@ module Luma
 
         def bytecode_program(functions)
           Bytecode::Program.new(instructions: @instructions, constants: @constants, spans: @spans, functions: functions,
-                                top_locals: 0, array_types: @array_types, structs: struct_table, enums: enum_table)
+                                top_locals: 0, array_types: @array_types, structs: struct_table, enums: enum_table,
+                                block_types: @block_types)
         end
 
         # ヒープ命令(ADR 0030)。結果のObjRefは値のslotに入る。slotはフレームのローカルなので、VMのGCルートになる

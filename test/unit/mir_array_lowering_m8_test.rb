@@ -106,8 +106,8 @@ class MIRArrayLoweringM8Test < Minitest::Test
     assert_match(/^    v\d+ = array_get v\d+, v\d+ : Int$/, out)
   end
 
-  def test_each_block_is_still_h001_at_mir_entry
-    assert_equal "LUMA-H001",
-                 diagnostic_of { mir(EACH_BLOCK) }.code
+  # Issue #40(ADR 0052)で、each のdoブロックもMIRになる(mir_block_lowering_m8_test.rb が詳しく検査する)。
+  def test_each_block_is_lowered_at_mir_entry
+    assert(all_instructions(mir_function(EACH_BLOCK)).any?(M::CallBlock))
   end
 end

@@ -15,6 +15,7 @@ module Luma
     # SSA形式(Function#form == :ssa、#27・ADR 0028)では、M004の代わりに支配関係を検査する(verifier_ssa.rb):
     # M009 形式に合わない命令(SSAにLoadLocal/StoreLocal、可変ローカル形式にPhi/Param) / M010 phiの入力が前任ブロックと
     # 1対1でない / M011 phiがブロック先頭にない・entryにある / M012 値の使用が、その定義に支配されていない。
+    # doブロック(ADR 0052): M019 MakeBlockの不一致 / M020 CallBlockの不一致 / M021 block本体の誤用。
     class Verifier
       include TypeChecks
       include SSAChecks
@@ -36,7 +37,9 @@ module Luma
       def verify_function(function)
         @function = function
         @locals = function.locals.to_h { |local| [local.symbol, local] }
+        @shared = SharedLocals.of(function, @functions)
         index_blocks
+        check_block_shape
         check_shape
         check_unique_definitions
         check_definitions_reach_uses

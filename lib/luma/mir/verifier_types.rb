@@ -4,6 +4,7 @@ require_relative "verifier_arrays"
 require_relative "verifier_structs"
 require_relative "verifier_enums"
 require_relative "verifier_defers"
+require_relative "verifier_blocks"
 
 module Luma
   module MIR
@@ -14,6 +15,7 @@ module Luma
         include StructChecks
         include EnumChecks
         include DeferChecks
+        include BlockChecks
 
         private
 
@@ -28,6 +30,7 @@ module Luma
           when StoreLocal then check_store(block, instruction)
           when Call, DeferPush, ResourceOp then check_call_or_defer(block, instruction)
           when Phi then check_phi_types(block, instruction)
+          when MakeBlock, CallBlock, ArrayLen then check_closure(block, instruction)
           when Param then check_param(block, instruction)
           else check_heap_types(block, instruction)
           end

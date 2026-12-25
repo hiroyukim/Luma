@@ -14,14 +14,22 @@ module Luma
         when StoreLocal, Unary, ToS, StrMeasure, ResourceOp then node.with(source: node_source(node, map))
         when Binary then node.with(left: map.fetch(node.left, node.left), right: map.fetch(node.right, node.right))
         when Call, DeferPush then node.with(arguments: node.arguments.map { |value| map.fetch(value, value) }.freeze)
+        when CallBlock then replace_call_block(node, map)
         else replace_lists(node, map)
         end
+      end
+
+      def replace_call_block(node, map)
+        node.with(closure: map.fetch(node.closure, node.closure),
+                  arguments: node.arguments.map { |value| map.fetch(value, value) }.freeze)
       end
 
       def replace_lists(node, map)
         case node
         when Concat, NewArray, NewStruct, NewVariant then replace_list(node, map)
-        when ArrayGet, ArrayPush, ArraySet, FieldGet, IsVariant, VariantField then replace_array_operands(node, map)
+        when ArrayGet, ArrayPush, ArraySet, ArrayLen, FieldGet, IsVariant, VariantField then replace_array_operands(
+          node, map
+        )
         when Phi then node.with(sources: node.sources.transform_values { |value| map.fetch(value, value) })
         else replace_terminator(node, map)
         end

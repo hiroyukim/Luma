@@ -55,7 +55,8 @@ module Luma
           case expr
           when HIR::Try then lower_try(expr)
           when HIR::Defer then lower_defer(expr)
-          else lower_case(expr)
+          when HIR::Case then lower_case(expr)
+          else lower_closure_node(expr)
           end
         end
 

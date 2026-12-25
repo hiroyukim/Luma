@@ -10,12 +10,15 @@ module Luma
     # 生きているときだけ。pruned SSA)。 3. 支配木を深さ優先にたどり、ローカルごとの「現在の値」のスタックで名前変更する。
     # LoadLocalは消えて現在の値に置き換わり(コピー伝播を兼ねる)、StoreLocalは消えてスタックに値を積む。
     # 仮引数は、entry先頭のParam命令で値にする。最後に値のIDを、ブロック順・命令順の0からの連番へ振り直す。
+    # doブロックと共有するローカル(SharedLocals、ADR 0052)は、ブロックの本体が作った関数のフレームのローカルそのものを読み書きするので、
+    # 値にできない。LoadLocal/StoreLocalのまま残し(phiも置かない)、仮引数ならParamも作らない(初期値はフレームに入っている)。
     class SSABuilder
       include SSALiveness
       include SSARename
 
       def build(program)
         Verifier.new.verify(program)
+        @by_symbol = program.functions.to_h { |function| [function.symbol, function] }
         functions = program.functions.map { |function| build_function(function) }
         Program.new(types: program.types, functions: functions, main: program.main, span: program.span)
       end
@@ -24,14 +27,17 @@ module Luma
 
       def build_function(function)
         @function = function
+        @shared = SharedLocals.of(function, @by_symbol)
         @blocks = function.blocks.to_h { |block| [block.id, block] }
         @dom = Dominance.new(function)
         @types = function.locals.to_h { |local| [local.symbol, local.type] }
         @next_value = first_free_value(function)
         place_phis
         rename
-        params = function.locals.select { |local| function.params.include?(local.symbol) }
-        renumber(function.with(blocks: assemble, locals: params, form: :ssa))
+        kept = function.locals.select do |local|
+          function.params.include?(local.symbol) || @shared.include?(local.symbol)
+        end
+        renumber(function.with(blocks: assemble, locals: kept, form: :ssa))
       end
 
       # 新しい値(phi・Param)のID。既存の最大+1から(最後に連番へ振り直すので、一意であればよい)。
@@ -62,9 +68,11 @@ module Luma
       # ローカルごとの代入ブロック。仮引数はentryで代入済みとして扱う。
       def definitions
         defs = Hash.new { |hash, local| hash[local] = Set.new }
-        @function.params.each { |param| defs[param] << @function.entry }
+        @function.params.each { |param| defs[param] << @function.entry unless @shared.include?(param) }
         @function.blocks.each do |block|
-          block.instructions.grep(StoreLocal).each { |store| defs[store.local] << block.id }
+          block.instructions.grep(StoreLocal).each do |store|
+            defs[store.local] << block.id unless @shared.include?(store.local)
+          end
         end
         defs
       end
@@ -87,7 +95,9 @@ module Luma
         order = function.blocks.flat_map(&:instructions).filter_map(&:dest)
         map = order.each_with_index.to_h { |value, i| [value, ValueId.new(i)] }
         blocks = function.blocks.map do |block|
-          instructions = block.instructions.map { |i| Operands.replace(i.with(dest: map.fetch(i.dest)), map) }
+          instructions = block.instructions.map do |i|
+            Operands.replace(i.dest ? i.with(dest: map.fetch(i.dest)) : i, map)
+          end
           Block.new(id: block.id, instructions: instructions.freeze,
                     terminator: Operands.replace(block.terminator, map))
         end

@@ -85,15 +85,13 @@ class IRArrayCLIM8Test < Minitest::Test
     end
   end
 
-  def test_each_block_is_still_rejected_with_h001
+  # Issue #40(ADR 0052)で、each のdoブロックはMIR経路でも動く。
+  def test_each_block_runs_on_the_mir_route
     Dir.mktmpdir do |dir|
       path = File.join(dir, "each.lm")
-      File.write(path, "def main: Int\n  sum = 0\n  a = [1]\n  a.each do |v|\n    sum = sum + v\n  end\n  sum\nend\n")
-      [["hir", path], ["ir", path], ["run", path, "--via", "mir"], ["run", path, "--via", "opt-interp"]].each do |args|
-        out, err, code = run_luma(*args)
-        assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/each\.lm:4:3: error\[LUMA-H001\]/, err)
-      end
+      File.write(path,
+                 "def main: Int\n  sum = 0\n  a = [1, 2]\n  a.each do |v|\n    sum = sum + v\n  end\n  sum\nend\n")
+      VIAS.each { |via| assert_equal ["3\n", "", 0], run_luma("run", path, "--via", via), via }
     end
   end
 end
