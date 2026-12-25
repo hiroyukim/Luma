@@ -1,6 +1,6 @@
 # ADR 0071: Std::IO.puts の fd 1 への置換と、札方式・host_write_line・Host::Console・Host::TextFiles の廃止(Issue #61 の単位3、SH1、暫定)
 
-日付: 2026-12-25 / 状態: 暫定(後から覆せる)。実装 Issue #61 の設計判断。ADR 0065 決定3、ADR 0069・0070 の続き。**ADR 0025 の判断5(札方式の組込み・`host_write_line`)・判断6(`Host::Console`・`Host::TextFiles`・札)・判断9(CLI が `Console`・`TextFiles` を VM に渡す)を、このADRが上書きする。** `docs/spec/self_hosting.md`(v0.2)の10節の未決事項(フィールド書込み、型パラメータ制約、既定メソッド、保留中の値のタスク間共有)は確定していない(このADRも触れない)。
+日付: 2026-12-25 / 状態: 承認済み(2026-12-25、luma-cycleが自動承認。ユーザー委任。テスト3084件・RuboCop指摘なし、性能: 固定ワークロード比0.96、examples比1.00)。実装 Issue #61 の設計判断。ADR 0065 決定3、ADR 0069・0070 の続き。**ADR 0025 の判断5(札方式の組込み・`host_write_line`)・判断6(`Host::Console`・`Host::TextFiles`・札)・判断9(CLI が `Console`・`TextFiles` を VM に渡す)を、このADRが上書きする。** `docs/spec/self_hosting.md`(v0.2)の10節の未決事項(フィールド書込み、型パラメータ制約、既定メソッド、保留中の値のタスク間共有)は確定していない(このADRも触れない)。
 
 ## 範囲
 - 実装した: (a) `Std::IO.puts` を、fd 1(標準出力)への `host_write` で書く実装へ置換。(b) 札方式の組込み `host_read_text`・`host_take_text`・`host_error_message`、`host_write_line`、命令 `HOST_WRITE`・`HOST_READ`・`HOST_TAKE`・`HOST_ERROR`、`Builtins::STREAM_OPCODES`・`Builtins.apply_stream`、`Host::Console`、`Host::TextFiles` の廃止。(c) 既存テストの新しい経路への移行。
