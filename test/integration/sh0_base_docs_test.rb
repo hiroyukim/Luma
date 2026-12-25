@@ -30,11 +30,14 @@ class SH0BaseDocsTest < Minitest::Test
     assert_includes text, "compiler/main.lm"
   end
 
-  # CLAUDE.md 第3節: 存在しないコマンドを成功と書かない。実在するC0のコマンドだけが「実行可能」と書かれ、
-  # 手順に出るLumaソース compiler/main.lm は未作成なので、READMEが「存在しない」と明記している。
-  def test_bootstrap_readme_does_not_claim_missing_main
-    refute File.exist?(File.join(ROOT, "compiler/main.lm"))
-    assert_match(%r{compiler/main\.lm.*(未実装|存在しない|まだ無い)}, read("bootstrap/README.md"))
+  # CLAUDE.md 第3節: 存在しないコマンドを成功と書かない。compiler/main.lm は Issue #62(SH2)で入口だけ作られた。
+  # 実在するので「存在しない」とは書かず、中身(Lexer以降)が未実装であることと、tokens/ast が未対応表示であることを書く。
+  def test_bootstrap_readme_describes_c1_entry_honestly
+    assert File.exist?(File.join(ROOT, "compiler/main.lm"))
+    readme = read("bootstrap/README.md")
+    refute_match(%r{compiler/main\.lm[^\n]*まだ存在しない}, readme)
+    assert_match(/Lexer[^\n]*未実装/, readme)
+    assert_match(/未対応と表示/, readme)
   end
 
   # 4節: C0の機能(モジュール)単位の表。現状はすべて未移植、理由つき。

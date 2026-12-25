@@ -1,6 +1,6 @@
 # セルフホストの進み具合(C0の機能ごと)
 
-根拠: `docs/spec/self_hosting.md` 4節・7節、ADR 0065・0068。更新日: 2026-12-25(SH0)。
+根拠: `docs/spec/self_hosting.md` 4節・7節、ADR 0065・0068。更新日: 2026-12-26(SH2 の最初の単位)。
 「移植済み」は、Luma製コンパイラ(C1)で同じ機能が動き、C0と観察結果が一致した(8節の差分テスト)ことを指す。今は1つも無い。
 
 ## C0 のモジュール
@@ -9,7 +9,7 @@
 |---|---|---|
 | Lexer(`lib/luma/lexer*`) | 未移植 | SH2 の対象。Span はUTF-8バイト位置で一致させる。`Std::Text.decode_scalar` は用意済み(ADR 0063) |
 | Parser / AST(`parser*`、`ast*`) | 未移植 | SH2 の対象。不変ASTをLumaの構造体と列挙型で書く。構造体のフィールド書込みは未決(spec 10節の1) |
-| 診断(`diagnostic`、`span`、`source`) | 未移植 | SH2 の対象。code・位置・終了コードをC0と一致させる |
+| 診断(`diagnostic`、`span`、`source`) | 部分的に移植(2026-12-26、Issue #62、ADR 0072) | `compiler/{span,source,diagnostic}.lm`。位置計算(UTF-8多バイト・CRLF・不正なUTF-8含む)と `format` はC0との差分テストで一致。**終了コードは未一致**(Host ABI に `exit` が無い)、読込み失敗の文言も未一致。未決が解けるまで「移植済み」にしない |
 | Resolver(`resolver*`) | 未移植 | SH3 の対象。`Map` は用意済み(ADR 0061)。MIR対応が未実装(H001) |
 | Loader(`loader`) | 未移植 | SH3 の対象。`File` 型(SH1)が前提 |
 | TypeChecker(`type_checker`、`typecheck/`) | 未移植 | SH3 の対象。サブセットで先行する |
@@ -21,7 +21,7 @@
 | VM(`vm*`) | 未移植(Ruby製のまま) | spec 1節: Luma製VMは範囲外 |
 | Heap / GC(`heap*`) | 未移植(Ruby製のまま) | spec 1節: 実行基盤はRuby |
 | Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067) |
-| CLI(`cli*`) | 未移植 | SH3 以降。引数は `host_args` で受け取る |
+| CLI(`cli*`) | 入口のみ(Issue #62) | `compiler/{main,cli}.lm` が `tokens` と `ast`(`<file> [--json]`) の引数処理とソース読込みまで。中身は未対応と明示して非0。他のサブコマンドは未移植 |
 
 ## 段階ごとの前提
 

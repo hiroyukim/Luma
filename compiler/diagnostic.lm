@@ -1,0 +1,73 @@
+# Diagnostic: 利用者入力の失敗を表す。安定した code とソース位置を持つ(C0の lib/luma/diagnostic.rb に対応。SH2、Issue #62)。
+# 不変の構造体。severity や notes を足すときは、with_* が新しい値を返す(フィールド書込みを使わない)。
+# 列挙型の変種名はプログラム全体で1つの名前空間(T005)で、Error は std/error の構造体名なので、
+# 重大度の変種は SevError・SevWarning とする。
+require "std/bytes"
+require "span"
+require "source"
+
+enum Severity
+  SevError
+  SevWarning
+end
+
+struct Diagnostic
+  code: String
+  severity: Severity
+  message: String
+  primary_span: Option[Span]
+  notes: Array[String]
+end
+
+module Luma::Diagnostic
+  # 既定は error で notes なし(C0 の Diagnostic.new の既定値と同じ)。
+  def make(code: String, message: String, primary_span: Option[Span]): Diagnostic
+    notes: Array[String] = []
+    Diagnostic.new(code: code, severity: SevError, message: message, primary_span: primary_span, notes: notes)
+  end
+
+  def with_severity(d: Diagnostic, severity: Severity): Diagnostic
+    Diagnostic.new(code: d.code, severity: severity, message: d.message, primary_span: d.primary_span, notes: d.notes)
+  end
+
+  def with_notes(d: Diagnostic, notes: Array[String]): Diagnostic
+    Diagnostic.new(code: d.code, severity: d.severity, message: d.message, primary_span: d.primary_span, notes: notes)
+  end
+
+  def severity_name(s: Severity): String
+    case s
+    in SevError
+      "error"
+    in SevWarning
+      "warning"
+    end
+  end
+
+  # 付加された情報を1件ずつ `\n  note: ...` で並べる。無ければ空文字列。
+  def notes_text(d: Diagnostic): String
+    text = ""
+    i = 0
+    while i < d.notes.len()
+      text = "#{text}\n  note: #{d.notes[i]}"
+      i = i + 1
+    end
+    text
+  end
+
+  # 例: file.lm:1:3: error[LUMA-L001]: message。Span が無ければパス・行・列を付けない。
+  # 位置が本文の範囲外なら None(C0 は ArgumentError。成功を装った文字列を返さない)。
+  def format(d: Diagnostic, src: Source): Option[String]
+    sev = severity_name(d.severity)
+    case d.primary_span
+    in None
+      Some("#{sev}[#{d.code}]: #{d.message}#{notes_text(d)}")
+    in Some(span)
+      case Luma::Source.location(src, span.start_byte)
+      in Some(loc)
+        Some("#{src.path}:#{loc.line}:#{loc.column}: #{sev}[#{d.code}]: #{d.message}#{notes_text(d)}")
+      in None
+        None
+      end
+    end
+  end
+end

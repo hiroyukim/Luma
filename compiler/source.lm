@@ -1,0 +1,145 @@
+# Source と位置計算(C0の lib/luma/source.rb の SourceFile に対応。SH2、Issue #62)。
+# Source は id・パス・UTF-8の本文(Bytes)・行の開始バイト位置の一覧を持つ。ファイルを読むのは入口(main)で、
+# Source 自身は開かない(CLAUDE.md第5節)。line_starts は作った後に変更しない(配列は共有されるが、書き換える関数を持たない)。
+# 位置は「バイト位置 -> 1始まりの行・Unicodeスカラー値単位の列」(CLAUDE.md第6節)。
+# 本文が不正なUTF-8でも、C0と同じく「不正な部分列ごとに1文字(U+FFFD)」として列を数える(Ruby の scrub と同じ規則)。
+require "std/text"
+require "std/bytes"
+require "span"
+
+struct Location
+  line: Int
+  column: Int
+end
+
+struct Source
+  id: Int
+  path: String
+  bytes: Bytes
+  line_starts: Array[Int]
+end
+
+module Luma::Source
+  # LF 直後を次の行の開始とする。CRLF の CR は前の行の末尾に含まれる(C0 の compute_line_starts と同じ)。
+  def starts_of(b: Bytes): Array[Int]
+    starts: Array[Int] = [0]
+    i = 0
+    n = byte_length(b)
+    while i < n
+      if bytes_get(b, i) == 10
+        starts.push(i + 1)
+      end
+      i = i + 1
+    end
+    starts
+  end
+
+  def make(id: Int, path: String, bytes: Bytes): Source
+    Source.new(id: id, path: path, bytes: bytes, line_starts: starts_of(bytes))
+  end
+
+  def bytesize(s: Source): Int
+    byte_length(s.bytes)
+  end
+
+  def valid_utf8(s: Source): Bool
+    case string_from_utf8(s.bytes)
+    in Some(_)
+      true
+    in None
+      false
+    end
+  end
+
+  # 半開区間なので offset == bytesize も許す。範囲外は None(C0 は ArgumentError。利用者入力の失敗ではなく実装バグ)。
+  def location(s: Source, offset: Int): Option[Location]
+    if offset < 0 || offset > bytesize(s)
+      None
+    else
+      index = line_index(s.line_starts, offset)
+      start = s.line_starts[index]
+      prefix = bytes_slice(s.bytes, start, offset - start)
+      Some(Location.new(line: index + 1, column: scrubbed_length(prefix) + 1))
+    end
+  end
+
+  # offset 以下で最後の行の開始の添字(二分探索。line_starts[0] == 0 なので必ず見つかる)。
+  def line_index(starts: Array[Int], offset: Int): Int
+    lo = 0
+    hi = starts.len() - 1
+    while lo < hi
+      mid = (lo + hi + 1) / 2
+      if starts[mid] <= offset
+        lo = mid
+      else
+        hi = mid - 1
+      end
+    end
+    lo
+  end
+
+  def slice(s: Source, span: Span): Bytes
+    bytes_slice(s.bytes, span.start_byte, Luma::Span.length(span))
+  end
+
+  # スカラー値の数。不正な部分列は(Unicode の「最大の部分列」ごとに)1つと数える。
+  def scrubbed_length(b: Bytes): Int
+    n = byte_length(b)
+    pos = 0
+    count = 0
+    while pos < n
+      case Std::Text.decode_scalar(b, pos)
+      in Some(d)
+        pos = pos + d.width
+      in None
+        pos = pos + invalid_run(b, pos)
+      end
+      count = count + 1
+    end
+    count
+  end
+
+  # pos で不正になった先頭バイトから、1つの置換文字にまとまるバイト数(1以上)。
+  # 先頭バイトが取りうる範囲の2バイト目が続くかぎり、符号の長さまで継続バイトを含める。
+  def invalid_run(b: Bytes, pos: Int): Int
+    n = byte_length(b)
+    b0 = bytes_get(b, pos)
+    need = sequence_length(b0)
+    run = 1
+    if need > 1 && pos + 1 < n && second_ok(b0, bytes_get(b, pos + 1))
+      run = 2
+      while run < need && pos + run < n && Std::Text.is_cont(b, pos + run)
+        run = run + 1
+      end
+    end
+    run
+  end
+
+  # 有効な先頭バイトの符号の長さ。それ以外は 1。
+  def sequence_length(b0: Int): Int
+    if b0 >= 194 && b0 <= 223
+      2
+    elsif b0 >= 224 && b0 <= 239
+      3
+    elsif b0 >= 240 && b0 <= 244
+      4
+    else
+      1
+    end
+  end
+
+  # 先頭バイトごとに許される2バイト目(過長な符号・サロゲート・U+10FFFF 超を除く)。
+  def second_ok(b0: Int, b1: Int): Bool
+    if b0 == 224
+      b1 >= 160 && b1 <= 191
+    elsif b0 == 237
+      b1 >= 128 && b1 <= 159
+    elsif b0 == 240
+      b1 >= 144 && b1 <= 191
+    elsif b0 == 244
+      b1 >= 128 && b1 <= 143
+    else
+      b1 >= 128 && b1 <= 191
+    end
+  end
+end

@@ -6,7 +6,7 @@
 | 名前 | 意味 | 状態 |
 |---|---|---|
 | C0 | Ruby製コンパイラ(`lib/luma/`、基準実装) | あり |
-| C1 | C0が `compiler/main.lm` をコンパイルした `.lbc` | 未実装(`compiler/main.lm` がまだ存在しない) |
+| C1 | C0が `compiler/main.lm` をコンパイルした `.lbc` | 入口だけ実装(Issue #62。`tokens|ast` は未対応と表示して非0。Lexer・Parser は未実装) |
 | C2 | C1が `compiler/main.lm` から生成した `.lbc` | 未実装 |
 | C3 | C2が同じソースから生成した `.lbc` | 未実装 |
 
@@ -28,13 +28,13 @@ ruby --disable-gems -Ilib bin/luma exec /tmp/c0_a.lbc   # 期待: 7
 - 決定性の規則: キーの順序は固定、時刻・PID・乱数・絶対パスを入れない(ソースの識別はプロジェクトroot相対パス)、関数表はLoaderの展開順、末尾はLF1つ。配置先のディレクトリや作業ディレクトリが違っても同じバイト列になる。
 - `luma exec` は、Ruby製のコンパイラ部品(Lexer・Parser・Resolver・型検査・Compiler)を読み込まない(`test/integration/sh0_base_cli_test.rb` が別プロセスで `$LOADED_FEATURES` を検査する)。
 
-## C1(未実装)
+## C1(入口だけ。コンパイルはできない)
 
-入力: `compiler/main.lm`(**まだ存在しない**。SH2 以降で作る)。
+入力: `compiler/main.lm`(入口と Source・Span・診断だけ。Lexer 以降は未実装で、SH2 の後続Issueと SH3 で作る)。コンパイルは未実装なので、C2・C3 は作れない。
 
 ```sh
-# 未実装: compiler/main.lm が存在しないので、現在は失敗する。
 ruby -Ilib bin/luma build compiler/main.lm -o bootstrap/out/c1.lbc
+ruby -Ilib bin/luma exec bootstrap/out/c1.lbc -- tokens examples/arithmetic.lm   # 期待: 未対応と表示、終了コード1
 ```
 
 期待する出力: `bootstrap/out/c1.lbc`(C0が作る。コミットしない)。

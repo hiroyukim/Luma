@@ -1,0 +1,19 @@
+# 標準エラー出力(fd 2)への書出し。診断・使い方・エラーは stdout に混ぜない(CLAUDE.md第6節)。
+# Host はバッファしないので、部分書込みは残りを反復し、進捗0・失敗はそこで打ち切る(Std::IO.puts と同じ規則。ADR 0071)。
+# 標準エラーへの書込み失敗の扱いは未決(ADR 0071 の「未決のまま残る点」)で、ここでは捨てる。
+module Luma::Out
+  def err(text: String): Unit
+    bytes = to_bytes("#{text}\n")
+    total = byte_length(bytes)
+    done = 0
+    while done < total
+      n = host_write(2, bytes_slice(bytes, done, total - done))
+      if n <= 0
+        done = total
+      else
+        done = done + n
+      end
+    end
+    ()
+  end
+end

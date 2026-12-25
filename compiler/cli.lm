@@ -1,0 +1,104 @@
+# C1 の CLI(C0の lib/luma/cli.rb に対応。SH2、Issue #62)。引数は host_args() で受け取り、`run` が「C0なら返すはずの
+# 終了コード」(成功0、CLI不正・コンパイルエラー2)を返す。Host ABI に exit が無い(self_hosting.md 6節)ので、
+# 実際のプロセスの終了コードは main.lm が決める(今は非0なら 1)。終了コードの選び方は仕様の未決で、推測で足さない。
+# tokens・ast は引数とソースの読込みまで。Lexer・Parser は後続の Issue なので、「未対応」と明示して非0を返す。
+require "std/error"
+require "std/bytes"
+require "std/file"
+require "source"
+require "out"
+
+module Luma::Cli
+  def same(a: String, b: String): Bool
+    Std::Bytes.equals(to_bytes(a), to_bytes(b))
+  end
+
+  # C0 の CLI::USAGE と同じ文面を、1行ずつ標準エラーへ。
+  def print_usage: Unit
+    Luma::Out.err("usage: luma tokens <source.lm> [--json]")
+    Luma::Out.err("       luma ast <source.lm> [--json]")
+    Luma::Out.err("       luma hir <source.lm>")
+    Luma::Out.err("       luma ir <source.lm> [--ssa|--opt|--egraph]")
+    Luma::Out.err("       luma run <source.lm> [--via ast|mir|mir-interp|ssa|ssa-interp|opt|opt-interp|egraph|egraph-interp] [--trace] [--gc-stress] [--gc-stats] [-- args...]")
+    Luma::Out.err("       luma build <source.lm> -o <program.lbc>")
+    Luma::Out.err("       luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats] [-- args...]")
+    Luma::Out.err("       luma disasm <program.lbc>")
+  end
+
+  # C0 の usage_error: `luma: メッセージ` と USAGE を stderr へ。終了コード2。
+  def usage_error(message: String): Int
+    Luma::Out.err("luma: #{message}")
+    print_usage()
+    2
+  end
+
+  # C1 にまだ無いC0のサブコマンド、または中身が後続Issueのもの。成功を装わず、未対応と明示して非0。
+  def unsupported(command: String, what: String): Int
+    Luma::Out.err("luma: #{command} は C1 では未対応です(#{what})")
+    2
+  end
+
+  def is_c0_command(command: String): Bool
+    same(command, "hir") || same(command, "ir") || same(command, "run") || same(command, "build") ||
+      same(command, "exec") || same(command, "disasm")
+  end
+
+  # `--json` は位置によらず取り除く(C0は argv から delete する)。args[0] はコマンドなので除く。
+  def operands(args: Array[String]): Array[String]
+    rest: Array[String] = []
+    i = 1
+    while i < args.len()
+      if same(args[i], "--json") == false
+        rest.push(args[i])
+      end
+      i = i + 1
+    end
+    rest
+  end
+
+  # ソースを読む。失敗は stderr へ `luma: メッセージ` を出し、None。メッセージ本体は Host(fd)由来。
+  def read_source(path: String): Option[Source]
+    f = case Std::File.open(path, 0)
+    in Ok(x)
+      x
+    in Err(e)
+      Luma::Out.err("luma: #{e.message}")
+      return None
+    end
+    result = Std::File.read_all(f)
+    Std::File.close_quietly(f)
+    case result
+    in Ok(b)
+      Some(Luma::Source.make(0, path, b))
+    in Err(e)
+      Luma::Out.err("luma: #{e.message}")
+      None
+    end
+  end
+
+  def with_source(command: String, args: Array[String]): Int
+    rest = operands(args)
+    if rest.len() != 1
+      usage_error("expected exactly one source path")
+    else
+      case read_source(rest[0])
+      in Some(_)
+        unsupported(command, "Lexer・Parser は SH2 の後続Issueで実装する")
+      in None
+        2
+      end
+    end
+  end
+
+  def run(args: Array[String]): Int
+    if args.len() == 0
+      usage_error("no command given")
+    elsif same(args[0], "tokens") || same(args[0], "ast")
+      with_source(args[0], args)
+    elsif is_c0_command(args[0])
+      unsupported(args[0], "C1 のサブコマンドは tokens・ast の入口だけ")
+    else
+      usage_error("unknown command: #{args[0]}")
+    end
+  end
+end
