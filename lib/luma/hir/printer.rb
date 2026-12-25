@@ -44,11 +44,18 @@ module Luma
         with_type ? "#{text}: #{@types.display_name(local.type)}" : text
       end
 
+      # 入口以外のファイル(requireで読み込んだもの。source_id != 0)のSpanは、`#1[41,46)` のようにファイル番号を付ける(ADR 0047)。
+      # 入口だけのプログラムの表示は従来のまま。
+      def span_text(span)
+        prefix = span.source_id.to_i.zero? ? "" : "##{span.source_id}"
+        "#{prefix}[#{span.start_byte},#{span.end_byte})"
+      end
+
       def type_text(type) = "#{@types.display_name(type)}(#{type})"
 
       def expr_lines(expr, depth)
         label, children = describe(expr)
-        head = "#{'  ' * depth}#{label} : #{type_text(expr.type)} [#{expr.span.start_byte},#{expr.span.end_byte})"
+        head = "#{'  ' * depth}#{label} : #{type_text(expr.type)} #{span_text(expr.span)}"
         [head, *children.flat_map { |child| expr_lines(child, depth + 1) }]
       end
 
