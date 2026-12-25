@@ -1,0 +1,29 @@
+# M8の例(try): Result の Err を早期 return へ下げる。Ok なら中身を取り出し、Err なら関数から Err を返す。
+# luma hir examples/mir_try.lm / luma ir examples/mir_try.lm --ssa
+# luma run examples/mir_try.lm --via mir-interp --gc-stress
+def half(n: Int): Result[Int, String]
+  if n % 2 == 0
+    Ok(n / 2)
+  else
+    Err("odd#{n}")
+  end
+end
+
+def quarter(n: Int): Result[Int, String]
+  h = try(half(n))
+  q = try(half(h))
+  Ok(q)
+end
+
+def show(r: Result[Int, String]): Int
+  case r
+  in Ok(v)
+    v
+  in Err(e)
+    0 - bytesize(e)
+  end
+end
+
+def main: Int
+  show(quarter(12)) * 100 + show(quarter(6)) * 10 + show(quarter(3))
+end

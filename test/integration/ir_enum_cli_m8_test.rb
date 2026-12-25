@@ -79,20 +79,6 @@ class IREnumCLIM8Test < Minitest::Test
     end
   end
 
-  def test_try_is_still_rejected_with_h001
-    Dir.mktmpdir do |dir|
-      path = File.join(dir, "try.lm")
-      File.write(path, "def g: Result[Int, String]\n  Ok(1)\nend\ndef f: Result[Int, String]\n  x = try(g())\n  " \
-                       "Ok(x)\nend\n" \
-                       "def main: Int\n  1\nend\n")
-      [["hir", path], ["ir", path], ["run", path, "--via", "mir"], ["run", path, "--via", "opt-interp"]].each do |args|
-        out, err, code = run_luma(*args)
-        assert_equal [2, ""], [code, out], args.inspect
-        assert_match(/try\.lm:5:7: error\[LUMA-H001\]/, err)
-      end
-    end
-  end
-
   def test_unsupported_enum_payload_is_still_rejected_with_h001
     Dir.mktmpdir do |dir|
       path = File.join(dir, "bytes.lm")

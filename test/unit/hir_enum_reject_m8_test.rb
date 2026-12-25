@@ -3,7 +3,8 @@
 require "m8_helpers"
 require "m8_enum_programs"
 
-# Issue #34 受け入れ条件6(範囲外は黙って成功させず LUMA-H001 で拒否する: try・defer・範囲外のpayload・利用者のジェネリック列挙型・impl)。
+# Issue #34 受け入れ条件6(範囲外は黙って成功させず LUMA-H001 で拒否する: defer・範囲外のpayload・利用者のジェネリック列挙型・impl)。
+# `try` はIssue #38(ADR 0041)でMIR化したので、ここからは除いた(mir_try_lowering_m8_test.rb が検査する)。
 # 根拠: Issue #34 範囲外の節、ADR 0027(H001)、ADR 0039 第1節。
 class HIREnumRejectM8Test < Minitest::Test
   include M8Helpers
@@ -14,13 +15,6 @@ class HIREnumRejectM8Test < Minitest::Test
     diagnostic = diagnostic_of { hir(text) }
     assert_equal "LUMA-H001", diagnostic.code
     diagnostic
-  end
-
-  def test_try_is_still_rejected_at_the_try
-    text = "def g(n: Int): Result[Int, String]\n  Ok(n)\nend\ndef f(n: Int): Result[Int, String]\n  x = try(g(n))\n  " \
-           "Ok(x)\nend\ndef main: Int\n  1\nend\n"
-    diagnostic = reject(text)
-    assert_equal text.index("try(g(n))"), diagnostic.primary_span.start_byte
   end
 
   def test_defer_is_still_rejected
