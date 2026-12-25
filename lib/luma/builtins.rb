@@ -39,7 +39,16 @@ module Luma
       # UTF-8テキストを読む(Host::TextFiles)。正の札=成功、負の札=失敗。札で本文・メッセージを1回だけ取り出す。
       "host_read_text" => Spec.new(params: [:String], return_type: :Int, opcode: :HOST_READ),
       "host_take_text" => Spec.new(params: [:Int], return_type: :String, opcode: :HOST_TAKE),
-      "host_error_message" => Spec.new(params: [:Int], return_type: :String, opcode: :HOST_ERROR)
+      "host_error_message" => Spec.new(params: [:Int], return_type: :String, opcode: :HOST_ERROR),
+      # 最小Host ABI(self_hosting.md 6節、ADR 0065・0066。名前は暫定)。0以上が成功、負が失敗で -r が種別コード。
+      # mode は 0=読み、1=書き(作成して切詰め)、2=追記。メッセージとバイト列は取り出し関数で1回だけ取り出す。
+      "host_open" => Spec.new(params: %i[String Int], return_type: :Int, opcode: :FD_OPEN),
+      "host_read" => Spec.new(params: %i[Int Int], return_type: :Int, opcode: :FD_READ),
+      "host_write" => Spec.new(params: %i[Int Bytes], return_type: :Int, opcode: :FD_WRITE),
+      "host_close" => Spec.new(params: [:Int], return_type: :Int, opcode: :FD_CLOSE),
+      "host_args" => Spec.new(params: [], return_type: :"Array[String]", opcode: :HOST_ARGS),
+      "host_take_error_message" => Spec.new(params: [], return_type: :String, opcode: :HOST_TAKE_ERROR),
+      "host_take_bytes" => Spec.new(params: [], return_type: :Bytes, opcode: :HOST_TAKE_BYTES)
     }.freeze
 
     # Hostの状態を使う組込み命令。純粋な `apply` ではなく、VMと評価器がHostの資源表へ渡す。
@@ -52,9 +61,16 @@ module Luma
     # 複数の引数・Option を返す組込み命令(ByteFunctions)。1引数の `apply` ではなく、引数の列で適用する。
     BYTES_OPCODES = ByteFunctions::OPCODES
 
+    # fd操作・引数・取り出し(Host::Fds、ADR 0066)。引数は0〜2個。引数の列で Host::Fds#call に渡す。
+    FD_OPCODES = %i[FD_OPEN FD_READ FD_WRITE FD_CLOSE HOST_ARGS HOST_TAKE_ERROR HOST_TAKE_BYTES].freeze
+
+    # 各命令が取るオペランド(値スタックから取り出す個数)。
+    FD_ARITY = { FD_OPEN: 2, FD_READ: 2, FD_WRITE: 2, FD_CLOSE: 1, HOST_ARGS: 0,
+                 HOST_TAKE_ERROR: 0, HOST_TAKE_BYTES: 0 }.freeze
+
     # VMのデータ命令として実行する組込み命令(TO_Sを含む)。
     VM_OPCODES = (%i[TO_S STR_BYTESIZE STR_SCALARS STR_TO_BYTES BYTES_SIZE BYTES_TO_ARRAY RES_OPEN RES_CLOSE] +
-                  STREAM_OPCODES + BYTES_OPCODES).freeze
+                  STREAM_OPCODES + BYTES_OPCODES + FD_OPCODES).freeze
 
     # `#{expr}` の表示変換を受けられる型。Bytesは含めない(StringとBytesを混同しない)。
     DISPLAYABLE = %i[Int Bool Unit String].freeze

@@ -9,8 +9,9 @@ module Luma
       # opened: [ハンドル, 名前] の列、closed: closeに成功したハンドルを順に並べた列。
       attr_reader :opened, :closed
 
-      def initialize
-        @next = 1
+      # first は最初に振るハンドル。fdの台帳(Host::Fds)は、0・1・2 を標準入出力に空けて 3 から振る(ADR 0066)。
+      def initialize(first: 1)
+        @next = first
         @open = {}
         @opened = []
         @closed = []

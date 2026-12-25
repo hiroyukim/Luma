@@ -27,10 +27,11 @@ module Luma
              luma disasm <program.lbc>
     TEXT
 
-    def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new)
+    def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new, stdin: $stdin)
       @argv = argv.dup
       @stdout = stdout
       @stderr = stderr
+      @stdin = stdin
       @fs = file_system
     end
 

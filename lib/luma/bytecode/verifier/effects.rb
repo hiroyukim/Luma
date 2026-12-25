@@ -5,6 +5,7 @@ require_relative "text_effects"
 require_relative "array_effects"
 require_relative "map_effects"
 require_relative "bytes_effects"
+require_relative "fd_effects"
 require_relative "enum_effects"
 require_relative "block_effects"
 require_relative "value_effects"
@@ -19,6 +20,7 @@ module Luma
         include ArrayEffects
         include MapEffects
         include BytesEffects
+        include FdEffects
         include EnumEffects
         include BlockEffects
         include ValueEffects
@@ -51,6 +53,7 @@ module Luma
           when *ArrayEffects::OPCODES then array_op(index, instruction, stack)
           when *MapEffects::OPCODES then map_op(index, instruction, stack)
           when *BytesEffects::OPCODES then bytes_op(index, instruction, stack)
+          when *FdEffects::OPCODES then fd_op(index, instruction, stack)
           when *EnumEffects::OPCODES then enum_op(index, instruction, stack)
           else arithmetic(index, instruction.opcode, stack)
           end

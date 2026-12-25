@@ -37,7 +37,8 @@ module Luma
 
       def execute(program, trace, gc_stress)
         vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress), console: Host::Console.new(@stdout),
-                    text_files: Host::TextFiles.new(@fs))
+                    text_files: Host::TextFiles.new(@fs),
+                    fds: Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs))
         [vm.run(program), vm.heap]
       end
 

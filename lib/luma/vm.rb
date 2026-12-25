@@ -13,6 +13,7 @@ require_relative "vm/calls"
 require_relative "vm/blocks"
 require_relative "vm/host_ops"
 require_relative "vm/tracing"
+require_relative "vm/arithmetic"
 
 module Luma
   # スタックVM。実行前に必ずVerifierで検証し、不正なバイトコードはCompileError(LUMA-V0xx)で拒否する(trapとは区別する)。
@@ -27,6 +28,7 @@ module Luma
     include Blocks
     include HostOps
     include Tracing
+    include Arithmetic
 
     # baseは呼出し時(引数を取り出した後)の値スタックの深さ。RETURN_UNWINDが、これより上の値を捨てるのに使う。
     # defersは登録済みのdefer(Deferred)の列で、末尾が最後に登録したもの。parkedは、deferの本体の実行中に
@@ -48,17 +50,18 @@ module Luma
 
     # heap を渡すとGCの設定(stressなど)を変えられる。実行ごとに新しいヒープを使うなら省略する。
     # resourcesはHost経由の資源の窓口(ADR 0020)。テストは偽I/Oを注入する。
-    # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。
+    # console・text_filesは標準出力とテキスト読込みの窓口(ADR 0025)。fdsはfd操作・引数の窓口(ADR 0066)。
     # record_historyを真にしたときだけ、各命令後の値スタックの写しをstack_historyに残す(ADR 0053)。
     # 写しは命令数と配列の大きさに比例して時間とメモリを使うので、既定では残さない。--traceは履歴を使わない。
     # 資源の窓口はそれぞれ差し替え対象なので、キーワードで受ける(個別に1行だけ上限を外す)。
     def initialize(trace: nil, heap: nil, resources: Host::Resources.new, console: Host::Console.new, # rubocop:disable Metrics/ParameterLists
-                   text_files: Host::TextFiles.new(Host::FileSystem.new), record_history: false)
+                   text_files: Host::TextFiles.new(Host::FileSystem.new), fds: Host::Fds.new, record_history: false)
       @trace = trace
       @record_history = record_history
       @resources = resources
       @console = console
       @text_files = text_files
+      @fds = fds
       @heap = (heap || Heap.new).tap { |h| h.add_root_source(self) }
     end
 
@@ -141,19 +144,5 @@ module Luma
     end
 
     def push(value) = @stack.push(value)
-
-    def binary(operation)
-      right = @stack.pop
-      left = @stack.pop
-      push(left.public_send(operation, right))
-    end
-
-    def divide(opcode, span)
-      right = @stack.pop
-      left = @stack.pop
-      raise Trap.division_by_zero(span, opcode == :DIV ? "/" : "%") if right.zero?
-
-      push(opcode == :DIV ? IntMath.div(left, right) : IntMath.rem(left, right))
-    end
   end
 end
