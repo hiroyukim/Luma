@@ -1,0 +1,46 @@
+# File 型と書出しバッファ(Issue #61、ADR 0069)。`luma run examples/file/main.lm -- /tmp/luma_demo.txt` で、
+# 3回に分けて書いた文字列をバッファでまとめて書き、読み戻して表示する。ファイルが開けなければ main は Err で終了コード1。
+require "std/io"
+require "std/file"
+
+def fail(e: IoError): Error
+  Std::IO.to_error(e)
+end
+
+def main: Result[Unit, Error]
+  args = host_args()
+  if args.len() < 1
+    puts("usage: luma run examples/file/main.lm -- PATH")
+    Ok(())
+  else
+    path = args[0]
+    out = case Std::File.open(path, 1)
+    in Ok(f)
+      f
+    in Err(e)
+      return Err(fail(e))
+    end
+    w = Std::File.buffered(out, 16)
+    w.write(to_bytes("hello, "))
+    w.write(to_bytes("buffered "))
+    w.write(to_bytes("world\n"))
+    puts("pending before close: #{Std::File.pending(w)}")
+    w.close()
+    back = case Std::File.open(path, 0)
+    in Ok(f)
+      f
+    in Err(e)
+      return Err(fail(e))
+    end
+    text = case Std::File.read_all(back)
+    in Ok(b)
+      b
+    in Err(e)
+      Std::File.close_quietly(back)
+      return Err(fail(e))
+    end
+    Std::File.close_quietly(back)
+    puts("read back #{byte_length(text)} bytes")
+    Ok(())
+  end
+end

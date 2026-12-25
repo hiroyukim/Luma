@@ -1,0 +1,295 @@
+# Std::File(SH1の最初の単位。ADR 0065・0066・0069、暫定): Host の fd 操作(host_open など)の上に、File 型と、
+# 読み書きの論理処理(read_all・write_all・close_quietly)と、書出しのバッファ(BufWriter)をLumaで書く。
+# Host は低水準の fd 操作だけを持つ。種別コードから IoKind への対応、Result の組立て、部分read/writeの反復、
+# 進捗0の WriteZero、バッファは、すべてここ(Luma)にある。
+#
+# 型パラメータ制約(#36)が無く Reader/Writer を型として受けられないので、read_all などは具体型 File 専用
+# (#36 の後に、任意の Reader/Writer を受ける形へ置き換える。stdlib/memio.lm の Std::Mem と同じ事情)。
+# 構造体のフィールドは再代入できないので、可変な状態は Array[Int] に持つ(配列は共有される)。
+require "std/error"
+require "std/io"
+require "std/bytes"
+
+# fd と、状態 state = [閉じたか(0/1)]。File.new(fd: ..., state: [...]) は Std::File.open の中で作る。
+struct File
+  fd: Int
+  state: Array[Int]
+end
+
+# 書出しのバッファ。buf に capacity バイトまで溜め、溜まりきる前に File へ流す。Host はバッファしない。
+struct BufWriter
+  file: File
+  capacity: Int
+  buf: Array[Int]
+end
+
+# write_all の進み具合: 届いたバイト数 done と、失敗(あれば)。
+struct Progress
+  done: Int
+  failure: Option[IoError]
+end
+
+impl Reader for File
+  def read(max: Int): Result[Option[Bytes], IoError]
+    if self.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "file already closed"))
+    elsif max <= 0
+      Err(IoError.new(kind: InvalidInput, message: "read: max must be positive"))
+    else
+      n = host_read(self.fd, max)
+      if n < 0
+        Err(Std::File.io_error(n))
+      elsif n == 0
+        Ok(None)
+      else
+        Ok(Some(host_take_bytes()))
+      end
+    end
+  end
+end
+
+impl Writer for File
+  def write(bytes: Bytes): Result[Int, IoError]
+    if self.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "file already closed"))
+    else
+      n = host_write(self.fd, bytes)
+      if n < 0
+        Err(Std::File.io_error(n))
+      else
+        Ok(n)
+      end
+    end
+  end
+end
+
+# 2回目以降は Err(Closed)。Host の close が失敗しても、File は閉じたものとして扱う(fd は戻らない)。
+impl Closer for File
+  def close(): Result[Unit, IoError]
+    if self.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "file already closed"))
+    else
+      self.state.set(0, 1)
+      r = host_close(self.fd)
+      if r < 0
+        Err(Std::File.io_error(r))
+      else
+        Ok(())
+      end
+    end
+  end
+end
+
+# バッファに溜めて書く。capacity を超える分は先に流す(順序は保つ)。流す途中で失敗したら、その失敗を返し、
+# 今回の bytes は受け付けない(溜めない・書かない)。capacity 以上の大きさの bytes は、溜めずに直接書く。
+impl Writer for BufWriter
+  def write(bytes: Bytes): Result[Int, IoError]
+    if self.file.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "file already closed"))
+    else
+      n = byte_length(bytes)
+      failure: Option[IoError] = None
+      if self.buf.len() + n > self.capacity
+        failure = Std::File.flush_failure(self)
+      end
+      case failure
+      in Some(e)
+        Err(e)
+      in None
+        if n >= self.capacity
+          case Std::File.write_all(self.file, bytes)
+          in Ok(_)
+            Ok(n)
+          in Err(e)
+            Err(e)
+          end
+        else
+          i = 0
+          while i < n
+            self.buf.push(bytes_get(bytes, i))
+            i = i + 1
+          end
+          Ok(n)
+        end
+      end
+    end
+  end
+end
+
+# 流して(失敗しても)File を閉じる。流す失敗があればそれを、なければ close の結果を返す。2回目は Err(Closed)。
+impl Closer for BufWriter
+  def close(): Result[Unit, IoError]
+    if self.file.state[0] == 1
+      Err(IoError.new(kind: Closed, message: "file already closed"))
+    else
+      failure = Std::File.flush_failure(self)
+      closed = self.file.close()
+      case failure
+      in Some(e)
+        Err(e)
+      in None
+        closed
+      end
+    end
+  end
+end
+
+module Std::File
+  # Host の種別コード(1〜8、IoKind の順序。ADR 0065)から IoKind へ。範囲外は Other。
+  # Host が返すのは 1・2・3・7・8 だけで、4・5・6 は Luma 側が作る種別だが、対応表は全体を持つ。
+  def kind_of_code(code: Int): IoKind
+    if code == 1
+      NotFound
+    elsif code == 2
+      PermissionDenied
+    elsif code == 3
+      InvalidInput
+    elsif code == 4
+      InvalidData
+    elsif code == 5
+      UnexpectedEof
+    elsif code == 6
+      WriteZero
+    elsif code == 7
+      Closed
+    else
+      Other
+    end
+  end
+
+  # Host の負の戻り値(-r)から IoError を作る。メッセージは、失敗の直後に取り出す(ADR 0065)。
+  def io_error(result: Int): IoError
+    IoError.new(kind: kind_of_code(0 - result), message: host_take_error_message())
+  end
+
+  # mode: 0=読み、1=書き(作成して切り詰め)、2=追記。失敗は Err(IoError)。
+  def open(path: String, mode: Int): Result[File, IoError]
+    fd = host_open(path, mode)
+    if fd < 0
+      Err(io_error(fd))
+    else
+      Ok(File.new(fd: fd, state: [0]))
+    end
+  end
+
+  # 進捗0(長さが正の入力に0を返す)は WriteZero にして、反復しない。write の失敗はそのまま。
+  # 届いた分(done)は、失敗しても Progress に残る。
+  def drive(f: File, bytes: Bytes): Progress
+    done = 0
+    total = byte_length(bytes)
+    failure: Option[IoError] = None
+    failed = false
+    while failed == false && done < total
+      case f.write(bytes_slice(bytes, done, total - done))
+      in Ok(n)
+        if n <= 0
+          failure = Some(IoError.new(kind: WriteZero, message: "write made no progress"))
+          failed = true
+        else
+          done = done + n
+        end
+      in Err(e)
+        failure = Some(e)
+        failed = true
+      end
+    end
+    Progress.new(done: done, failure: failure)
+  end
+
+  # 長さ0の入力は write を呼ばずに成功する(ADR 0064 判断4と同じ)。
+  def write_all(f: File, bytes: Bytes): Result[Unit, IoError]
+    p = drive(f, bytes)
+    case p.failure
+    in Some(e)
+      Err(e)
+    in None
+      Ok(())
+    end
+  end
+
+  # EOF まで反復して読み切る。失敗は(それまでに得たバイトを捨てて)Err で返す。
+  def read_all(f: File): Result[Bytes, IoError]
+    acc: Array[Int] = []
+    failure: Option[IoError] = None
+    done = false
+    while done == false
+      case f.read(4096)
+      in Ok(o)
+        case o
+        in Some(b)
+          i = 0
+          while i < byte_length(b)
+            acc.push(bytes_get(b, i))
+            i = i + 1
+          end
+        in None
+          done = true
+        end
+      in Err(e)
+        failure = Some(e)
+        done = true
+      end
+    end
+    case failure
+    in Some(e)
+      Err(e)
+    in None
+      Ok(bytes_from_array(acc))
+    end
+  end
+
+  # close の失敗を捨てる(名前で示す)。defer の本体はUnitで try を使えないので、defer ではこちらを使う。
+  def close_quietly(f: File): Unit
+    case f.close()
+    in Ok(_)
+      ()
+    in Err(_)
+      ()
+    end
+  end
+
+  # f を包む書出しバッファ。capacity が1未満なら1にする(0バイトのバッファは意味がないため)。
+  def buffered(f: File, capacity: Int): BufWriter
+    cap = capacity
+    if cap < 1
+      cap = 1
+    end
+    buf: Array[Int] = []
+    BufWriter.new(file: f, capacity: cap, buf: buf)
+  end
+
+  # まだ File へ流していないバイト数。
+  def pending(w: BufWriter): Int
+    w.buf.len()
+  end
+
+  # 溜めたバイトを File へ書く。失敗しても、届いた分だけをバッファから除き、残りは保つ(次の flush で再び試せる)。
+  def flush_failure(w: BufWriter): Option[IoError]
+    total = w.buf.len()
+    p = drive(w.file, bytes_from_array(w.buf))
+    rest: Array[Int] = []
+    i = p.done
+    while i < total
+      rest.push(w.buf[i])
+      i = i + 1
+    end
+    while w.buf.len() > 0
+      w.buf.pop()
+    end
+    i = 0
+    while i < rest.len()
+      w.buf.push(rest[i])
+      i = i + 1
+    end
+    p.failure
+  end
+
+  def flush(w: BufWriter): Result[Unit, IoError]
+    case flush_failure(w)
+    in Some(e)
+      Err(e)
+    in None
+      Ok(())
+    end
+  end
+end
