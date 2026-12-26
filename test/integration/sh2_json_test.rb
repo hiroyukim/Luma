@@ -19,6 +19,8 @@ class SH2JsonTest < Minitest::Test
   def assert_matches_c0(values)
     assert_equal c0_legacy(values), run_luma_pretty(values, "legacy"), "legacy"
     assert_equal c0_compact(values), run_luma_pretty(values, "compact"), "compact"
+    # ADR 0078 決定1: 既定(引数なしの pretty)は新形式(compact_empty = true)。旧形式は既定にしない。
+    assert_equal c0_compact(values), run_luma_pretty(values, "default"), "default"
   end
 
   def test_c0_json_version_assumption
@@ -71,6 +73,12 @@ class SH2JsonTest < Minitest::Test
   def test_trailing_newline_is_single_line_feed
     out = run_luma_pretty([[1], "x"], "compact")
     assert_equal "[\n  1\n]\n\"x\"\n".b, out
+  end
+
+  # ADR 0078 決定1: 既定は `[]`・`{}`。
+  def test_default_is_compact_empty
+    assert_equal "{\n  \"a\": [],\n  \"b\": {}\n}\n".b, run_luma_pretty([{ "a" => [], "b" => {} }], "default")
+    assert_equal "[]\n".b, run_luma_pretty([[]], "default")
   end
 
   # 書式の固定例(ADR 0075): 2空白の字下げ、`"key": value`、旧形式と新形式の空コンテナ。
