@@ -1,8 +1,8 @@
 # C1 の CLI(C0の lib/luma/cli.rb に対応。SH2、Issue #62)。引数は host_args() で受け取り、`run` が「C0なら返すはずの
 # 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
 # main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
-# tokens は Lexer(lexer.lm、Issue #65)で C0 と同じ出力を返す。ast は引数とソースの読込みまで。Parser は後続の Issue なので、
-# 「未対応」と明示して非0を返す。
+# tokens は Lexer(lexer.lm、Issue #65)、ast は Lexer と Parser 前半(parser.lm・ast_print.lm、Issue #66)で C0 と同じ出力を返す。
+# Parser 前半の範囲外の構文(struct・enum・case・do ブロック等)は、「未対応」と明示して非0を返す(成功を装わない)。
 require "std/error"
 require "std/bytes"
 require "std/file"
@@ -10,6 +10,8 @@ require "source"
 require "out"
 require "lexer"
 require "token_print"
+require "parser"
+require "ast_print"
 require "diagnostic"
 
 module Luma::Cli
@@ -140,6 +142,31 @@ module Luma::Cli
     end
   end
 
+  # ast: C0 と同じく、Lexer → Parser の順。字句・構文エラーは診断を stderr へ(終了コード2)。範囲外の構文は、Parser が出す
+  # 内部の目印(code `C1-UNSUPPORTED`)を、成功を装わない「未対応」の表示にする。
+  def run_ast(src: Source, json: Bool): Int
+    case Luma::Lexer.tokenize(src)
+    in LexFail(d)
+      report_diagnostic(d, src)
+    in LexOk(tokens)
+      case Luma::Parser.parse(tokens)
+      in Ok(ast)
+        if json
+          Luma::AstPrint.print_json(src, ast)
+        else
+          Luma::AstPrint.print_text(ast)
+        end
+        0
+      in Err(d)
+        if same(d.code, "C1-UNSUPPORTED")
+          unsupported("ast", d.message)
+        else
+          report_diagnostic(d, src)
+        end
+      end
+    end
+  end
+
   def has_json(args: Array[String]): Bool
     found = false
     i = 1
@@ -162,7 +189,7 @@ module Luma::Cli
         if same(command, "tokens")
           run_tokens(src, has_json(args))
         else
-          unsupported(command, "Parser は SH2 の後続Issue(#66 以降)で実装する")
+          run_ast(src, has_json(args))
         end
       in None
         2

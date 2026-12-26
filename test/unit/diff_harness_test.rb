@@ -95,6 +95,73 @@ class DiffHarnessTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
     refute H.compare(inputs("a.lm"), c0: same, c1: same, modes: []).ok?
   end
 
+  # --- 範囲外(Issue #66、ADR 0083): Parser 前半の範囲外の入力は、C1 が未対応と明示して非0なら「範囲外」。合格を妨げない ---
+
+  def scoped(name, scope) = H::Input.new(name: name, path: "/fake/#{name}", kind: :example, scope: scope)
+
+  # a.lm だけを未対応にする C1。
+  def refuses_a = ->(args, path) { path.end_with?("a.lm") ? unsupported_c1.call(args, path) : same.call(args, path) }
+
+  def test_out_of_scope_input_with_explicit_refusal_is_counted_and_passes
+    report = H.compare([scoped("a.lm", :out)], c0: same, c1: unsupported_c1, modes: [["ast"]])
+    assert_equal [1, 0], [report.count(:out_of_scope), report.count(:unsupported)]
+    # 一致が1件も無いと合格にしない(何も移植していないのに緑にしない)。
+    refute report.ok?
+    both = H.compare([scoped("a.lm", :out), scoped("b.lm", :in)], c0: same, c1: refuses_a, modes: [["ast"]])
+    assert_equal [1, 1], [both.count(:out_of_scope), both.count(:match)]
+    assert both.ok?, both.to_s
+  end
+
+  # 範囲内の入力に未対応が出れば、これまでどおり「未対応」で不合格。
+  def test_in_scope_input_refusal_is_still_unsupported
+    report = H.compare([scoped("a.lm", :in)], c0: same, c1: unsupported_c1, modes: [["ast"]])
+    assert_equal 1, report.count(:unsupported)
+    refute report.ok?
+  end
+
+  # 範囲外でも、「未対応」と言いながら成功を装う(stdout がある、終了コード0)なら不一致。
+  def test_out_of_scope_refusal_that_pretends_success_is_a_mismatch
+    fake_ok = ->(_a, _p) { ["Program()\n", "luma: 未対応です\n", 0] }
+    report = H.compare([scoped("a.lm", :out)], c0: same, c1: fake_ok, modes: [["ast"]])
+    assert_equal 1, report.count(:mismatch)
+    refute report.ok?
+  end
+
+  # 範囲外の入力でも、C1 が C0 と完全に一致するなら「一致」(範囲外は許容であって、強制ではない)。
+  def test_out_of_scope_input_that_matches_is_a_match
+    report = H.compare([scoped("a.lm", :out)], c0: same, c1: same, modes: [["ast"]])
+    assert_equal 1, report.count(:match)
+  end
+
+  # scope_of: 文字列・コメントの中のキーワードは数えない。字句の単位で範囲外の構文を見分ける。
+  def test_scope_of_ignores_strings_and_comments
+    assert_equal :in, H::Corpus.scope_of("# struct enum\nx = \"case do ::\"\n")
+    assert_equal :in, H::Corpus.scope_of("def f: Int\n  1\nend\n")
+    %w[struct enum module require interface impl case defer do].each do |kw|
+      assert_equal :out, H::Corpus.scope_of("#{kw} x\n"), kw
+    end
+    assert_equal :out, H::Corpus.scope_of("A::b(1)\n")
+    assert_equal :out, H::Corpus.scope_of("p = P.new(x: 1)\n")
+    assert_equal :in, H::Corpus.scope_of("sdo = 1\nundo(2)\n") # 識別子の一部は数えない
+  end
+
+  def test_parser_corpus_labels_unsupported_inputs_out_and_edges_in
+    corpus = H::Corpus.parser(root: ROOT)
+    unsupported = corpus.select { |i| i.kind == :parser_unsupported }
+    assert(unsupported.all? { |i| i.scope == :out })
+    assert(corpus.select { |i| i.kind == :parser_edge }.all? { |i| i.scope == :in })
+    assert_operator unsupported.size, :>=, 10
+    # examples の範囲内・範囲外は、中身から決まる(arithmetic は範囲内、enums は範囲外)。
+    scopes = corpus.select { |i| i.kind == :example }.to_h { |i| [i.name, i.scope] }
+    assert_equal %i[in out], scopes.values_at("examples/arithmetic.lm", "examples/enums.lm")
+  end
+
+  def test_out_of_scope_is_not_listed_as_a_problem_in_the_report_text
+    report = H.compare([scoped("a.lm", :out), scoped("b.lm", :in)], c0: same, c1: refuses_a, modes: [["ast"]])
+    assert_includes report.to_s, "範囲外 1"
+    refute_includes report.to_s, "[範囲外]"
+  end
+
   # --- 読込み失敗 ---
 
   # 入力が読めない(C0もC1も `luma: cannot read`)なら、一致していても比較できていないので読込み失敗。

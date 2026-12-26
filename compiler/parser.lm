@@ -1,0 +1,962 @@
+# Parser 前半(C0 の lib/luma/parser.rb・parser/{cursor,expressions,primaries,statements,definitions,arrays,type_applications}.rb に対応。
+# SH2、Issue #66、ADR 0083、暫定)。式・文・def・if/while・型注釈・配列・try・呼出し・型適用・メソッド呼出し・添字・フィールド参照まで。
+# 優先順位は || < && < 等値 < 順序比較 < 加減 < 乗除 < 単項 < 後置 < primary(ADR 0005)。等値・順序比較は非結合(P007)。
+# NEWLINE の継続判定は文脈で行う: 括弧内と二項演算子・代入・`,` 直後の改行は読み飛ばし、if/while/def の本体の中では括弧の継続を解除する。
+#
+# 範囲外(次の Issue): struct・enum・module・require・interface・impl の定義、case/in、defer、do ブロック、修飾名(A::b)、構造体の
+# 生成(P.new(...))。出会ったら、診断 code `C1-UNSUPPORTED`(利用者には表示しない内部の目印。cli.lm が「未対応」と明示して終了コード2)を返す。
+# 範囲外の構文より前に C0 が構文エラーにする入力は、同じ位置で C0 と同じ診断になる(読む順序が C0 と同じ)。
+#
+# 状態の持ち方(構造体のフィールド書込みを使わない。self_hosting.md 10節の1・#33は未決。ADR 0077 の Lexer の方式):
+#   - 読み進める位置と括弧の深さは、PState の中の Array[Int](reg[0] = 位置、reg[1] = 括弧の深さ)。フィールドそのものは差し替えず、
+#     中身だけを `set` で変える(C0 の @pos・@paren_depth に当たる)。
+#   - トークンは読むだけ(tokens)。比較のため、種別の番号を1回だけ求めた配列 codes を持つ(列挙型どうしは `==` で比べられない)。
+#   - エラーは `Result[…, Diagnostic]` と `try(expr)` で伝える(C0 の `raise CompileError` に当たる)。Err は最初の診断で、以後の読みは打ち切る。
+#   - ノードは不変の値として作り、返す。`in_body`(括弧の継続を解除して読む)は、深さを保存・0にして読み、戻す小さな関数で書く。
+require "std/bytes"
+require "span"
+require "token"
+require "diagnostic"
+require "inspect"
+require "ast"
+
+struct PState
+  tokens: Array[Token]
+  codes: Array[Int]
+  reg: Array[Int]
+end
+
+# if の else 側: 腕(あれば)と、`end`(または入れ子の elsif の最後)の Span。
+struct ElseParts
+  branch: Option[Node]
+  last: Span
+end
+
+module Luma::Parser
+  # --- 入口 ---
+
+  # 先頭が def ならトップレベルは def の列(ADR 0009)。そうでなければ M1〜M3 と同じ単一の式。
+  def parse(tokens: Array[Token]): Result[Node, Diagnostic]
+    codes: Array[Int] = []
+    i = 0
+    while i < tokens.len()
+      codes.push(Luma::Token.code(tokens[i].type))
+      i = i + 1
+    end
+    reg: Array[Int] = [0, 0]
+    st = PState.new(tokens: tokens, codes: codes, reg: reg)
+    skip_separators(st)
+    items = try(parse_items(st))
+    Ok(NProgram(items, join(sp(items[0]), sp(items[items.len() - 1]))))
+  end
+
+  def parse_items(st: PState): Result[Array[Node], Diagnostic]
+    if is_top_level(peek_code(st))
+      parse_definitions(st)
+    else
+      parse_single_expression(st)
+    end
+  end
+
+  def parse_single_expression(st: PState): Result[Array[Node], Diagnostic]
+    expr = try(parse_expression(st))
+    skip_separators(st)
+    t = peek(st)
+    if peek_code(st) != Luma::Token.code(TkEof)
+      return Err(error("LUMA-P003", "unexpected #{describe(t)} after expression", t))
+    end
+    items: Array[Node] = [expr]
+    Ok(items)
+  end
+
+  # トップレベルは def を任意の数だけ並べられる(ADR 0013・0018)。def 以外の定義は範囲外。
+  def parse_definitions(st: PState): Result[Array[Node], Diagnostic]
+    items: Array[Node] = []
+    while is_top_level(peek_code(st))
+      item = try(parse_definition(st))
+      items.push(item)
+      try(require_separator_or_eof(st, "after 'end'"))
+      skip_separators(st)
+    end
+    t = peek(st)
+    if peek_code(st) == Luma::Token.code(TkEof)
+      Ok(items)
+    else
+      Err(error("LUMA-P006", "only 'def', 'struct', 'enum', 'module', 'interface', 'impl' or 'require' is allowed at top level after a definition, found #{describe(t)}", t))
+    end
+  end
+
+  def parse_definition(st: PState): Result[Node, Diagnostic]
+    t = peek(st)
+    if peek_code(st) == Luma::Token.code(TkDef)
+      parse_def(st)
+    else
+      Err(unsupported(t, "トップレベルの '#{t.lexeme}' の定義は Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+  end
+
+  # --- 状態(位置・括弧の深さ)と診断 ---
+
+  def pos(st: PState): Int
+    st.reg[0]
+  end
+
+  def depth(st: PState): Int
+    st.reg[1]
+  end
+
+  def set_pos(st: PState, p: Int): Unit
+    st.reg.set(0, p)
+  end
+
+  def set_depth(st: PState, d: Int): Unit
+    st.reg.set(1, d)
+  end
+
+  def sp(n: Node): Span
+    Luma::Ast.span_of(n)
+  end
+
+  def join(a: Span, b: Span): Span
+    Luma::Ast.join(a, b)
+  end
+
+  def error(code: String, message: String, t: Token): Diagnostic
+    Luma::Diagnostic.make(code, message, Some(t.span))
+  end
+
+  # 範囲外の構文。診断 code `C1-UNSUPPORTED` は利用者に表示しない目印(cli.lm が「未対応」と明示して終了コード2)。
+  def unsupported(t: Token, what: String): Diagnostic
+    Luma::Diagnostic.make("C1-UNSUPPORTED", what, Some(t.span))
+  end
+
+  # C0 の `describe`: EOF は `end of input`、他は `種別 "元のテキスト"`(Ruby の inspect と同じ表示)。
+  def describe(t: Token): String
+    if Luma::Token.code(t.type) == Luma::Token.code(TkEof)
+      "end of input"
+    else
+      "#{Luma::Token.name(t.type)} #{Luma::Inspect.string(t.lexeme)}"
+    end
+  end
+
+  # --- トークンの読み進め(括弧内の NEWLINE は存在しないものとして扱う) ---
+
+  # 括弧の中(深さ > 0)なら、NEWLINE を読み飛ばす。
+  def skip_nested_newlines(st: PState): Unit
+    if depth(st) > 0
+      skip_newlines(st)
+    end
+  end
+
+  def skip_newlines(st: PState): Unit
+    i = pos(st)
+    nl = Luma::Token.code(TkNewline)
+    while st.codes[i] == nl
+      i = i + 1
+    end
+    set_pos(st, i)
+  end
+
+  def skip_separators(st: PState): Unit
+    i = pos(st)
+    while is_separator(st.codes[i])
+      i = i + 1
+    end
+    set_pos(st, i)
+  end
+
+  def peek(st: PState): Token
+    skip_nested_newlines(st)
+    st.tokens[pos(st)]
+  end
+
+  def peek_code(st: PState): Int
+    skip_nested_newlines(st)
+    st.codes[pos(st)]
+  end
+
+  # 次のトークンを返して進む。EOF では進まない。
+  def advance(st: PState): Token
+    t = peek(st)
+    if peek_code(st) != Luma::Token.code(TkEof)
+      set_pos(st, pos(st) + 1)
+    end
+    t
+  end
+
+  def at(st: PState, want: TokenType): Bool
+    peek_code(st) == Luma::Token.code(want)
+  end
+
+  # 括弧・NEWLINE の規則を通さず、現在の位置から offset 先のトークンを見る(C0 の `@tokens[@pos + n]`)。
+  def raw_is(st: PState, offset: Int, want: TokenType): Bool
+    st.codes[pos(st) + offset] == Luma::Token.code(want)
+  end
+
+  def accept(st: PState, want: TokenType): Bool
+    if at(st, want)
+      advance(st)
+      true
+    else
+      false
+    end
+  end
+
+  def is_separator(c: Int): Bool
+    c == Luma::Token.code(TkNewline) || c == Luma::Token.code(TkSemicolon)
+  end
+
+  # 本体は end/else/elsif/in/EOF で終わる(終端トークン自体は消費しない)。
+  def is_body_end(c: Int): Bool
+    c == Luma::Token.code(TkEnd) || c == Luma::Token.code(TkElse) || c == Luma::Token.code(TkElsif) ||
+      c == Luma::Token.code(TkIn) || c == Luma::Token.code(TkEof)
+  end
+
+  def is_top_level(c: Int): Bool
+    c == Luma::Token.code(TkDef) || c == Luma::Token.code(TkStruct) || c == Luma::Token.code(TkEnum) ||
+      c == Luma::Token.code(TkModule) || c == Luma::Token.code(TkRequire) || c == Luma::Token.code(TkInterface) ||
+      c == Luma::Token.code(TkImpl)
+  end
+
+  def expect(st: PState, want: TokenType, what: String): Result[Token, Diagnostic]
+    t = peek(st)
+    if peek_code(st) != Luma::Token.code(want)
+      return Err(error("LUMA-P005", "expected #{what} but found #{describe(t)}", t))
+    end
+    Ok(advance(st))
+  end
+
+  # 開き括弧の後に増やした深さを戻し、閉じ括弧 `)` を消費して返す。
+  def close_paren(st: PState, what: String): Result[Token, Diagnostic]
+    close = peek(st)
+    if peek_code(st) != Luma::Token.code(TkRParen)
+      return Err(error("LUMA-P002", "expected ')' to close #{what} but found #{describe(close)}", close))
+    end
+    set_depth(st, depth(st) - 1)
+    Ok(advance(st))
+  end
+
+  # `[` の後に増やした深さを戻し、閉じ括弧 `]` を消費して返す(ADR 0017)。
+  def close_bracket(st: PState, what: String): Result[Token, Diagnostic]
+    close = peek(st)
+    if peek_code(st) != Luma::Token.code(TkRBracket)
+      return Err(error("LUMA-P002", "expected ']' to close #{what} but found #{describe(close)}", close))
+    end
+    set_depth(st, depth(st) - 1)
+    Ok(advance(st))
+  end
+
+  def expect_end(st: PState, what: String, keyword: Token): Result[Token, Diagnostic]
+    t = peek(st)
+    if peek_code(st) != Luma::Token.code(TkEnd)
+      return Err(error("LUMA-P004", "expected 'end' to close #{what} at byte #{keyword.span.start_byte} but found #{describe(t)}", t))
+    end
+    Ok(advance(st))
+  end
+
+  def require_separator(st: PState, place: String): Result[Unit, Diagnostic]
+    t = peek(st)
+    if is_separator(peek_code(st))
+      Ok(())
+    else
+      Err(error("LUMA-P005", "expected newline or ';' #{place} but found #{describe(t)}", t))
+    end
+  end
+
+  def require_separator_or_eof(st: PState, place: String): Result[Unit, Diagnostic]
+    if at(st, TkEof)
+      Ok(())
+    else
+      require_separator(st, place)
+    end
+  end
+
+  # --- 式(ADR 0005)。level: 0 = ||、1 = &&、2 = 等値、3 = 順序比較、4 = 加減、5 = 乗除、6 = 単項 ---
+
+  def parse_expression(st: PState): Result[Node, Diagnostic]
+    parse_level(st, 0)
+  end
+
+  # 1つの水準を、左結合の畳み込みで読む。二項演算子の直後の改行は継続。等値・順序比較は非結合(ADR 0005): 1つ目の演算子の後に
+  # 同じ水準の演算子が続いたら構文エラー(P007)。左結合と非結合を1つの関数にまとめるのは、再帰の深さ(VM の呼出し深さは 1000 まで)を
+  # 節約するため(括弧の入れ子1段あたりの呼出しが、水準の数だけ減る)。
+  def parse_level(st: PState, level: Int): Result[Node, Diagnostic]
+    if level == 6
+      return parse_unary(st)
+    end
+    left = try(parse_level(st, level + 1))
+    non_associative = level == 2 || level == 3
+    more = true
+    while more
+      case binop(level, peek_code(st))
+      in Some(op)
+        advance(st)
+        skip_newlines(st)
+        right = try(parse_level(st, level + 1))
+        left = NBinary(op, left, right, join(sp(left), sp(right)))
+        if non_associative
+          more = false
+          chained = peek(st)
+          case binop(level, peek_code(st))
+          in Some(_)
+            return Err(error("LUMA-P007", "comparison operators do not chain; add parentheses", chained))
+          in None
+            ()
+          end
+        end
+      in None
+        more = false
+      end
+    end
+    Ok(left)
+  end
+
+  # その水準の二項演算子(なければ None)。
+  def binop(level: Int, code: Int): Option[BinOp]
+    if level == 0
+      if code == Luma::Token.code(TkOrOr)
+        return Some(OpOr)
+      end
+    elsif level == 1
+      if code == Luma::Token.code(TkAndAnd)
+        return Some(OpAnd)
+      end
+    elsif level == 2
+      if code == Luma::Token.code(TkEq)
+        return Some(OpEq)
+      elsif code == Luma::Token.code(TkNe)
+        return Some(OpNe)
+      end
+    elsif level == 3
+      if code == Luma::Token.code(TkLt)
+        return Some(OpLt)
+      elsif code == Luma::Token.code(TkLe)
+        return Some(OpLe)
+      elsif code == Luma::Token.code(TkGt)
+        return Some(OpGt)
+      elsif code == Luma::Token.code(TkGe)
+        return Some(OpGe)
+      end
+    elsif level == 4
+      if code == Luma::Token.code(TkPlus)
+        return Some(OpAdd)
+      elsif code == Luma::Token.code(TkMinus)
+        return Some(OpSub)
+      end
+    else
+      if code == Luma::Token.code(TkStar)
+        return Some(OpMul)
+      elsif code == Luma::Token.code(TkSlash)
+        return Some(OpDiv)
+      elsif code == Luma::Token.code(TkPercent)
+        return Some(OpRem)
+      end
+    end
+    None
+  end
+
+  def parse_unary(st: PState): Result[Node, Diagnostic]
+    t = peek(st)
+    c = peek_code(st)
+    if c == Luma::Token.code(TkMinus) || c == Luma::Token.code(TkPlus)
+      advance(st)
+      operand = try(parse_unary(st))
+      if c == Luma::Token.code(TkMinus)
+        Ok(NUnary(OpNeg, operand, join(t.span, sp(operand))))
+      else
+        Ok(NUnary(OpPos, operand, join(t.span, sp(operand))))
+      end
+    else
+      parse_postfix(st)
+    end
+  end
+
+  # 後置のフィールド参照 `expr.name`、メソッド呼出し `expr.name(args)`、添字 `expr[index]`。左結合で、単項より強く結びつく(ADR 0013・0016・0017)。
+  def parse_postfix(st: PState): Result[Node, Diagnostic]
+    node = try(parse_primary(st))
+    more = true
+    while more
+      if at(st, TkDot)
+        node = try(parse_member(st, node))
+      elsif at(st, TkLBracket)
+        node = try(parse_index(st, node))
+      else
+        more = false
+      end
+    end
+    Ok(node)
+  end
+
+  # `.name` の直後(同じ行)に `(` があればメソッド呼出し、`do` があればブロック付き(範囲外)、どちらも無ければフィールド参照。
+  def parse_member(st: PState, object: Node): Result[Node, Diagnostic]
+    advance(st)
+    name = try(expect(st, TkIdentifier, "field name after '.'"))
+    if raw_is(st, 0, TkLParen)
+      return parse_method_call(st, object, name)
+    end
+    if raw_is(st, 0, TkDo)
+      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+    Ok(NFieldGet(object, name.lexeme, join(sp(object), name.span)))
+  end
+
+  def parse_method_call(st: PState, object: Node, name: Token): Result[Node, Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    args = try(parse_arguments(st))
+    close = try(close_paren(st, "method call"))
+    if raw_is(st, 0, TkDo)
+      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+    Ok(NMethodCall(object, name.lexeme, args, join(sp(object), close.span)))
+  end
+
+  # 開き括弧の直後から、`)` の手前まで。カンマ区切り(末尾のカンマは許さない)。
+  def parse_arguments(st: PState): Result[Array[Node], Diagnostic]
+    args: Array[Node] = []
+    if at(st, TkRParen) == false
+      first = try(parse_expression(st))
+      args.push(first)
+      while accept(st, TkComma)
+        more = try(parse_expression(st))
+        args.push(more)
+      end
+    end
+    Ok(args)
+  end
+
+  # Parser は Index として読み、添字か型適用かは型検査が名前解決で決める(ADR 0016)。
+  def parse_index(st: PState, object: Node): Result[Node, Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    index = try(parse_expression(st))
+    close = try(close_bracket(st, "index"))
+    Ok(NIndex(object, index, join(sp(object), close.span)))
+  end
+
+  # --- primary ---
+
+  def parse_primary(st: PState): Result[Node, Diagnostic]
+    t = peek(st)
+    c = peek_code(st)
+    if c == Luma::Token.code(TkInteger)
+      advance(st)
+      Ok(NInt(parse_int(t.lexeme), t.span))
+    elsif c == Luma::Token.code(TkTrueLiteral)
+      advance(st)
+      Ok(NBool(true, t.span))
+    elsif c == Luma::Token.code(TkFalseLiteral)
+      advance(st)
+      Ok(NBool(false, t.span))
+    elsif c == Luma::Token.code(TkStringBegin)
+      parse_string(st)
+    elsif c == Luma::Token.code(TkIdentifier)
+      parse_name(st)
+    elsif c == Luma::Token.code(TkIf)
+      parse_if_isolated(st)
+    elsif c == Luma::Token.code(TkLParen)
+      parse_group(st)
+    elsif c == Luma::Token.code(TkLBracket)
+      parse_array_literal(st)
+    elsif c == Luma::Token.code(TkTry)
+      parse_try(st)
+    elsif c == Luma::Token.code(TkCase)
+      Err(unsupported(t, "case/in は Parser 後半(SH2 の次の Issue)で実装する"))
+    else
+      Err(error("LUMA-P001", "expected expression but found #{describe(t)}", t))
+    end
+  end
+
+  # 10進の整数(任意精度)。
+  def parse_int(s: String): Int
+    b = to_bytes(s)
+    n = byte_length(b)
+    v = 0
+    i = 0
+    while i < n
+      v = v * 10 + (bytes_get(b, i) - 48)
+      i = i + 1
+    end
+    v
+  end
+
+  # `try(expr)`(ADR 0019)。括弧は必須。`?` を伝播演算子にはしない(設計書3.6)。
+  def parse_try(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    try(expect(st, TkLParen, "'(' after 'try'"))
+    set_depth(st, depth(st) + 1)
+    operand = try(parse_expression(st))
+    close = try(close_paren(st, "'try'"))
+    Ok(NTry(operand, join(keyword.span, close.span)))
+  end
+
+  # 文字列リテラル。補間のないものは NStr、あるものはテキストと式の並びの NInterp(ADR 0012)。
+  def parse_string(st: PState): Result[Node, Diagnostic]
+    open = advance(st)
+    parts: Array[Node] = []
+    interpolated = false
+    while at(st, TkStringEnd) == false
+      t = advance(st)
+      if Luma::Token.code(t.type) == Luma::Token.code(TkStringText)
+        parts.push(decode_text(t))
+      else
+        interpolated = true
+        e = try(parse_interpolation(st))
+        parts.push(e)
+      end
+    end
+    close = advance(st)
+    s = join(open.span, close.span)
+    if interpolated
+      Ok(NInterp(parts, s))
+    else
+      # 補間が無ければテキストは高々1個(Lexer が連続するテキストを1つにする)。
+      Ok(NStr(first_text(parts), s))
+    end
+  end
+
+  def first_text(parts: Array[Node]): String
+    if parts.len() == 0
+      ""
+    else
+      case parts[0]
+      in NStr(v, _)
+        v
+      else
+        ""
+      end
+    end
+  end
+
+  def parse_interpolation(st: PState): Result[Node, Diagnostic]
+    expr = try(parse_expression(st))
+    try(expect(st, TkInterpEnd, "'}' to close interpolation"))
+    Ok(expr)
+  end
+
+  # Lexer が検証済みなので、未知のエスケープは来ない。`\n`・`\t`・`\r` は制御文字に、`\"`・`\\`・`\#` は後ろの文字に。
+  def decode_text(t: Token): Node
+    b = to_bytes(t.lexeme)
+    n = byte_length(b)
+    out: Array[Int] = []
+    i = 0
+    while i < n
+      c = bytes_get(b, i)
+      if c == 92 && i + 1 < n
+        out.push(unescape(bytes_get(b, i + 1)))
+        i = i + 2
+      else
+        out.push(c)
+        i = i + 1
+      end
+    end
+    value = case string_from_utf8(bytes_from_array(out))
+    in Some(s)
+      s
+    in None
+      ""
+    end
+    NStr(value, t.span)
+  end
+
+  def unescape(c: Int): Int
+    if c == 110
+      10
+    elsif c == 116
+      9
+    elsif c == 114
+      13
+    else
+      c
+    end
+  end
+
+  # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。`Name.new(` と `A::b` は範囲外。
+  def parse_name(st: PState): Result[Node, Diagnostic]
+    first = peek(st)
+    if struct_new_ahead(st)
+      return Err(unsupported(first, "構造体の生成 Name.new(...) は Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+    if raw_is(st, 1, TkColonColon)
+      return Err(unsupported(first, "修飾名 A::b は Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+    name = advance(st)
+    type_args = try(parse_type_application_if_any(st))
+    if raw_is(st, 0, TkLParen) == false
+      return Ok(NVar(name.lexeme, name.span))
+    end
+    parse_call(st, name, type_args)
+  end
+
+  # `Name.new(` の並び(`new` は予約語にせず、この並びのときだけ生成式。ADR 0013)。
+  def struct_new_ahead(st: PState): Bool
+    if raw_is(st, 1, TkDot) == false
+      return false
+    end
+    if raw_is(st, 2, TkIdentifier) == false
+      return false
+    end
+    p = pos(st)
+    Std::Bytes.equals(to_bytes(st.tokens[p + 2].lexeme), to_bytes("new")) && raw_is(st, 3, TkLParen)
+  end
+
+  # 呼出し `f(x)` と、型適用つきの呼出し `f[Int](x)`(ADR 0016 第1節・0022)。name の直後の `(` から `)` まで。
+  def parse_call(st: PState, name: Token, type_args: Array[Node]): Result[Node, Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    args = try(parse_arguments(st))
+    close = try(close_paren(st, "call"))
+    if raw_is(st, 0, TkDo)
+      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
+    end
+    Ok(NCall(name.lexeme, type_args, args, join(name.span, close.span)))
+  end
+
+  def parse_type_application_if_any(st: PState): Result[Array[Node], Diagnostic]
+    if type_application_ahead(st)
+      parse_type_application(st)
+    else
+      none: Array[Node] = []
+      Ok(none)
+    end
+  end
+
+  # 識別子の直後が `[` ... `]` と、同じ行の `(` の並びなら型適用つきの呼出し `f[Int](x)`(ADR 0016 第1節・0022)。
+  # `[` と対応する `]` を、改行・EOF をまたがずに数えて、その直後が `(` かを見る。
+  def type_application_ahead(st: PState): Bool
+    if raw_is(st, 0, TkLBracket) == false
+      return false
+    end
+    d = 0
+    index = pos(st)
+    while index < st.codes.len()
+      c = st.codes[index]
+      if c == Luma::Token.code(TkLBracket)
+        d = d + 1
+      elsif c == Luma::Token.code(TkRBracket)
+        d = d - 1
+      elsif c == Luma::Token.code(TkNewline) || c == Luma::Token.code(TkEof)
+        return false
+      end
+      index = index + 1
+      if d == 0
+        return st.codes[index] == Luma::Token.code(TkLParen)
+      end
+    end
+    false
+  end
+
+  # `[Int, Array[String]]`。型の位置と同じ構文(parse_type)で読む。
+  def parse_type_application(st: PState): Result[Array[Node], Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    args = try(parse_type_list(st))
+    try(close_bracket(st, "type arguments"))
+    Ok(args)
+  end
+
+  # 型を1つ以上、カンマ区切りで。
+  def parse_type_list(st: PState): Result[Array[Node], Diagnostic]
+    args: Array[Node] = []
+    first = try(parse_type(st))
+    args.push(first)
+    while accept(st, TkComma)
+      more = try(parse_type(st))
+      args.push(more)
+    end
+    Ok(args)
+  end
+
+  # --- if・括弧・配列 ---
+
+  # primary の `if` 式は、括弧の継続を解除して(in_body)読む。
+  def parse_if_isolated(st: PState): Result[Node, Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_if(st, advance(st))
+    set_depth(st, saved)
+    result
+  end
+
+  # `if`/`elsif` から `end` まで。elsif は else 側に入れた入れ子の If として表し、end は最も内側が消費する。
+  def parse_if(st: PState, keyword: Token): Result[Node, Diagnostic]
+    condition = try(parse_expression(st))
+    try(require_separator(st, "after the condition"))
+    then_branch = try(parse_body(st))
+    rest = try(parse_else(st, keyword))
+    Ok(NIf(condition, then_branch, rest.branch, join(keyword.span, rest.last)))
+  end
+
+  def parse_else(st: PState, keyword: Token): Result[ElseParts, Diagnostic]
+    if at(st, TkElsif)
+      nested = try(parse_if(st, advance(st)))
+      Ok(ElseParts.new(branch: Some(NBlock([nested], sp(nested))), last: sp(nested)))
+    elsif at(st, TkElse)
+      advance(st)
+      branch = try(parse_body(st))
+      last = try(expect_end(st, "'if'", keyword))
+      Ok(ElseParts.new(branch: Some(branch), last: last.span))
+    else
+      last = try(expect_end(st, "'if'", keyword))
+      Ok(ElseParts.new(branch: None, last: last.span))
+    end
+  end
+
+  def parse_group(st: PState): Result[Node, Diagnostic]
+    open = advance(st)
+    set_depth(st, depth(st) + 1)
+    if at(st, TkRParen)
+      return parse_unit(st, open)
+    end
+    expr = try(parse_expression(st))
+    close = try(close_paren(st, "'('"))
+    # 括弧自体はノードにしないが、Span は括弧を含める。
+    Ok(Luma::Ast.with_span(expr, join(open.span, close.span)))
+  end
+
+  # 式の位置の `()` は Unit リテラル(ADR 0008)。
+  def parse_unit(st: PState, open: Token): Result[Node, Diagnostic]
+    close = advance(st)
+    set_depth(st, depth(st) - 1)
+    Ok(NUnit(join(open.span, close.span)))
+  end
+
+  # 配列リテラル `[e1, e2]`。`[` の内部の改行は継続する(設計書3.6)。末尾のカンマは許さない(ADR 0017)。
+  def parse_array_literal(st: PState): Result[Node, Diagnostic]
+    open = advance(st)
+    set_depth(st, depth(st) + 1)
+    elements: Array[Node] = []
+    if at(st, TkRBracket) == false
+      first = try(parse_expression(st))
+      elements.push(first)
+      while accept(st, TkComma)
+        more = try(parse_expression(st))
+        elements.push(more)
+      end
+    end
+    close = try(close_bracket(st, "array literal"))
+    Ok(NArrayLit(elements, join(open.span, close.span)))
+  end
+
+  # --- 文と本体 ---
+
+  # 括弧の継続を解除して本体を読む(C0 の `in_body { parse_body }`)。
+  def parse_body_isolated(st: PState): Result[Node, Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_body(st)
+    set_depth(st, saved)
+    result
+  end
+
+  # 本体は end/else/elsif/in/EOF で終わる。終端トークン自体は消費しない。
+  def parse_body(st: PState): Result[Node, Diagnostic]
+    statements: Array[Node] = []
+    skip_separators(st)
+    while is_body_end(peek_code(st)) == false
+      stmt = try(parse_statement(st))
+      statements.push(stmt)
+      t = peek(st)
+      c = peek_code(st)
+      if is_separator(c) == false && is_body_end(c) == false
+        return Err(error("LUMA-P003", "unexpected #{describe(t)} after statement", t))
+      end
+      skip_separators(st)
+    end
+    Ok(NBlock(statements, block_span(statements, peek(st))))
+  end
+
+  # 空の本体の Span は、終端のトークンの開始位置の空区間。
+  def block_span(statements: Array[Node], terminator: Token): Span
+    if statements.len() == 0
+      Luma::Span.make(terminator.span.source_id, terminator.span.start_byte, terminator.span.start_byte)
+    else
+      join(sp(statements[0]), sp(statements[statements.len() - 1]))
+    end
+  end
+
+  def parse_statement(st: PState): Result[Node, Diagnostic]
+    t = peek(st)
+    c = peek_code(st)
+    if c == Luma::Token.code(TkReturn)
+      parse_return(st)
+    elsif c == Luma::Token.code(TkWhile)
+      parse_while(st)
+    elsif c == Luma::Token.code(TkDefer)
+      Err(unsupported(t, "defer は Parser 後半(SH2 の次の Issue)で実装する"))
+    elsif c == Luma::Token.code(TkDef) || c == Luma::Token.code(TkStruct) || c == Luma::Token.code(TkEnum) ||
+          c == Luma::Token.code(TkModule)
+      Err(error("LUMA-P006", "'#{t.lexeme}' is only allowed at top level", t))
+    elsif c == Luma::Token.code(TkIdentifier)
+      parse_identifier_statement(st)
+    else
+      parse_expression(st)
+    end
+  end
+
+  # 識別子で始まる文: `name: Type = expr`(宣言)、`name = expr`(代入)、それ以外は式。
+  def parse_identifier_statement(st: PState): Result[Node, Diagnostic]
+    if raw_is(st, 1, TkColon)
+      parse_declaration(st)
+    elsif raw_is(st, 1, TkAssign)
+      parse_assignment(st)
+    else
+      parse_expression(st)
+    end
+  end
+
+  def parse_declaration(st: PState): Result[Node, Diagnostic]
+    name = advance(st)
+    advance(st)
+    type = try(parse_type(st))
+    try(expect(st, TkAssign, "'=' and an initial value"))
+    skip_newlines(st)
+    value = try(parse_expression(st))
+    Ok(NDeclare(name.lexeme, type, value, join(name.span, sp(value))))
+  end
+
+  def parse_assignment(st: PState): Result[Node, Diagnostic]
+    name = advance(st)
+    advance(st)
+    skip_newlines(st)
+    value = try(parse_expression(st))
+    Ok(NAssign(name.lexeme, value, join(name.span, sp(value))))
+  end
+
+  def parse_return(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    c = peek_code(st)
+    if is_separator(c) || is_body_end(c)
+      return Ok(NReturn(None, keyword.span))
+    end
+    value = try(parse_expression(st))
+    Ok(NReturn(Some(value), join(keyword.span, sp(value))))
+  end
+
+  def parse_while(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_while_rest(st, keyword)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_while_rest(st: PState, keyword: Token): Result[Node, Diagnostic]
+    condition = try(parse_expression(st))
+    try(require_separator(st, "after the while condition"))
+    body = try(parse_body(st))
+    last = try(expect_end(st, "'while'", keyword))
+    Ok(NWhile(condition, body, join(keyword.span, last.span)))
+  end
+
+  # --- def と型注釈 ---
+
+  # `def name[T, U](params): Type` 本体 `end`(設計書3.3、ADR 0022)。
+  def parse_def(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(expect(st, TkIdentifier, "function name"))
+    type_params: Array[String] = []
+    if raw_is(st, 0, TkLBracket)
+      type_params = try(parse_type_params(st))
+    end
+    params: Array[Node] = []
+    if at(st, TkLParen)
+      params = try(parse_params(st))
+    end
+    try(expect(st, TkColon, "':' and a return type"))
+    return_type = try(parse_type(st))
+    try(require_separator(st, "after the function header"))
+    body = try(parse_body_isolated(st))
+    last = try(expect_end(st, "'def'", keyword))
+    Ok(NDef(name.lexeme, type_params, params, return_type, body, join(keyword.span, last.span)))
+  end
+
+  # `[T, U]`。型パラメータ名は大文字始まりの識別子(ADR 0016)。個数の上限は型検査が見る(T023)。
+  def parse_type_params(st: PState): Result[Array[String], Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    params: Array[String] = []
+    first = try(parse_type_param(st))
+    params.push(first)
+    while accept(st, TkComma)
+      more = try(parse_type_param(st))
+      params.push(more)
+    end
+    try(close_bracket(st, "type parameters"))
+    Ok(params)
+  end
+
+  def parse_type_param(st: PState): Result[String, Diagnostic]
+    t = try(expect(st, TkIdentifier, "a type parameter name"))
+    first = bytes_get(to_bytes(t.lexeme), 0)
+    if first >= 65 && first <= 90
+      Ok(t.lexeme)
+    else
+      Err(error("LUMA-P005", "a type parameter name must start with an uppercase letter, got '#{t.lexeme}'", t))
+    end
+  end
+
+  def parse_params(st: PState): Result[Array[Node], Diagnostic]
+    set_depth(st, depth(st) + 1)
+    advance(st)
+    params: Array[Node] = []
+    if at(st, TkRParen) == false
+      first = try(parse_param(st))
+      params.push(first)
+      while accept(st, TkComma)
+        more = try(parse_param(st))
+        params.push(more)
+      end
+    end
+    close = peek(st)
+    if peek_code(st) != Luma::Token.code(TkRParen)
+      return Err(error("LUMA-P002", "expected ')' to close the parameters but found #{describe(close)}", close))
+    end
+    set_depth(st, depth(st) - 1)
+    advance(st)
+    Ok(params)
+  end
+
+  def parse_param(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "parameter name"))
+    try(expect(st, TkColon, "':' and a parameter type"))
+    type = try(parse_type(st))
+    Ok(NParam(name.lexeme, type, join(name.span, sp(type))))
+  end
+
+  def parse_type(st: PState): Result[Node, Diagnostic]
+    if at(st, TkLParen)
+      return parse_function_type(st)
+    end
+    name = try(expect(st, TkIdentifier, "type name"))
+    if raw_is(st, 0, TkLBracket)
+      return parse_type_arguments(st, name)
+    end
+    none: Array[Node] = []
+    Ok(NTypeRef(name.lexeme, none, name.span))
+  end
+
+  # 関数型 `(Int, Bool) -> String`(ADR 0016 第3節、ADR 0021)。どこに置けるかは型検査が決める(T043)。
+  def parse_function_type(st: PState): Result[Node, Diagnostic]
+    open = advance(st)
+    set_depth(st, depth(st) + 1)
+    params: Array[Node] = []
+    if at(st, TkRParen) == false
+      params = try(parse_type_list(st))
+    end
+    try(close_paren(st, "function type"))
+    try(expect(st, TkArrow, "'->' and a return type after the parameter types"))
+    return_type = try(parse_type(st))
+    Ok(NFuncType(params, return_type, join(open.span, sp(return_type))))
+  end
+
+  # `Array[Int]`・`Result[Int, String]` の `[` から `]` まで。型の位置の `[ ]` は添字ではなく型の構文(ADR 0016)。
+  def parse_type_arguments(st: PState, name: Token): Result[Node, Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    args = try(parse_type_list(st))
+    close = try(close_bracket(st, "type arguments"))
+    Ok(NTypeRef(name.lexeme, args, join(name.span, close.span)))
+  end
+end

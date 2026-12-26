@@ -31,34 +31,37 @@ class DiffShortCLITest < Minitest::Test
     assert_equal 0, report.count(:load_failure), report.to_s
   end
 
-  # 受け入れ条件3: 合格(ok?)は、全件が一致のときだけ。C1が未対応の間は合格にならない(0件比較・未対応を成功にしない)。
-  def test_report_is_ok_only_when_everything_matches
-    assert_equal report.results.size.positive? && report.count(:match) == report.results.size, report.ok?
+  # 受け入れ条件3: 合格(ok?)は、全件が「一致」か「範囲外(未対応と明示)」のときだけ。
+  def test_report_is_ok_only_when_everything_matches_or_is_out_of_scope
+    all_good = report.count(:match) + report.count(:out_of_scope) == report.results.size
+    assert_equal report.results.size.positive? && report.count(:match).positive? && all_good, report.ok?
   end
 
-  # 受け入れ条件3: C1は Lexer を持つ(Issue #65)ので tokens・tokens --json は「一致」。Parser は未移植(#66 以降)なので
-  # ast・ast --json は「不一致」ではなく「未対応」として数え、合格にしない。Parser が入ったら、この期待が変わる。
+  # 受け入れ条件3: C1は Lexer(Issue #65)と Parser 前半(Issue #66)を持つので、tokens 系は全件「一致」。ast 系は、範囲内
+  # (arithmetic・functions・strings・構文エラー入力・生成入力)は「一致」、範囲外(enums・lines/main の struct/enum/case/require/::)は
+  # 「範囲外」(未対応と明示して非0)。短縮コーパスは合格する。
   def test_current_c1_lexer_parser_state_is_visible_in_counts
     assert_equal 0, report.count(:mismatch), report.to_s
+    assert_equal 0, report.count(:unsupported), report.to_s
     assert_equal [:match], statuses_of("tokens")
-    assert_equal [:unsupported], statuses_of("ast")
-    refute report.ok?
-    assert_includes report.to_s, "未対応"
+    assert_equal %i[match out_of_scope], statuses_of("ast").sort
+    assert_operator report.count(:out_of_scope), :>=, 4
+    assert_predicate report, :ok?, report.to_s
   end
 
   def statuses_of(command) = report.results.select { |r| r.mode.first == command }.map(&:status).uniq
 
   # 受け入れ条件4(手順の確認): C1のソースへ変異を入れて作り直したC1が、実際に別の挙動になる。
-  # 変異を入れたコピーからビルドする経路(Mutation#apply + C1Build)の動作確認(`ast` は未対応で終了コード2のまま。tokens は Issue #65 で成功する)。
-  # Lexer の実変異は test/integration/sh2_lexer_mutation_test.rb。Parser が C1 に入った後は、
-  # `rake diff:mutate`(docs/lessons/sh2-diff-test.md)でそこへ変異を入れ、差分テストが不一致を出すことを確かめる。
+  # 変異を入れたコピーからビルドする経路(Mutation#apply + C1Build)の動作確認(構文エラーの入力の終了コード2が、変異で0になる)。
+  # Lexer・Parser の実変異は test/integration/sh2_lexer_mutation_test.rb・sh2_parser_mutation_test.rb。
   def test_mutated_c1_build_pipeline_changes_behaviour
     Dir.mktmpdir do |dir|
       m = H::Mutation.new(name: "exit-code-to-0", file: "main.lm",
                           from: "    host_exit(code)\n  end", to: "    host_exit(0)\n  end")
       m.apply(COMPILER, dir)
       lbc = H::C1Build.build(dir, File.join(dir, "c1.lbc"))
-      sample = File.join(ROOT, "examples/arithmetic.lm")
+      sample = File.join(dir, "bad.lm")
+      File.write(sample, "1 2\n")
       _o, _e, base = H::Runners.c1(H::C1Build.build(COMPILER, File.join(dir, "base.lbc"))).call(["ast"], sample)
       _o, _e, mutated = H::Runners.c1(lbc).call(["ast"], sample)
       assert_equal 2, base

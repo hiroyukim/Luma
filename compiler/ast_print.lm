@@ -1,0 +1,400 @@
+# `ast` と `ast --json` の出力(C0 の AST の `to_s`、lib/luma/ast_printer.rb、cli.rb の run_ast に対応。SH2、Issue #66)。
+# テキストは C0 の `ast.to_s`(`Program(Add(Int(1), Mul(Int(2), Int(3))))`)、JSON は {type, span, line, column, [value], [name], children}
+# の木(ADR 0007・0009・0012)。キー順は固定(self_hosting.md 3節)。行・列は表示用で、ノードの開始バイト位置から求める(Span には持たせない)。
+# JSON の整形は Luma::Json(Issue #63・#72)。`children` が空なら `[]`(ADR 0078)。
+require "std/io"
+require "span"
+require "source"
+require "ast"
+require "json"
+require "inspect"
+
+module Luma::AstPrint
+  def binop_name(op: BinOp): String
+    case op
+    in OpAdd
+      "Add"
+    in OpSub
+      "Sub"
+    in OpMul
+      "Mul"
+    in OpDiv
+      "Div"
+    in OpRem
+      "Rem"
+    in OpEq
+      "Eq"
+    in OpNe
+      "Ne"
+    in OpLt
+      "Lt"
+    in OpLe
+      "Le"
+    in OpGt
+      "Gt"
+    in OpGe
+      "Ge"
+    in OpAnd
+      "And"
+    in OpOr
+      "Or"
+    end
+  end
+
+  def unop_name(op: UnOp): String
+    case op
+    in OpNeg
+      "Neg"
+    in OpPos
+      "Pos"
+    end
+  end
+
+  def bool_text(b: Bool): String
+    if b
+      "true"
+    else
+      "false"
+    end
+  end
+
+  # 子の表示を `, ` でつなぐ(C0 の `join(', ')`)。
+  def list(xs: Array[Node]): String
+    out = ""
+    i = 0
+    while i < xs.len()
+      if i > 0
+        out = "#{out}, "
+      end
+      out = "#{out}#{to_text(xs[i])}"
+      i = i + 1
+    end
+    out
+  end
+
+  def names(xs: Array[String]): String
+    out = ""
+    i = 0
+    while i < xs.len()
+      out = "#{out}, #{xs[i]}"
+      i = i + 1
+    end
+    out
+  end
+
+  # `head` の後ろに、空でなければ `, 子, 子` を足す。
+  def with_head(head: String, rest: Array[Node]): String
+    if rest.len() == 0
+      head
+    else
+      "#{head}, #{list(rest)}"
+    end
+  end
+
+  def optional_text(n: Option[Node]): String
+    case n
+    in Some(x)
+      to_text(x)
+    in None
+      ""
+    end
+  end
+
+  def to_text(n: Node): String
+    case n
+    in NProgram(items, _)
+      "Program(#{list(items)})"
+    in NInt(v, _)
+      "Int(#{v})"
+    in NBool(v, _)
+      "Bool(#{bool_text(v)})"
+    in NStr(v, _)
+      "Str(#{Luma::Inspect.string(v)})"
+    in NInterp(parts, _)
+      "Interp(#{list(parts)})"
+    in NUnit(_)
+      "Unit"
+    in NVar(name, _)
+      "Var(#{name})"
+    in NUnary(op, e, _)
+      "#{unop_name(op)}(#{to_text(e)})"
+    in NBinary(op, l, r, _)
+      "#{binop_name(op)}(#{to_text(l)}, #{to_text(r)})"
+    in NCall(name, targs, args, _)
+      "Call(#{with_head(with_head(name, targs), args)})"
+    in NBlock(stmts, _)
+      "Block(#{list(stmts)})"
+    in NAssign(name, v, _)
+      "Assign(#{name}, #{to_text(v)})"
+    in NDeclare(name, t, v, _)
+      "Declare(#{name}, #{to_text(t)}, #{to_text(v)})"
+    in NIf(c, t, e, _)
+      case e
+      in Some(x)
+        "If(#{to_text(c)}, #{to_text(t)}, #{to_text(x)})"
+      in None
+        "If(#{to_text(c)}, #{to_text(t)})"
+      end
+    in NWhile(c, b, _)
+      "While(#{to_text(c)}, #{to_text(b)})"
+    in NReturn(v, _)
+      "Return(#{optional_text(v)})"
+    in NParam(name, t, _)
+      "Param(#{name}, #{to_text(t)})"
+    in NDef(name, tparams, params, ret, body, _)
+      "Def(#{name}#{names(tparams)}, [#{list(params)}], #{to_text(ret)}, #{to_text(body)})"
+    in NTypeRef(name, args, _)
+      if args.len() == 0
+        name
+      else
+        "#{name}[#{list(args)}]"
+      end
+    in NFuncType(params, ret, _)
+      "(#{list(params)}) -> #{to_text(ret)}"
+    in NArrayLit(xs, _)
+      "ArrayLit(#{list(xs)})"
+    in NIndex(o, i, _)
+      "Index(#{to_text(o)}, #{to_text(i)})"
+    in NMethodCall(o, name, args, _)
+      "MethodCall(#{with_head("#{to_text(o)}, #{name}", args)})"
+    in NFieldGet(o, name, _)
+      "FieldGet(#{to_text(o)}, #{name})"
+    in NTry(e, _)
+      "Try(#{to_text(e)})"
+    end
+  end
+
+  # C0 の `type_name(node)`(クラス名の末尾)。
+  def type_name(n: Node): String
+    case n
+    in NProgram(_, _)
+      "Program"
+    in NInt(_, _)
+      "Int"
+    in NBool(_, _)
+      "Bool"
+    in NStr(_, _)
+      "Str"
+    in NInterp(_, _)
+      "Interp"
+    in NUnit(_)
+      "Unit"
+    in NVar(_, _)
+      "Var"
+    in NUnary(op, _, _)
+      unop_name(op)
+    in NBinary(op, _, _, _)
+      binop_name(op)
+    in NCall(_, _, _, _)
+      "Call"
+    in NBlock(_, _)
+      "Block"
+    in NAssign(_, _, _)
+      "Assign"
+    in NDeclare(_, _, _, _)
+      "Declare"
+    in NIf(_, _, _, _)
+      "If"
+    in NWhile(_, _, _)
+      "While"
+    in NReturn(_, _)
+      "Return"
+    in NParam(_, _, _)
+      "Param"
+    in NDef(_, _, _, _, _, _)
+      "Def"
+    in NTypeRef(_, _, _)
+      "TypeRef"
+    in NFuncType(_, _, _)
+      "FuncTypeRef"
+    in NArrayLit(_, _)
+      "ArrayLit"
+    in NIndex(_, _, _)
+      "Index"
+    in NMethodCall(_, _, _, _)
+      "MethodCall"
+    in NFieldGet(_, _, _)
+      "FieldGet"
+    in NTry(_, _)
+      "Try"
+    end
+  end
+
+  # C0 の `ASTPrinter.children_of`: 子ノードを、表示順(ソース上の順)で。
+  def children(n: Node): Array[Node]
+    out: Array[Node] = []
+    case n
+    in NProgram(items, _)
+      out = items
+    in NInterp(parts, _)
+      out = parts
+    in NUnary(_, e, _)
+      out.push(e)
+    in NBinary(_, l, r, _)
+      out.push(l)
+      out.push(r)
+    in NCall(_, targs, args, _)
+      out = concat(targs, args)
+    in NBlock(stmts, _)
+      out = stmts
+    in NAssign(_, v, _)
+      out.push(v)
+    in NDeclare(_, t, v, _)
+      out.push(t)
+      out.push(v)
+    in NIf(c, t, e, _)
+      out.push(c)
+      out.push(t)
+      case e
+      in Some(x)
+        out.push(x)
+      in None
+        ()
+      end
+    in NWhile(c, b, _)
+      out.push(c)
+      out.push(b)
+    in NReturn(v, _)
+      case v
+      in Some(x)
+        out.push(x)
+      in None
+        ()
+      end
+    in NParam(_, t, _)
+      out.push(t)
+    in NDef(_, _, params, ret, body, _)
+      out = concat(params, [ret, body])
+    in NTypeRef(_, args, _)
+      out = args
+    in NFuncType(params, ret, _)
+      out = concat(params, [ret])
+    in NArrayLit(xs, _)
+      out = xs
+    in NIndex(o, i, _)
+      out.push(o)
+      out.push(i)
+    in NMethodCall(o, _, args, _)
+      out.push(o)
+      out = concat(out, args)
+    in NFieldGet(o, _, _)
+      out.push(o)
+    in NTry(e, _)
+      out.push(e)
+    else
+      ()
+    end
+    out
+  end
+
+  # 新しい配列(引数は変えない)。
+  def concat(a: Array[Node], b: Array[Node]): Array[Node]
+    out: Array[Node] = []
+    i = 0
+    while i < a.len()
+      out.push(a[i])
+      i = i + 1
+    end
+    j = 0
+    while j < b.len()
+      out.push(b[j])
+      j = j + 1
+    end
+    out
+  end
+
+  # C0 の `node.name`(Var・Call・Assign・Declare・Param・TypeRef・Def・FieldGet・MethodCall と、関数型の表示名)。
+  def name_of(n: Node): Option[String]
+    case n
+    in NVar(name, _)
+      Some(name)
+    in NCall(name, _, _, _)
+      Some(name)
+    in NAssign(name, _, _)
+      Some(name)
+    in NDeclare(name, _, _, _)
+      Some(name)
+    in NParam(name, _, _)
+      Some(name)
+    in NTypeRef(name, _, _)
+      Some(name)
+    in NDef(name, _, _, _, _, _)
+      Some(name)
+    in NFieldGet(_, name, _)
+      Some(name)
+    in NMethodCall(_, name, _, _)
+      Some(name)
+    in NFuncType(_, _, _)
+      Some(to_text(n))
+    else
+      None
+    end
+  end
+
+  # Int は10進文字列、Bool は JSON の真偽値、Str は復号済みの文字列(ADR 0012)。
+  def value_of(n: Node): Option[Json]
+    case n
+    in NInt(v, _)
+      Some(JStr("#{v}"))
+    in NBool(v, _)
+      Some(JBool(v))
+    in NStr(v, _)
+      Some(JStr(v))
+    else
+      None
+    end
+  end
+
+  def member(key: String, value: Json): JMember
+    JMember.new(key: key, value: value)
+  end
+
+  def line_column(src: Source, offset: Int): Location
+    case Luma::Source.location(src, offset)
+    in Some(loc)
+      loc
+    in None
+      Location.new(line: 1, column: 1)
+    end
+  end
+
+  def to_json_value(src: Source, n: Node): Json
+    s = Luma::Ast.span_of(n)
+    loc = line_column(src, s.start_byte)
+    span: Array[JMember] = [member("source_id", JInt(s.source_id)), member("start_byte", JInt(s.start_byte)),
+                            member("end_byte", JInt(s.end_byte))]
+    members: Array[JMember] = [member("type", JStr(type_name(n))), member("span", JObj(span)),
+                               member("line", JInt(loc.line)), member("column", JInt(loc.column))]
+    case value_of(n)
+    in Some(v)
+      members.push(member("value", v))
+    in None
+      ()
+    end
+    case name_of(n)
+    in Some(name)
+      members.push(member("name", JStr(name)))
+    in None
+      ()
+    end
+    kids = children(n)
+    items: Array[Json] = []
+    i = 0
+    while i < kids.len()
+      items.push(to_json_value(src, kids[i]))
+      i = i + 1
+    end
+    members.push(member("children", JArr(items)))
+    JObj(members)
+  end
+
+  # `ast`: C0 の `@stdout.puts(ast.to_s)`。
+  def print_text(n: Node): Unit
+    Std::IO.puts(to_text(n))
+  end
+
+  # `ast --json`: C0 の `@stdout.puts(JsonWriter.pretty(ASTPrinter.new(source).to_h(ast)))`。
+  def print_json(src: Source, n: Node): Unit
+    Std::IO.puts(Luma::Json.pretty(to_json_value(src, n)))
+  end
+end

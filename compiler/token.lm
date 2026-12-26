@@ -188,6 +188,121 @@ module Luma::Token
     end
   end
 
+  # 種別の番号(列挙型どうしは `==` で比べられないので、Parser はこの番号で比べる。C0 の Symbol の `==` に当たる)。
+  # 0〜53 は `TokenType` の宣言順。比べる頻度の高い種別を先に並べて、`case` の分岐を短くしている(番号は宣言順のまま)。
+  def code(t: TokenType): Int
+    case t
+    in TkEof
+      53
+    in TkNewline
+      47
+    in TkRParen
+      6
+    in TkComma
+      9
+    in TkIdentifier
+      45
+    in TkEnd
+      30
+    in TkInteger
+      46
+    in TkLParen
+      5
+    in TkSemicolon
+      7
+    in TkColon
+      8
+    in TkAssign
+      10
+    in TkElse
+      28
+    in TkElsif
+      27
+    in TkIn
+      37
+    in TkStringEnd
+      49
+    in TkStringText
+      50
+    in TkInterpBegin
+      51
+    in TkInterpEnd
+      52
+    in TkRBracket
+      15
+    in TkLBracket
+      14
+    in TkDot
+      13
+    in TkPlus
+      0
+    in TkMinus
+      1
+    in TkStar
+      2
+    in TkSlash
+      3
+    in TkPercent
+      4
+    in TkLt
+      11
+    in TkGt
+      12
+    in TkEq
+      17
+    in TkNe
+      18
+    in TkLe
+      19
+    in TkGe
+      20
+    in TkAndAnd
+      21
+    in TkOrOr
+      22
+    in TkArrow
+      23
+    in TkPipe
+      16
+    in TkDef
+      25
+    in TkIf
+      26
+    in TkWhile
+      29
+    in TkReturn
+      31
+    in TkTrueLiteral
+      32
+    in TkFalseLiteral
+      33
+    in TkTry
+      38
+    in TkStringBegin
+      48
+    in TkColonColon
+      24
+    in TkStruct
+      34
+    in TkEnum
+      35
+    in TkCase
+      36
+    in TkDefer
+      39
+    in TkDo
+      40
+    in TkModule
+      41
+    in TkRequire
+      42
+    in TkInterface
+      43
+    in TkImpl
+      44
+    end
+  end
+
   # C0 の `type.to_s.upcase`(`tokens` のテキスト出力)。名前は ASCII の小文字・`_` だけなので、a-z を 32 引く。
   def upper_name(t: TokenType): String
     b = to_bytes(name(t))

@@ -50,7 +50,7 @@ ruby --disable-gems -Ilib bin/luma build compiler/main.lm -o /tmp/c1.lbc
 printf 'x = 1\n' > /tmp/in.lm
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- tokens /tmp/in.lm           # C0 の tokens と同じ出力
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- tokens --json /tmp/in.lm    # C0 の tokens --json と同じ出力
-ruby --disable-gems -Ilib -Itest test/diff_main.rb short   # ast 系は「未対応」なので終了コード1(tokens 系は一致)
+ruby --disable-gems -Ilib -Itest test/diff_main.rb short   # tokens 系は一致。ast 系は Parser 前半(Issue #66)で一致、範囲外は「範囲外」
 ```
 `luma run compiler/main.lm -- tokens FILE` でも同じ結果になる(`exec` は `.lbc` を取る)。
 

@@ -6,6 +6,8 @@ require "tmpdir"
 require "fileutils"
 require_relative "diff_lexer_inputs"
 require_relative "diff_lexer_mutations"
+require_relative "diff_parser_inputs"
+require_relative "diff_parser_mutations"
 
 # Issue #64(SH2): C0(Ruby製)とC1(Luma製、compiler/main.lm)の観察結果を比べる差分テストの基盤。
 # 根拠: docs/spec/self_hosting.md 7節(SH2)・8節(差分テスト・変異テスト)、ADR 0076。
@@ -17,13 +19,15 @@ module DiffHarness
   # 比べる4形態(受け入れ条件2)。build/run の比較は SH3(範囲外)。
   MODES = [["tokens"], ["tokens", "--json"], ["ast"], ["ast", "--json"]].freeze
 
-  # Lexer だけの段階(Issue #65)の形態。Parser・AST は #66 以降なので、`ast` は含めない(未対応の比較で基準を汚さない)。
-  TOKEN_MODES = [["tokens"], ["tokens", "--json"]].freeze
+  # Parser の変異は tokens の出力に出ない(トークン列は Lexer だけで決まる)ので、変異テストでは ast 系の2形態だけを比べる(ADR 0083)。
+  AST_MODES = [["ast"], ["ast", "--json"]].freeze
 
   # 実行器が結果を得られない(C1が作れない、結果の形が違う等)。差分ではなく、比較できなかったこと。
   class LoadFailure < StandardError; end
 
-  Input = Struct.new(:name, :path, :kind, keyword_init: true)
+  # scope: :out は「Parser 前半の範囲外の構文(struct・enum・case・do ブロック等)を含む」入力。C1 は未対応と明示して非0で終わってよい
+  # (ADR 0083)。nil と :in は範囲内で、C0 と完全に一致しなければならない。
+  Input = Struct.new(:name, :path, :kind, :scope, keyword_init: true)
 
   Result = Struct.new(:input, :mode, :status, :fields, :detail, keyword_init: true)
 
@@ -42,9 +46,19 @@ module DiffHarness
       "crlf_unexpected" => "def main: Int\r\n  y = 2 @ 3\r\n  y\r\nend\r\n"
     }.freeze
 
+    # Parser 前半の範囲外の構文(次の Issue): 字句の単位で見る(文字列・コメントの中は除く)。ここに載らない範囲外の構文があれば、
+    # C1 の「未対応」が範囲内の入力に出たことになり、「未対応」として不合格になる(寛容な方向にだけずれうる)。
+    OUT_OF_SCOPE = /\b(?:struct|enum|module|require|interface|impl|case|defer|do)\b|::|\.new\(/
+
     module_function
 
     def error_sources = ERROR_SOURCES.to_a
+
+    # 文字列リテラルとコメントを取り除いた本文に、範囲外の構文があるか。
+    def scope_of(text)
+      code = text.b.gsub(/"(?:\\.|[^"\\\n])*"/n, '""').gsub(/#[^\n]*/n, "")
+      OUT_OF_SCOPE.match?(code) ? :out : :in
+    end
 
     # 固定seedで生成する、C0が受理する入力(整数式・文字列・関数)。同じseedなら同じ文字列。
     def generate(seed:, count:)
@@ -69,9 +83,17 @@ module DiffHarness
     end
 
     # Lexer の差分テスト用(Issue #65): examples 全件、test のLumaソース全件、生成入力、診断入力、Lexer の境界入力。
+    # Parser(Issue #66)が入ったので、同じ入力の ast・ast --json も比べる(Lexer の境界入力は、多くが構文エラーの入力になる)。
     def lexer(root:)
       examples = Dir.glob("examples/**/*.lm", base: root).sort
       build(root, examples, sources: nil, generated: 10, errors: ERROR_SOURCES.keys, edges: DiffLexerInputs::SOURCES)
+    end
+
+    # Parser の差分テスト用(Issue #66): examples 全件、生成入力、診断入力、Parser の境界入力と範囲外の入力。
+    def parser(root:)
+      examples = Dir.glob("examples/**/*.lm", base: root).sort
+      build(root, examples, sources: nil, generated: 10, errors: ERROR_SOURCES.keys,
+                            parser: DiffParserInputs::SOURCES, unsupported: DiffParserInputs::UNSUPPORTED)
     end
 
     # 変異テスト用(Issue #65): 短縮の examples と、Lexer の各経路を通る境界入力だけ(変異ごとに C1 を作り直すので小さく保つ)。
@@ -80,30 +102,45 @@ module DiffHarness
       build(root, SHORT_EXAMPLES, sources: 0, generated: 0, errors: [], edges: edges)
     end
 
+    # Parser の変異テスト用(Issue #66): Parser の各経路を通る境界入力と、範囲外の入力1件(未対応の経路)。
+    def parser_mutation(root:)
+      parser = DiffParserInputs::SOURCES.slice(*DiffParserInputs::MUTATION)
+      build(root, SHORT_EXAMPLES.first(3), sources: 0, generated: 0, errors: [], parser: parser,
+                                           unsupported: DiffParserInputs::UNSUPPORTED.slice("case_expr"))
+    end
+
     def short(root:) = build(root, SHORT_EXAMPLES, sources: 1, generated: 3, errors: ERROR_SOURCES.keys.first(4))
 
     def full(root:)
       examples = Dir.glob("examples/**/*.lm", base: root).sort
-      build(root, examples, sources: nil, generated: 30, errors: ERROR_SOURCES.keys)
+      build(root, examples, sources: nil, generated: 30, errors: ERROR_SOURCES.keys,
+                            parser: DiffParserInputs::SOURCES, unsupported: DiffParserInputs::UNSUPPORTED)
     end
 
-    # plan: sources(test のLumaソースの上限。nil は全件)、generated(生成数)、errors(診断入力の名前)、edges(境界入力)。
+    # plan: sources(test のLumaソースの上限。nil は全件)、generated(生成数)、errors(診断入力の名前)、edges(Lexer の境界入力)、
+    # parser(Parser の境界入力)、unsupported(Parser の範囲外の入力)。
     def build(root, examples, **plan)
-      out = examples.map { |n| Input.new(name: n, path: File.join(root, n), kind: :example) }
+      out = examples.map { |n| with_scope(Input.new(name: n, path: File.join(root, n), kind: :example)) }
       out += test_sources(root, plan.fetch(:sources))
-      out + materialize(generated(plan.fetch(:generated)), plan.fetch(:errors), plan.fetch(:edges, {}))
+      extra = plan.slice(:edges, :parser, :unsupported)
+      out + materialize(generated(plan.fetch(:generated)), plan.fetch(:errors), extra)
     end
 
     def test_sources(root, limit)
       names = Dir.glob("test/**/*.lm", base: root).sort
       names = names.first(limit) if limit
-      names.map { |n| Input.new(name: n, path: File.join(root, n), kind: :test_source) }
+      names.map { |n| with_scope(Input.new(name: n, path: File.join(root, n), kind: :test_source)) }
+    end
+
+    def with_scope(input)
+      input.scope = scope_of(File.binread(input.path))
+      input
     end
 
     def generated(count) = generate(seed: SEED, count: count).each_with_index.to_a
 
     # 生成・エラー入力は一時ディレクトリへ書く(プロセス終了時に消す)。名前は固定で、パスは実行ごとに変わる。
-    def materialize(generated, errors, edges = {})
+    def materialize(generated, errors, extra = {})
       dir = Dir.mktmpdir("luma-diff")
       at_exit { FileUtils.remove_entry(dir) if File.directory?(dir) }
       gen = generated.map do |text, i|
@@ -113,40 +150,53 @@ module DiffHarness
       err = errors.map do |n|
         write(dir, Input.new(name: "error/#{n}.lm", kind: :error), ERROR_SOURCES.fetch(n))
       end
-      edge = edges.map { |n, text| write(dir, Input.new(name: "lexer/#{n}.lm", kind: :lexer_edge), text) }
-      gen + err + edge
+      gen + err + extra_inputs(dir, extra)
+    end
+
+    # Lexer の境界入力、Parser の境界入力、Parser の範囲外の入力(名前は固定、種別で区別)。
+    def extra_inputs(dir, extra)
+      groups = { edges: ["lexer", :lexer_edge], parser: ["parser", :parser_edge],
+                 unsupported: ["parser/unsupported", :parser_unsupported] }
+      inputs = groups.flat_map do |key, (prefix, kind)|
+        extra.fetch(key, {}).map { |n, text| write(dir, Input.new(name: "#{prefix}/#{n}.lm", kind: kind), text) }
+      end
+      # Parser の境界入力は範囲内と宣言する(キーワードを含む構文エラー入力もあるので、本文から決めない)。
+      inputs.each { |input| input.scope = :in if input.kind == :parser_edge }
     end
 
     def write(dir, input, text)
       input.path = File.join(dir, input.name.tr("/", "_"))
       File.binwrite(input.path, text)
+      input.scope = scope_of(text)
       input
     end
   end
 
-  # 比較結果の集計。ok? は、1件以上あり、全件が一致のときだけ真(未対応・読込み失敗・0件は合格にしない)。
+  # 比較結果の集計。ok? は、1件以上あり、全件が「一致」か「範囲外(C1が未対応と明示して非0)」で、一致が1件以上のときだけ真
+  # (範囲内の未対応・読込み失敗・0件は合格にしない)。
   class Report
-    STATUSES = %i[match mismatch unsupported load_failure].freeze
+    STATUSES = %i[match mismatch unsupported load_failure out_of_scope].freeze
     attr_reader :results
 
     def initialize(results) = @results = results
 
     def count(status) = @results.count { |r| r.status == status }
 
-    def ok? = !@results.empty? && count(:match) == @results.size
+    def ok? = !@results.empty? && count(:match).positive? && count(:match) + count(:out_of_scope) == @results.size
 
     def to_s
       summary = STATUSES.map { |s| "#{label(s)} #{count(s)}" }.join("、")
       lines = ["差分テスト: #{@results.size}件(#{summary})"]
       lines << "比較が0件で、合格にしない" if @results.empty?
-      @results.reject { |r| r.status == :match }.each { |r| lines << describe(r) }
+      @results.reject { |r| %i[match out_of_scope].include?(r.status) }.each { |r| lines << describe(r) }
       "#{lines.join("\n")}\n"
     end
 
     private
 
     def label(status)
-      { match: "一致", mismatch: "不一致", unsupported: "未対応", load_failure: "読込み失敗" }.fetch(status)
+      { match: "一致", mismatch: "不一致", unsupported: "未対応", load_failure: "読込み失敗",
+        out_of_scope: "範囲外" }.fetch(status)
     end
 
     def describe(result)
@@ -216,10 +266,19 @@ module DiffHarness
       Result.new(input: input, mode: mode, status: status, fields: fields, detail: detail)
     end
     return result.call(:load_failure, [], "入力を読めない") if [c0, c1].any? { |r| r[1].match?(CANNOT_READ) }
-    return result.call(:unsupported, [], "C1が未対応と表示") if c1[1].match?(UNSUPPORTED) && !c0[1].match?(UNSUPPORTED)
+    return classify_unsupported(input, c1, result) if c1[1].match?(UNSUPPORTED) && !c0[1].match?(UNSUPPORTED)
 
     fields = %i[stdout stderr exit_code].each_with_index.reject { |_f, i| c0[i] == c1[i] }.map(&:first)
     fields.empty? ? result.call(:match) : result.call(:mismatch, fields)
+  end
+
+  # C1 が未対応と表示したとき。範囲外の入力で、stdout が空で終了コードが非0(成功を装っていない)なら「範囲外」。
+  # 範囲外の入力でも、成功を装った(stdout があるか終了コード0)なら不一致。範囲内の入力なら「未対応」(不合格)。
+  def classify_unsupported(input, c1, result)
+    return result.call(:unsupported, [], "C1が未対応と表示") unless input.scope == :out
+    return result.call(:out_of_scope, [], "範囲外の構文を未対応と明示") if c1[0].empty? && c1[2] != 0
+
+    result.call(:mismatch, %i[stdout exit_code], "未対応と表示しながら成功を装っている")
   end
 
   # rubocop:enable Naming/MethodParameterName
@@ -254,9 +313,13 @@ module DiffHarness
       baseline.ok? && mutated.count(:mismatch) > baseline.count(:mismatch)
     end
 
-    # 登録済みの変異(Lexer 分は Issue #65。Parser が入ったら、そのソースへの変異をここへ足す。docs/lessons/sh2-diff-test.md)。
-    # 空のままでは `rake diff:mutate` は成功しない。
-    CATALOG = DiffLexerMutations::LIST.map { |attrs| new(**attrs) }.freeze
+    # 登録済みの変異(Lexer 分は Issue #65、Parser 分は Issue #66。docs/lessons/sh2-diff-test.md)。
+    # 空のままでは `rake diff:mutate` は成功しない。target は、どのコーパス・形態で検出を確かめるか(:lexer か :parser)。
+    CATALOG = (DiffLexerMutations::LIST.map { |attrs| new(**attrs) } +
+               DiffParserMutations::LIST.map { |attrs| new(**attrs) }).freeze
+
+    # どのコーパス・形態で検出を確かめるか。Parser のファイルへの変異は :parser、それ以外(Lexer・出力)は :lexer。
+    def suite = DiffParserMutations::FILES.include?(file) ? :parser : :lexer
   end
 
   # 実行器。別Rubyプロセス(--disable-gems)で bin/luma を呼ぶ。
