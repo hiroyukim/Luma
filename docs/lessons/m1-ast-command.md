@@ -25,3 +25,6 @@ Program(Add(Int(1), Mul(Int(2), Int(3))))
 
 ## 制約
 式は一つのみ。JSON形式は暫定。次は `run` 以外の工程(IR等)の観察出力。
+
+## 観察例: 境界つき型パラメータ(Issue #73、ADR 0085)
+`def f[T: Shape](x: T): Int` の `ast --json` は、`Def` に `"bounds": {"T": "Shape"}` を持ち、子の先頭に境界の `TypeRef`(`Shape`、Span つき)が入る。境界のない `def f[T]` は、これまでと同じ出力(`bounds` は出ない)。`[T: A + B]` は `LUMA-P008`、`[T: ]` は `LUMA-P005`、`run` は型検査が `LUMA-T070`(未対応)で止める。型検査は次の Issue。

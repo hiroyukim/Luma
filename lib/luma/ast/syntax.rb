@@ -130,13 +130,22 @@ module Luma
     end
 
     # type_paramsはジェネリックな関数 `def f[T, U]` の型パラメータ名(文字列の列。通常は空。ADR 0022)。
-    Def = Struct.new(:name, :params, :return_type, :body, :span, :type_params, keyword_init: true) do
-      def initialize(type_params: [], **fields)
-        super(type_params: type_params.freeze, **fields)
+    # boundsは境界 `[T: Iface]` で、type_paramsと同じ長さの列。境界の無い要素は nil、ある要素はインターフェース名の
+    # TypeRef(Spanつき。型パラメータごとに1つ。ADR 0080・0085)。名前の列と分けるのは、既存の型検査が名前の列を
+    # そのまま使うため(境界は型検査が未対応と拒否する)。
+    Def = Struct.new(:name, :params, :return_type, :body, :span, :type_params, :bounds, keyword_init: true) do
+      def initialize(type_params: [], bounds: nil, **fields)
+        super(type_params: type_params.freeze, bounds: (bounds || Array.new(type_params.length)).freeze, **fields)
         freeze
       end
 
-      def to_s = "Def(#{[name, *type_params].join(', ')}, [#{params.join(', ')}], #{return_type}, #{body})"
+      def bounded? = bounds.any?
+
+      def to_s = "Def(#{[name, *type_param_labels].join(', ')}, [#{params.join(', ')}], #{return_type}, #{body})"
+
+      private
+
+      def type_param_labels = type_params.zip(bounds).map { |param, bound| bound ? "#{param}: #{bound}" : param }
     end
   end
 end
