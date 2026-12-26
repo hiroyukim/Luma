@@ -1,6 +1,6 @@
 # ADR 0072: C1の入口(compiler/main.lm)と Source・Span・Diagnostic のLuma実装(Issue #62、SH2の最初の単位、暫定)
 
-日付: 2026-12-26 / 状態: 提案(Issue #62 の実装時の設計判断。未承認)。根拠: `docs/spec/self_hosting.md` 7節(SH2)・4節・2節、ADR 0065・0071。`self_hosting.md` 10節の未決(フィールド書込み #33、型パラメータ制約 #36、既定メソッド・継承 #37、保留値のタスク間共有、標準出力書込み失敗、閉じた後の read/write)は確定していない(このADRも触れない)。
+日付: 2026-12-26 / 状態: 承認済み(2026-12-26、luma-cycleが自動承認。ユーザー委任。Issue #62 の実装時の設計判断)。根拠: `docs/spec/self_hosting.md` 7節(SH2)・4節・2節、ADR 0065・0071。`self_hosting.md` 10節の未決(フィールド書込み #33、型パラメータ制約 #36、既定メソッド・継承 #37、保留値のタスク間共有、標準出力書込み失敗、閉じた後の read/write)は確定していない(このADRも触れない)。
 
 ## 範囲
 - 実装した: `compiler/{main,cli,out,span,source,diagnostic}.lm`。`tokens|ast <file> [--json]` の引数処理とソース読込みまで。Lexer・Parser は後続Issue。
