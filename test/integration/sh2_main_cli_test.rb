@@ -33,19 +33,21 @@ class SH2MainCLITest < Minitest::Test
 
   def sample_source = File.join(LumaTestHelper::ROOT, "examples/arithmetic.lm")
 
-  # 受け入れ条件1・5: ast は host_args から受け取り、ソースを読んで Lexer・Parser(Issue #66)につなぐ。範囲内の入力は C0 と同じ出力、
-  # 範囲外の構文は「未対応」と明示して非0終了する(成功を装わず、stdout には何も出さない)。tokens は
+  # 受け入れ条件1・5: ast は host_args から受け取り、ソースを読んで Lexer・Parser(Issue #66)につなぐ。C0 と同じ出力。
+  # Parser 後半(ADR 0084)で、前半では「未対応」と明示していた struct 等も同じ出力になった。tokens は
   # test/integration/sh2_lexer_cli_test.rb、ast の詳細は sh2_parser_*_test.rb。
-  def test_ast_matches_c0_for_in_scope_source_and_refuses_out_of_scope_source
+  def test_ast_matches_c0_for_arithmetic_and_for_former_out_of_scope_source
     [[], ["--json"]].each do |extra|
       assert_equal c0("ast", sample_source, *extra), c1("ast", sample_source, *extra), extra.inspect
     end
     Dir.mktmpdir do |dir|
-      path = File.join(dir, "out_of_scope.lm")
+      path = File.join(dir, "back_half.lm")
       File.write(path, "struct P\n  x: Int\nend\n")
+      [[], ["--json"]].each do |extra|
+        assert_equal c0("ast", path, *extra), c1("ast", path, *extra), extra.inspect
+      end
       out, err, code = c1("ast", path)
-      assert_equal ["", 2], [out, code]
-      assert_match(/\Aluma: ast は C1 では未対応です\(.+\)\n\z/, err)
+      assert_equal ["Program(StructDef(P, [FieldDecl(x, Int)]))\n", "", 0], [out, err, code]
     end
   end
 

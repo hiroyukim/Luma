@@ -5,8 +5,9 @@
 # 変種名はプログラム全体で1つの名前空間(T005)なので、Node の変種は N、演算子の種別は Op で始める。
 # C0 の Add・Sub ... Or(二項演算 14 個)と Neg・Pos(単項 2 個)は、`NBinary(BinOp, ...)`・`NUnary(UnOp, ...)` にまとめた。
 # 表示の名前(`Add`)は ast_print.lm の `binop_name` で戻す。
-# この段階(Parser 前半)に無い変種: struct・enum・case・module・interface・impl・require・defer・do ブロック・修飾名・構造体の生成
-# (次の Issue)。Call・MethodCall は `do` ブロックを持たない(出会うと Parser が「未対応」と明示する)。
+# Parser 後半(Issue #66 後半、ADR 0084)で、struct・enum・case・module・interface・impl・require・defer・do ブロック・構造体の生成の
+# 変種を足した。修飾名 `A::b` は、C0 と同じく Call の名前(文字列 `Std::IO.puts`)で表すので変種は増えない。
+# Call・MethodCall は、末尾の `do` ブロックを `Option[Node]`(NDoBlock)で持つ(C0 の `block`、無ければ None)。
 require "span"
 
 enum BinOp
@@ -40,7 +41,7 @@ enum Node
   NVar(String, Span)
   NUnary(UnOp, Node, Span)
   NBinary(BinOp, Node, Node, Span)
-  NCall(String, Array[Node], Array[Node], Span)
+  NCall(String, Array[Node], Array[Node], Option[Node], Span)
   NBlock(Array[Node], Span)
   NAssign(String, Node, Span)
   NDeclare(String, Node, Node, Span)
@@ -53,9 +54,27 @@ enum Node
   NFuncType(Array[Node], Node, Span)
   NArrayLit(Array[Node], Span)
   NIndex(Node, Node, Span)
-  NMethodCall(Node, String, Array[Node], Span)
+  NMethodCall(Node, String, Array[Node], Option[Node], Span)
   NFieldGet(Node, String, Span)
   NTry(Node, Span)
+  NStructDef(String, Array[Node], Span)
+  NFieldDecl(String, Node, Span)
+  NStructNew(String, Array[Node], Span)
+  NFieldInit(String, Node, Span)
+  NEnumDef(String, Array[String], Array[Node], Span)
+  NVariantDecl(String, Array[Node], Span)
+  NCase(Node, Array[Node], Span)
+  NCaseArm(Option[Node], Node, Span)
+  NPattern(String, Array[Node], Span)
+  NBinding(String, Span)
+  NDefer(Node, Span)
+  NDoBlock(Array[Node], Node, Span)
+  NBlockParam(String, Span)
+  NModuleDef(String, Array[Node], Span)
+  NRequire(String, Span, Span)
+  NInterfaceDef(String, Array[Node], Span)
+  NMethodSig(String, Array[Node], Node, Span)
+  NImplDef(String, Span, Node, Array[Node], Span)
 end
 
 module Luma::Ast
@@ -80,7 +99,7 @@ module Luma::Ast
       s
     in NBinary(_, _, _, s)
       s
-    in NCall(_, _, _, s)
+    in NCall(_, _, _, _, s)
       s
     in NBlock(_, s)
       s
@@ -106,17 +125,53 @@ module Luma::Ast
       s
     in NIndex(_, _, s)
       s
-    in NMethodCall(_, _, _, s)
+    in NMethodCall(_, _, _, _, s)
       s
     in NFieldGet(_, _, s)
       s
     in NTry(_, s)
       s
+    in NStructDef(_, _, s)
+      s
+    in NFieldDecl(_, _, s)
+      s
+    in NStructNew(_, _, s)
+      s
+    in NFieldInit(_, _, s)
+      s
+    in NEnumDef(_, _, _, s)
+      s
+    in NVariantDecl(_, _, s)
+      s
+    in NCase(_, _, s)
+      s
+    in NCaseArm(_, _, s)
+      s
+    in NPattern(_, _, s)
+      s
+    in NBinding(_, s)
+      s
+    in NDefer(_, s)
+      s
+    in NDoBlock(_, _, s)
+      s
+    in NBlockParam(_, s)
+      s
+    in NModuleDef(_, _, s)
+      s
+    in NRequire(_, _, s)
+      s
+    in NInterfaceDef(_, _, s)
+      s
+    in NMethodSig(_, _, _, s)
+      s
+    in NImplDef(_, _, _, _, s)
+      s
     end
   end
 
-  # 括弧を含めた Span を持つ同じノードを返す(C0 の `rewrap`)。括弧の中に現れうるのは式のノードだけで、文・定義・型は
-  # 括弧の中に来ない(Parser が作らない)。それらは変えずに返す。
+  # 括弧を含めた Span を持つ同じノードを返す(C0 の `rewrap`)。括弧の中に現れうるのは式のノード(case・構造体の生成を含む)だけで、
+  # 文・定義・型は括弧の中に来ない(Parser が作らない)。それらは変えずに返す。
   def with_span(n: Node, s: Span): Node
     case n
     in NInt(v, _)
@@ -135,20 +190,24 @@ module Luma::Ast
       NUnary(op, operand, s)
     in NBinary(op, l, r, _)
       NBinary(op, l, r, s)
-    in NCall(name, targs, args, _)
-      NCall(name, targs, args, s)
+    in NCall(name, targs, args, block, _)
+      NCall(name, targs, args, block, s)
     in NIf(c, t, e, _)
       NIf(c, t, e, s)
     in NArrayLit(xs, _)
       NArrayLit(xs, s)
     in NIndex(o, i, _)
       NIndex(o, i, s)
-    in NMethodCall(o, name, args, _)
-      NMethodCall(o, name, args, s)
+    in NMethodCall(o, name, args, block, _)
+      NMethodCall(o, name, args, block, s)
     in NFieldGet(o, name, _)
       NFieldGet(o, name, s)
     in NTry(e, _)
       NTry(e, s)
+    in NCase(subject, arms, _)
+      NCase(subject, arms, s)
+    in NStructNew(name, inits, _)
+      NStructNew(name, inits, s)
     else
       n
     end

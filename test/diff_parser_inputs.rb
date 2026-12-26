@@ -8,7 +8,7 @@ module DiffParserInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
   LONG_CHAIN = (%w[1] * 200).join(" +\n  ").freeze
 
   # 範囲内: C0 が受理する入力と、C0 が構文エラーにする入力(診断が C0 と一致すること)。
-  SOURCES = {
+  FRONT_HALF = {
     # 優先順位・結合規則・括弧・単項(ADR 0005)
     "precedence" => "1 + 2 * 3\n",
     "left_assoc_sub" => "1 - 2 - 3 - 4\n",
@@ -122,22 +122,155 @@ module DiffParserInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
     "keyword_in_expression" => "1 + while\n"
   }.freeze
 
-  # 範囲外(次の Issue): C1 は「未対応」と明示して非0で終わる。C0 は通常どおり受理または診断。
-  UNSUPPORTED = {
+  # 後半の構文の入れ子(30段。VM の呼出し深さの上限の手前で、C0 と同じ木になる。上限は ADR 0084)。
+  NESTED_CASE = "#{"case e\nin A\n" * 30}1\n#{"end\n" * 30}".freeze
+  NESTED_DO = "#{"f() do\n" * 30}1\n#{"end\n" * 30}".freeze
+
+  # Parser 後半(Issue #66 の後半、ADR 0084)。前半では「未対応」と明示していた構文(struct・enum・module・require・interface・impl・
+  # case/in・defer・do ブロック・`A::b`・`Name.new(...)`)と、その構文エラー入力。範囲内で、C0 と完全に一致しなければならない。
+  BACK_HALF = {
     "struct_def" => "struct P\n  x: Int\nend\n",
+    "struct_empty" => "struct E\nend\n",
+    "struct_fields_generic_types" => "struct Q\n  xs: Array[Int]\n  f: (Int) -> Bool\n  m: Map[String, Int]\nend\n",
+    "struct_semicolons" => "struct P; x: Int; y: Int; end\n",
     "enum_def" => "enum E\n  A\n  B(Int)\nend\n",
+    "enum_generic" => "enum Opt[T]\n  Nothing\n  Just(T)\nend\n",
+    "enum_two_params" => "enum Res[T, E]\n  Ok(T)\n  Err(E)\nend\n",
+    "enum_empty" => "enum E\nend\n",
+    "enum_multi_args" => "enum S\n  R(Int, Int)\n  P(Array[Int], (Int) -> Int)\nend\n",
     "module_def" => "module M\n  def f: Int\n    1\n  end\nend\n",
+    "module_qualified_name" => "module Std::IO\n  def f: Int\n    1\n  end\n  def g(a: Int): Int\n    a\n  end\nend\n",
+    "module_empty" => "module M\nend\n",
     "require_stmt" => "require \"std/io\"\ndef main: Int\n  0\nend\n",
-    "interface_def" => "interface I\n  def f: Int\nend\n",
-    "impl_def" => "impl I for P\nend\n",
+    "require_escapes" => "require \"a\\n\\\"b\"\n",
+    "require_multibyte" => "require \"日本語/😀\"\n",
+    "require_many" => "require \"a\"\nrequire \"b\"\nrequire \"c\"\n",
+    "interface_def" => "interface I\n  def f: Int\n  def g(a: Int, b: Bool): I\nend\n",
+    "interface_empty" => "interface I\nend\n",
+    "impl_def" => "impl I for P\n  def f: Int\n    1\n  end\nend\n",
+    "impl_empty" => "impl I for P\nend\n",
+    "impl_for_generic_type" => "impl I for Array[Int]\n  def f: Int\n    1\n  end\nend\n",
+    "all_definitions_mixed" =>
+      "require \"std/io\"\n\nstruct P\n  x: Int\nend\n\nenum E\n  A\n  B(P)\nend\n\n" \
+      "interface I\n  def f: Int\nend\n\nimpl I for P\n  def f: Int\n    self.x\n  end\nend\n\n" \
+      "module M\n  def g: Int\n    1\n  end\nend\n\ndef main: Int\n  M::g()\nend\n",
     "case_expr" => "def f(e: E): Int\n  case e\n  in A\n    1\n  end\nend\n",
+    "case_with_else_and_bindings" =>
+      "def f(e: E): Int\n  case e\n  in A\n    1\n  in B(x, _)\n    x\n  else\n    2\n  end\nend\n",
+    "case_empty_arm_bodies" => "def f(e: E): Int\n  case e\n  in A\n  in B(x)\n  else\n  end\n  0\nend\n",
+    "case_top_level_expression" => "case e\nin A\n  1\nend\n",
+    "case_nested" => "def f(a: E, b: E): Int\n  case a\n  in A\n    case b\n    in B\n      1\n    end\n  end\nend\n",
+    "case_nested_deep" => NESTED_CASE,
+    "do_nested_deep" => NESTED_DO,
+    "case_in_parens" => "(case e\nin A\n  1\nend)\n",
+    "case_as_call_argument" => "f(case e\nin A\n  1\nend, 2)\n",
+    "case_subject_expression" => "case f(1) + 2\nin A\n  1\nend\n",
+    "case_semicolons" => "case e; in A; 1; else; 2; end\n",
     "defer_stmt" => "def f: Int\n  defer do\n    1\n  end\n  0\nend\n",
+    "defer_two" => "def f: Int\n  defer do\n    a()\n  end\n  defer do\n    b()\n  end\n  0\nend\n",
+    "defer_empty" => "def f: Int\n  defer do\n  end\n  0\nend\n",
     "do_block_on_call" => "def f: Int\n  g(1) do |x|\n    x\n  end\nend\n",
     "do_block_on_method" => "def f: Int\n  xs.each do |x|\n    x\n  end\n  0\nend\n",
+    "do_block_two_params" => "xs.each_with_index do |x, i|\n  x\nend\n",
+    "do_block_no_params" => "xs.each do\n  1\nend\n",
+    "do_block_call_no_args" => "f() do\n  1\nend\n",
+    "do_block_method_with_args" => "xs.fold(0) do |acc, x|\n  acc + x\nend\n",
+    "do_block_nested" => "xs.each do |x|\n  ys.each do |y|\n    x + y\n  end\nend\n",
+    "do_block_in_args_of_outer" => "f(g(1) do |x|\n  x\nend)\n",
+    "do_block_on_next_line_is_not_attached" => "f(1)\ndo\n",
+    "do_block_param_newline_in_parens" => "f(xs.each do\n  |x|\n  x\nend)\n",
     "qualified_call" => "def main: Int\n  Std::IO.puts(\"a\")\n  0\nend\n",
+    "qualified_double_colon_call" => "M::f(1, 2)\n",
+    "qualified_nested_module_call" => "Std::IO::f(1)\n",
+    "qualified_with_type_args" => "M::f[Int](1)\n",
+    "qualified_in_expression" => "1 + M::f(2) * Std::IO.g(3)\n",
     "struct_new" => "def f: Int\n  p = P.new(x: 1)\n  0\nend\n",
-    "def_after_def_then_struct" => "def f: Int\n  1\nend\nstruct P\n  x: Int\nend\n"
+    "struct_new_multiline" => "P.new(x: 1,\n  y: 2 + 3)\n",
+    "struct_new_empty" => "P.new()\n",
+    "struct_new_field_get" => "P.new(x: 1).x\n",
+    "struct_new_in_parens" => "(P.new(x: 1))\n",
+    "struct_new_nested" => "P.new(a: Q.new(b: 1), c: [1, 2])\n",
+    "new_without_call_is_field" => "P.new\n",
+    "struct_new_space_before_paren" => "P.new (x: 1)\n",
+    "try_qualified" => "try(M::f(1))\n",
+    # 後半の構文エラー(診断の code・位置・文言が C0 と一致すること)
+    "struct_missing_name" => "struct\nend\n",
+    "struct_no_separator" => "struct P x: Int\nend\n",
+    "struct_field_missing_colon" => "struct P\n  x Int\nend\n",
+    "struct_field_no_separator" => "struct P\n  x: Int y: Int\nend\n",
+    "struct_missing_end" => "struct P\n  x: Int\n",
+    "struct_field_bad_type" => "struct P\n  x: 1\nend\n",
+    "enum_missing_name" => "enum\nend\n",
+    "enum_lowercase_type_param" => "enum E[t]\n  A\nend\n",
+    "enum_variant_no_separator" => "enum E\n  a b\nend\n",
+    "enum_unclosed_variant_args" => "enum E\n  A(Int\nend\n",
+    "enum_empty_variant_args" => "enum E\n  A()\nend\n",
+    "enum_variant_not_identifier" => "enum E\n  1\nend\n",
+    "enum_missing_end" => "enum E\n  A\n",
+    "module_lowercase_name" => "module m\nend\n",
+    "module_lowercase_segment" => "module A::b\nend\n",
+    "module_space_before_colons" => "module A ::B\nend\n",
+    "module_space_after_colons" => "module A:: B\nend\n",
+    "module_dangling_colons" => "module A::\nend\n",
+    "module_non_def_member" => "module M\n  struct P\n  end\nend\n",
+    "module_missing_end" => "module M\n  def f: Int\n    1\n  end\n",
+    "module_member_no_separator" => "module M\n  def f: Int\n    1\n  end def g: Int\n  end\nend\n",
+    "require_non_string" => "require 1\n",
+    "require_interpolated" => "require \"a\#{b}\"\n",
+    "require_missing_path" => "require\n",
+    "require_no_separator_after" => "require \"a\" 1\n",
+    "interface_lowercase_name" => "interface i\nend\n",
+    "interface_non_def_member" => "interface I\n  1\nend\n",
+    "interface_member_with_body" => "interface I\n  def f: Int\n    1\n  end\nend\n",
+    "interface_sig_missing_colon" => "interface I\n  def f\nend\n",
+    "interface_missing_end" => "interface I\n  def f: Int\n",
+    "impl_missing_for" => "impl I Q\nend\n",
+    "impl_lowercase_interface" => "impl i for P\nend\n",
+    "impl_non_def_member" => "impl I for P\n  struct\nend\n",
+    "impl_header_no_separator" => "impl I for P def f: Int\nend\n",
+    "impl_missing_end" => "impl I for P\n  def f: Int\n    1\n  end\n",
+    "case_missing_end" => "case e\n  1\nend\n",
+    "case_subject_no_separator" => "case e in A\nend\n",
+    "case_underscore_pattern" => "case e\nin _\n  1\nend\n",
+    "case_nested_pattern" => "case e\nin A(B(x))\nend\n",
+    "case_literal_pattern" => "case e\nin A(1)\nend\n",
+    "case_unclosed_pattern" => "case e\nin A(x\nend\n",
+    "case_pattern_not_identifier" => "case e\nin 1\nend\n",
+    "case_arm_no_separator" => "case e\nin A 1\nend\n",
+    "case_eof_in_arm" => "case e\nin A\n  1\n",
+    "case_missing_subject" => "case\nin A\nend\n",
+    "defer_without_do" => "def f: Unit\n  defer 1\nend\n",
+    "defer_missing_end" => "def f: Unit\n  defer do\n    1\n",
+    "defer_at_top_level" => "defer do\n  1\nend\n",
+    "do_unclosed_params" => "xs.each do |x\n  1\nend\n",
+    "do_param_not_identifier" => "xs.each do |1|\nend\n",
+    "do_missing_end" => "xs.each do\n  1\n",
+    "do_empty_pipes" => "xs.each do ||\n  1\nend\n",
+    "qualified_without_call" => "Std::IO.puts\n",
+    "qualified_without_call_double_colon" => "M::f\n",
+    "qualified_space_after_colons" => "Std:: IO.f(1)\n",
+    "qualified_space_before_colons" => "Std ::IO.f(1)\n",
+    "qualified_space_around_dot" => "Std::IO .f(1)\n",
+    "qualified_dangling" => "M::\n",
+    "qualified_member_not_identifier" => "M::1\n",
+    "struct_new_missing_colon" => "P.new(x 1)\n",
+    "struct_new_positional" => "P.new(1)\n",
+    "struct_new_unclosed" => "P.new(x: 1\n",
+    "struct_new_trailing_comma" => "P.new(x: 1,)\n",
+    "struct_new_in_definition_position" => "struct P\n  x: Int\nend\nP.new(x: 1)\n",
+    "def_inside_case_arm" => "case e\nin A\n  def f: Int\n  end\nend\n",
+    "enum_inside_def_is_p006" => "def f: Int\n  enum E\n  end\nend\n",
+    "require_inside_def" => "def f: Int\n  require \"a\"\nend\n",
+    "interface_inside_def" => "def f: Int\n  interface I\n  end\nend\n",
+    "impl_inside_def" => "def f: Int\n  impl I for P\n  end\nend\n"
   }.freeze
+
+  # 前半の「範囲外」は、後半の実装(ADR 0084)で無くなった。C1 の Parser が「未対応」と明示する構文は、今は無い。
+  # (差分テスト基盤の「範囲外」の仕組み自体は、将来の構文追加に備えて残す。)
+  UNSUPPORTED = {}.freeze
+
+  # 範囲内の全入力(前半・後半。名前は一意)。
+  SOURCES = FRONT_HALF.merge(BACK_HALF).freeze
 
   # 範囲内で、構文エラーとして C0 と同じ診断が出る入力の、手で決めた期待値(code と開始位置 行:列)。
   # 位置は ADR 0009 の規則(P001=読めない式のトークン、P003=余剰トークン等)と C0 の Parser のソースから読んだ値で、C0 の出力のコピーではない。
@@ -165,4 +298,10 @@ module DiffParserInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
                 string_escapes string_nested_interp call_type_args field_get try_expression def_generic
                 def_generic_lowercase_param def_function_type def_statements non_assoc_relational unclosed_paren
                 extra_after_expression def_missing_end def_nested_def huge_integer logic_levels].freeze
+
+  # 後半の変異テスト(ADR 0084)で使う入力。後半の各変異が通る経路を含む。
+  BACK_MUTATION = %w[struct_new_multiline enum_generic case_with_else_and_bindings case_empty_arm_bodies
+                     case_underscore_pattern case_in_parens do_block_two_params do_block_on_call
+                     qualified_nested_module_call qualified_space_before_colons module_lowercase_name
+                     require_interpolated impl_missing_for defer_without_do impl_def require_stmt].freeze
 end

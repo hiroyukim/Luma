@@ -25,8 +25,8 @@ module DiffHarness
   # 実行器が結果を得られない(C1が作れない、結果の形が違う等)。差分ではなく、比較できなかったこと。
   class LoadFailure < StandardError; end
 
-  # scope: :out は「Parser 前半の範囲外の構文(struct・enum・case・do ブロック等)を含む」入力。C1 は未対応と明示して非0で終わってよい
-  # (ADR 0083)。nil と :in は範囲内で、C0 と完全に一致しなければならない。
+  # scope: :out は「C1 の Parser がまだ移植していない構文を含む」入力。C1 は未対応と明示して非0で終わってよい(ADR 0083)。
+  # Parser 後半(ADR 0084)で移植が揃ったので、今の入力は全て :in。nil と :in は範囲内で、C0 と完全に一致しなければならない。
   Input = Struct.new(:name, :path, :kind, :scope, keyword_init: true)
 
   Result = Struct.new(:input, :mode, :status, :fields, :detail, keyword_init: true)
@@ -46,9 +46,11 @@ module DiffHarness
       "crlf_unexpected" => "def main: Int\r\n  y = 2 @ 3\r\n  y\r\nend\r\n"
     }.freeze
 
-    # Parser 前半の範囲外の構文(次の Issue): 字句の単位で見る(文字列・コメントの中は除く)。ここに載らない範囲外の構文があれば、
-    # C1 の「未対応」が範囲内の入力に出たことになり、「未対応」として不合格になる(寛容な方向にだけずれうる)。
-    OUT_OF_SCOPE = /\b(?:struct|enum|module|require|interface|impl|case|defer|do)\b|::|\.new\(/
+    # C1 の Parser が「未対応」と明示する構文(範囲外)の、字句の単位の見分け方(文字列・コメントの中は除く)。Parser 後半(Issue #66 後半、
+    # ADR 0084)で struct・enum・case・do ブロック等がすべて移植されたので、今は範囲外の構文は無く、何にも一致しない正規表現にしている
+    # (仕組み自体は、将来 C0 に構文が増えて C1 が追いつくまでの間のために残す。#73 の境界構文など)。範囲外の構文が C1 に現れたら、
+    # ここへ字句のパターンを足す。足し忘れた入力は「未対応」として不合格になる(寛容な方向にはずれない)。
+    OUT_OF_SCOPE = /(?!)/
 
     module_function
 
@@ -102,11 +104,11 @@ module DiffHarness
       build(root, SHORT_EXAMPLES, sources: 0, generated: 0, errors: [], edges: edges)
     end
 
-    # Parser の変異テスト用(Issue #66): Parser の各経路を通る境界入力と、範囲外の入力1件(未対応の経路)。
-    def parser_mutation(root:)
-      parser = DiffParserInputs::SOURCES.slice(*DiffParserInputs::MUTATION)
-      build(root, SHORT_EXAMPLES.first(3), sources: 0, generated: 0, errors: [], parser: parser,
-                                           unsupported: DiffParserInputs::UNSUPPORTED.slice("case_expr"))
+    # Parser の変異テスト用(Issue #66): Parser の各経路を通る境界入力(DiffParserInputs::MUTATION)と短縮の examples。
+    # back: true は後半の変異(ADR 0084)用で、後半の構文を通る境界入力(BACK_MUTATION)だけ(変異ごとに C1 を作り直すので小さく保つ)。
+    def parser_mutation(root:, back: false)
+      parser = DiffParserInputs::SOURCES.slice(*(back ? DiffParserInputs::BACK_MUTATION : DiffParserInputs::MUTATION))
+      build(root, back ? [] : SHORT_EXAMPLES.first(3), sources: 0, generated: 0, errors: [], parser: parser)
     end
 
     def short(root:) = build(root, SHORT_EXAMPLES, sources: 1, generated: 3, errors: ERROR_SOURCES.keys.first(4))
@@ -316,10 +318,10 @@ module DiffHarness
     # 登録済みの変異(Lexer 分は Issue #65、Parser 分は Issue #66。docs/lessons/sh2-diff-test.md)。
     # 空のままでは `rake diff:mutate` は成功しない。target は、どのコーパス・形態で検出を確かめるか(:lexer か :parser)。
     CATALOG = (DiffLexerMutations::LIST.map { |attrs| new(**attrs) } +
-               DiffParserMutations::LIST.map { |attrs| new(**attrs) }).freeze
+               DiffParserMutations::ALL.map { |attrs| new(**attrs) }).freeze
 
-    # どのコーパス・形態で検出を確かめるか。Parser のファイルへの変異は :parser、それ以外(Lexer・出力)は :lexer。
-    def suite = DiffParserMutations::FILES.include?(file) ? :parser : :lexer
+    # どのコーパス・形態で検出を確かめるか(:lexer・:parser・:parser_back。分け方は DiffParserMutations.suite_of)。
+    def suite = DiffParserMutations.suite_of(name, file)
   end
 
   # 実行器。別Rubyプロセス(--disable-gems)で bin/luma を呼ぶ。

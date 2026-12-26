@@ -1,8 +1,9 @@
 # C1 の CLI(C0の lib/luma/cli.rb に対応。SH2、Issue #62)。引数は host_args() で受け取り、`run` が「C0なら返すはずの
 # 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
 # main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
-# tokens は Lexer(lexer.lm、Issue #65)、ast は Lexer と Parser 前半(parser.lm・ast_print.lm、Issue #66)で C0 と同じ出力を返す。
-# Parser 前半の範囲外の構文(struct・enum・case・do ブロック等)は、「未対応」と明示して非0を返す(成功を装わない)。
+# tokens は Lexer(lexer.lm、Issue #65)、ast は Lexer と Parser(parser.lm・ast_print.lm、Issue #66 の前半・後半)で C0 と同じ出力を返す。
+# Parser が内部の目印(code `C1-UNSUPPORTED`)を返したときは、「未対応」と明示して非0を返す(成功を装わない)。Parser 後半(ADR 0084)で
+# C0 の文法は全部読めるので、今 Parser はこれを返さない(将来 C0 に構文が増えて C1 が追いつくまでの仕組みとして残す)。
 require "std/error"
 require "std/bytes"
 require "std/file"
@@ -142,7 +143,7 @@ module Luma::Cli
     end
   end
 
-  # ast: C0 と同じく、Lexer → Parser の順。字句・構文エラーは診断を stderr へ(終了コード2)。範囲外の構文は、Parser が出す
+  # ast: C0 と同じく、Lexer → Parser の順。字句・構文エラーは診断を stderr へ(終了コード2)。未対応の構文は、Parser が出す
   # 内部の目印(code `C1-UNSUPPORTED`)を、成功を装わない「未対応」の表示にする。
   def run_ast(src: Source, json: Bool): Int
     case Luma::Lexer.tokenize(src)

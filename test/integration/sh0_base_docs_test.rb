@@ -60,21 +60,25 @@ class SH0BaseDocsTest < Minitest::Test
     end
   end
 
-  # 4節: Parser は前半だけ移植(Issue #66)。「部分的に移植」とし、差分テストの根拠・未移植の範囲・制約を理由に持つ。「移植済み」とは言わない。
-  def test_status_table_marks_the_parser_as_partially_ported_with_the_unported_part_and_constraint
+  # 4節: Parser は前半・後半とも移植した(Issue #66、ADR 0083・0084)。「移植済み」は差分テストで一致したときだけなので、行は差分テストの
+  # 根拠と制約(VM の呼出し深さによる入れ子の上限、型パラメータ境界 #73 が未対応)を理由に持つ。
+  def test_status_table_marks_the_parser_as_ported_with_the_differential_evidence_and_constraints
     row = status_rows.find { |r| r.first.start_with?("Parser") }
-    assert_includes row[1], "部分的に移植"
-    refute_includes row[1], "移植済み"
-    %w[差分テスト 未移植 制約 struct case].each { |word| assert_includes row[2], word }
+    assert_includes row[1], "移植済み"
+    refute_includes row[1], "部分的"
+    %w[差分テスト 制約 struct case #73 LUMA-R002].each { |word| assert_includes row[2], word }
   end
 
-  # 4節: 「移植済み」は差分テストで一致したときだけ。Lexer の行は、一致の根拠(差分テスト)と制約を持つ。
-  def test_status_table_marks_only_the_lexer_as_ported_with_its_constraint
-    row = status_rows.find { |r| r.first.start_with?("Lexer") }
-    assert_includes row[1], "移植済み"
-    assert_includes row[2], "差分テスト"
-    assert_includes row[2], "制約"
-    status_rows.reject { |r| r.first.start_with?("Lexer") }.each do |other|
+  # 4節: 「移植済み」は差分テストで一致したときだけ。Lexer と Parser の行は、一致の根拠(差分テスト)と制約を持つ。他の行は移植済みと言わない。
+  def test_status_table_marks_only_the_lexer_and_the_parser_as_ported_with_their_constraints
+    ported = %w[Lexer Parser]
+    ported.each do |name|
+      row = status_rows.find { |r| r.first.start_with?(name) }
+      assert_includes row[1], "移植済み", name
+      assert_includes row[2], "差分テスト", name
+      assert_includes row[2], "制約", name
+    end
+    status_rows.reject { |r| ported.any? { |name| r.first.start_with?(name) } }.each do |other|
       refute_match(/\A移植済み/, other[1].to_s, other.first)
     end
   end

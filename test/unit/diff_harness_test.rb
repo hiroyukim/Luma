@@ -133,27 +133,37 @@ class DiffHarnessTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
     assert_equal 1, report.count(:match)
   end
 
-  # scope_of: 文字列・コメントの中のキーワードは数えない。字句の単位で範囲外の構文を見分ける。
-  def test_scope_of_ignores_strings_and_comments
+  # scope_of: 範囲外の構文は、Parser 後半(ADR 0084)で無くなった。かつて範囲外だった構文も、今は範囲内(:in)。
+  def test_scope_of_treats_every_former_out_of_scope_construct_as_in_scope
     assert_equal :in, H::Corpus.scope_of("# struct enum\nx = \"case do ::\"\n")
     assert_equal :in, H::Corpus.scope_of("def f: Int\n  1\nend\n")
     %w[struct enum module require interface impl case defer do].each do |kw|
-      assert_equal :out, H::Corpus.scope_of("#{kw} x\n"), kw
+      assert_equal :in, H::Corpus.scope_of("#{kw} x\n"), kw
     end
-    assert_equal :out, H::Corpus.scope_of("A::b(1)\n")
-    assert_equal :out, H::Corpus.scope_of("p = P.new(x: 1)\n")
-    assert_equal :in, H::Corpus.scope_of("sdo = 1\nundo(2)\n") # 識別子の一部は数えない
+    assert_equal :in, H::Corpus.scope_of("A::b(1)\n")
+    assert_equal :in, H::Corpus.scope_of("p = P.new(x: 1)\n")
   end
 
-  def test_parser_corpus_labels_unsupported_inputs_out_and_edges_in
+  # 仕組みは残してある: 範囲外のパターンを足せば、字句の単位(文字列・コメントの中を除く)で :out と判定される。
+  def test_scope_of_mechanism_still_ignores_strings_and_comments_when_a_pattern_is_registered
+    stub = Regexp.new('\bfuture_syntax\b')
+    H::Corpus.send(:remove_const, :OUT_OF_SCOPE)
+    H::Corpus.const_set(:OUT_OF_SCOPE, stub)
+    begin
+      assert_equal :out, H::Corpus.scope_of("future_syntax x\n")
+      assert_equal :in, H::Corpus.scope_of("# future_syntax\nx = \"future_syntax\"\n")
+    ensure
+      H::Corpus.send(:remove_const, :OUT_OF_SCOPE)
+      H::Corpus.const_set(:OUT_OF_SCOPE, /(?!)/)
+    end
+  end
+
+  def test_parser_corpus_has_no_unsupported_inputs_and_all_inputs_are_in_scope
     corpus = H::Corpus.parser(root: ROOT)
-    unsupported = corpus.select { |i| i.kind == :parser_unsupported }
-    assert(unsupported.all? { |i| i.scope == :out })
-    assert(corpus.select { |i| i.kind == :parser_edge }.all? { |i| i.scope == :in })
-    assert_operator unsupported.size, :>=, 10
-    # examples の範囲内・範囲外は、中身から決まる(arithmetic は範囲内、enums は範囲外)。
+    assert(corpus.none? { |i| i.kind == :parser_unsupported })
+    assert(corpus.all? { |i| i.scope == :in })
     scopes = corpus.select { |i| i.kind == :example }.to_h { |i| [i.name, i.scope] }
-    assert_equal %i[in out], scopes.values_at("examples/arithmetic.lm", "examples/enums.lm")
+    assert_equal %i[in in], scopes.values_at("examples/arithmetic.lm", "examples/enums.lm")
   end
 
   def test_out_of_scope_is_not_listed_as_a_problem_in_the_report_text

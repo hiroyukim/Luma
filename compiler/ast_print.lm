@@ -120,8 +120,8 @@ module Luma::AstPrint
       "#{unop_name(op)}(#{to_text(e)})"
     in NBinary(op, l, r, _)
       "#{binop_name(op)}(#{to_text(l)}, #{to_text(r)})"
-    in NCall(name, targs, args, _)
-      "Call(#{with_head(with_head(name, targs), args)})"
+    in NCall(name, targs, args, block, _)
+      "Call(#{with_block(with_head(with_head(name, targs), args), block)})"
     in NBlock(stmts, _)
       "Block(#{list(stmts)})"
     in NAssign(name, v, _)
@@ -155,12 +155,68 @@ module Luma::AstPrint
       "ArrayLit(#{list(xs)})"
     in NIndex(o, i, _)
       "Index(#{to_text(o)}, #{to_text(i)})"
-    in NMethodCall(o, name, args, _)
-      "MethodCall(#{with_head("#{to_text(o)}, #{name}", args)})"
+    in NMethodCall(o, name, args, block, _)
+      "MethodCall(#{with_block(with_head("#{to_text(o)}, #{name}", args), block)})"
     in NFieldGet(o, name, _)
       "FieldGet(#{to_text(o)}, #{name})"
     in NTry(e, _)
       "Try(#{to_text(e)})"
+    in NStructDef(name, fields, _)
+      "StructDef(#{name}, [#{list(fields)}])"
+    in NFieldDecl(name, t, _)
+      "FieldDecl(#{name}, #{to_text(t)})"
+    in NStructNew(name, inits, _)
+      "StructNew(#{with_head(name, inits)})"
+    in NFieldInit(name, v, _)
+      "#{name}: #{to_text(v)}"
+    in NEnumDef(name, params, variants, _)
+      "EnumDef(#{name}#{names(params)}, [#{list(variants)}])"
+    in NVariantDecl(name, types, _)
+      "VariantDecl(#{with_head(name, types)})"
+    in NCase(subject, arms, _)
+      "Case(#{with_head(to_text(subject), arms)})"
+    in NCaseArm(pattern, body, _)
+      "CaseArm(#{pattern_text(pattern)}, #{to_text(body)})"
+    in NPattern(name, bindings, _)
+      "Pattern(#{with_head(name, bindings)})"
+    in NBinding(name, _)
+      "Binding(#{name})"
+    in NDefer(body, _)
+      "Defer(#{to_text(body)})"
+    in NDoBlock(params, body, _)
+      "DoBlock([#{list(params)}], #{to_text(body)})"
+    in NBlockParam(name, _)
+      "BlockParam(#{name})"
+    in NModuleDef(name, defs, _)
+      "Module(#{name}, [#{list(defs)}])"
+    in NRequire(path, _, _)
+      "Require(#{Luma::Inspect.string(path)})"
+    in NInterfaceDef(name, sigs, _)
+      "Interface(#{name}, [#{list(sigs)}])"
+    in NMethodSig(name, params, ret, _)
+      "Sig(#{name}, [#{list(params)}], #{to_text(ret)})"
+    in NImplDef(iface, _, t, defs, _)
+      "Impl(#{iface}, #{to_text(t)}, [#{list(defs)}])"
+    end
+  end
+
+  # ブロックがあれば、末尾に `, DoBlock(...)` を足す(C0 の `[..., block].compact.join(', ')`)。
+  def with_block(head: String, block: Option[Node]): String
+    case block
+    in Some(b)
+      "#{head}, #{to_text(b)}"
+    in None
+      head
+    end
+  end
+
+  # case の腕の見出し: パターン、else の腕は `else`。
+  def pattern_text(pattern: Option[Node]): String
+    case pattern
+    in Some(p)
+      to_text(p)
+    in None
+      "else"
     end
   end
 
@@ -185,7 +241,7 @@ module Luma::AstPrint
       unop_name(op)
     in NBinary(op, _, _, _)
       binop_name(op)
-    in NCall(_, _, _, _)
+    in NCall(_, _, _, _, _)
       "Call"
     in NBlock(_, _)
       "Block"
@@ -211,12 +267,48 @@ module Luma::AstPrint
       "ArrayLit"
     in NIndex(_, _, _)
       "Index"
-    in NMethodCall(_, _, _, _)
+    in NMethodCall(_, _, _, _, _)
       "MethodCall"
     in NFieldGet(_, _, _)
       "FieldGet"
     in NTry(_, _)
       "Try"
+    in NStructDef(_, _, _)
+      "StructDef"
+    in NFieldDecl(_, _, _)
+      "FieldDecl"
+    in NStructNew(_, _, _)
+      "StructNew"
+    in NFieldInit(_, _, _)
+      "FieldInit"
+    in NEnumDef(_, _, _, _)
+      "EnumDef"
+    in NVariantDecl(_, _, _)
+      "VariantDecl"
+    in NCase(_, _, _)
+      "Case"
+    in NCaseArm(_, _, _)
+      "CaseArm"
+    in NPattern(_, _, _)
+      "Pattern"
+    in NBinding(_, _)
+      "Binding"
+    in NDefer(_, _)
+      "Defer"
+    in NDoBlock(_, _, _)
+      "DoBlock"
+    in NBlockParam(_, _)
+      "BlockParam"
+    in NModuleDef(_, _, _)
+      "ModuleDef"
+    in NRequire(_, _, _)
+      "Require"
+    in NInterfaceDef(_, _, _)
+      "InterfaceDef"
+    in NMethodSig(_, _, _, _)
+      "MethodSig"
+    in NImplDef(_, _, _, _, _)
+      "ImplDef"
     end
   end
 
@@ -233,8 +325,8 @@ module Luma::AstPrint
     in NBinary(_, l, r, _)
       out.push(l)
       out.push(r)
-    in NCall(_, targs, args, _)
-      out = concat(targs, args)
+    in NCall(_, targs, args, block, _)
+      out = with_optional(concat(targs, args), block)
     in NBlock(stmts, _)
       out = stmts
     in NAssign(_, v, _)
@@ -274,17 +366,70 @@ module Luma::AstPrint
     in NIndex(o, i, _)
       out.push(o)
       out.push(i)
-    in NMethodCall(o, _, args, _)
+    in NMethodCall(o, _, args, block, _)
       out.push(o)
-      out = concat(out, args)
+      out = with_optional(concat(out, args), block)
     in NFieldGet(o, _, _)
       out.push(o)
     in NTry(e, _)
       out.push(e)
     else
+      out = back_half_children(n)
+    end
+    out
+  end
+
+  # 後半の構文の子(C0 の `ASTPrinter.children_of` の struct_children 以降)。
+  def back_half_children(n: Node): Array[Node]
+    out: Array[Node] = []
+    case n
+    in NStructDef(_, fields, _)
+      out = fields
+    in NFieldDecl(_, t, _)
+      out.push(t)
+    in NStructNew(_, inits, _)
+      out = inits
+    in NFieldInit(_, v, _)
+      out.push(v)
+    in NEnumDef(_, _, variants, _)
+      out = variants
+    in NVariantDecl(_, types, _)
+      out = types
+    in NCase(subject, arms, _)
+      out.push(subject)
+      out = concat(out, arms)
+    in NCaseArm(pattern, body, _)
+      out = with_optional(out, pattern)
+      out.push(body)
+    in NPattern(_, bindings, _)
+      out = bindings
+    in NDefer(body, _)
+      out.push(body)
+    in NDoBlock(params, body, _)
+      out = concat(params, [body])
+    in NModuleDef(_, defs, _)
+      out = defs
+    in NInterfaceDef(_, sigs, _)
+      out = sigs
+    in NMethodSig(_, params, ret, _)
+      out = concat(params, [ret])
+    in NImplDef(_, _, t, defs, _)
+      out.push(t)
+      out = concat(out, defs)
+    else
       ()
     end
     out
+  end
+
+  # 新しい配列で、optional が Some なら末尾にその値を足す(C0 の `[..., block].compact`)。
+  def with_optional(xs: Array[Node], optional: Option[Node]): Array[Node]
+    case optional
+    in Some(x)
+      concat(xs, [x])
+    in None
+      xs
+    end
   end
 
   # 新しい配列(引数は変えない)。
@@ -308,7 +453,7 @@ module Luma::AstPrint
     case n
     in NVar(name, _)
       Some(name)
-    in NCall(name, _, _, _)
+    in NCall(name, _, _, _, _)
       Some(name)
     in NAssign(name, _, _)
       Some(name)
@@ -322,10 +467,34 @@ module Luma::AstPrint
       Some(name)
     in NFieldGet(_, name, _)
       Some(name)
-    in NMethodCall(_, name, _, _)
+    in NMethodCall(_, name, _, _, _)
       Some(name)
     in NFuncType(_, _, _)
       Some(to_text(n))
+    in NStructDef(name, _, _)
+      Some(name)
+    in NFieldDecl(name, _, _)
+      Some(name)
+    in NStructNew(name, _, _)
+      Some(name)
+    in NFieldInit(name, _, _)
+      Some(name)
+    in NEnumDef(name, _, _, _)
+      Some(name)
+    in NVariantDecl(name, _, _)
+      Some(name)
+    in NPattern(name, _, _)
+      Some(name)
+    in NBinding(name, _)
+      Some(name)
+    in NBlockParam(name, _)
+      Some(name)
+    in NModuleDef(name, _, _)
+      Some(name)
+    in NInterfaceDef(name, _, _)
+      Some(name)
+    in NMethodSig(name, _, _, _)
+      Some(name)
     else
       None
     end
@@ -340,6 +509,26 @@ module Luma::AstPrint
       Some(JBool(v))
     in NStr(v, _)
       Some(JStr(v))
+    in NRequire(path, _, _)
+      Some(JStr(path))
+    else
+      None
+    end
+  end
+
+  # `value` 以外の、ノード固有の1項目(C0 の `value_field`): 列挙型は型パラメータ名の配列 `params`、impl は `interface`。
+  def extra_of(n: Node): Option[JMember]
+    case n
+    in NEnumDef(_, params, _, _)
+      items: Array[Json] = []
+      i = 0
+      while i < params.len()
+        items.push(JStr(params[i]))
+        i = i + 1
+      end
+      Some(member("params", JArr(items)))
+    in NImplDef(iface, _, _, _, _)
+      Some(member("interface", JStr(iface)))
     else
       None
     end
@@ -368,6 +557,12 @@ module Luma::AstPrint
     case value_of(n)
     in Some(v)
       members.push(member("value", v))
+    in None
+      ()
+    end
+    case extra_of(n)
+    in Some(m)
+      members.push(m)
     in None
       ()
     end
