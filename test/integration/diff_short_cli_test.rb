@@ -37,15 +37,14 @@ class DiffShortCLITest < Minitest::Test
     assert_equal report.results.size.positive? && report.count(:match).positive? && all_good, report.ok?
   end
 
-  # 受け入れ条件3: C1は Lexer(Issue #65)と Parser 前半(Issue #66)を持つので、tokens 系は全件「一致」。ast 系は、範囲内
-  # (arithmetic・functions・strings・構文エラー入力・生成入力)は「一致」、範囲外(enums・lines/main の struct/enum/case/require/::)は
-  # 「範囲外」(未対応と明示して非0)。短縮コーパスは合格する。
+  # 受け入れ条件3: C1は Lexer(Issue #65)と Parser(Issue #66 の前半・後半)を持つので、tokens 系も ast 系も全件「一致」
+  # (enums・lines/main の struct/enum/case/require/:: も含む)。範囲外・未対応は0。短縮コーパスは合格する。
   def test_current_c1_lexer_parser_state_is_visible_in_counts
     assert_equal 0, report.count(:mismatch), report.to_s
     assert_equal 0, report.count(:unsupported), report.to_s
     assert_equal [:match], statuses_of("tokens")
-    assert_equal %i[match out_of_scope], statuses_of("ast").sort
-    assert_operator report.count(:out_of_scope), :>=, 4
+    assert_equal [:match], statuses_of("ast")
+    assert_equal 0, report.count(:out_of_scope), report.to_s
     assert_predicate report, :ok?, report.to_s
   end
 

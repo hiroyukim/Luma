@@ -4,7 +4,9 @@
 # 「不一致」を出す(= 検査が働く)ことを、test/integration/sh2_parser_mutation_test.rb と `rake diff:mutate` で確かめる。
 # from は、そのファイルで最初に現れる位置が置換される。Stale(from が見つからない)は失敗になるので、ソースを直したらここも直す。
 # 分類: 結合規則・優先順位(演算子の取り違え)、単項、非結合の検査、Span(結合・括弧・空の本体)、文字列(エスケープ・補間)、
-# elsif の形、型適用・関数型・型パラメータ、整数、診断(code・文言)、範囲外の構文の扱い、出力の形(JSON のキー順・値・表示)。
+# elsif の形、型適用・関数型・型パラメータ、整数、診断(code・文言)、出力の形(JSON のキー順・値・表示)。
+# Parser 後半(ADR 0084): 構造体の生成・列挙型の型パラメータ・case の腕(else・空の腕・`_`・括弧の Span)・do ブロック(引数・Span)・
+# 修飾名(区切り・空白の検査・Span)・モジュール名・require の補間・impl の `for`・defer の `do`・後半の出力(params・interface・value・else の表示)。
 module DiffParserMutations
   FILES = %w[parser.lm ast.lm ast_print.lm].freeze
 
@@ -31,7 +33,7 @@ module DiffParserMutations
     { name: "elsif-without-else-block", file: "parser.lm",
       from: "Some(NBlock([nested], sp(nested)))", to: "Some(nested)" },
     { name: "type-application-arguments-replaced-by-call-arguments", file: "parser.lm",
-      from: "Ok(NCall(name.lexeme, type_args, args,", to: "Ok(NCall(name.lexeme, args, args," },
+      from: "Ok(NCall(name, type_args, args,", to: "Ok(NCall(name, args, args," },
     { name: "function-type-params-dropped", file: "parser.lm",
       from: "      params = try(parse_type_list(st))\n    end\n    try(close_paren(st, \"function type\"))",
       to: "      dropped = try(parse_type_list(st))\n    end\n    try(close_paren(st, \"function type\"))" },
@@ -40,9 +42,6 @@ module DiffParserMutations
     { name: "diagnostic-code-p003-as-p001", file: "parser.lm",
       from: "\"LUMA-P003\", \"unexpected \#{describe(t)} after expression\"",
       to: "\"LUMA-P001\", \"unexpected \#{describe(t)} after expression\"" },
-    { name: "case-reports-syntax-error-not-unsupported", file: "parser.lm",
-      from: "elsif c == Luma::Token.code(TkCase)\n      Err(unsupported",
-      to: "elsif c == Luma::Token.code(TkImpl)\n      Err(unsupported" },
     { name: "integer-parsed-in-radix-8", file: "parser.lm",
       from: "v = v * 10 +", to: "v = v * 8 +" },
     { name: "json-line-column-swapped", file: "ast_print.lm",
@@ -53,4 +52,61 @@ module DiffParserMutations
     { name: "text-str-not-inspected", file: "ast_print.lm",
       from: "\"Str(\#{Luma::Inspect.string(v)})\"", to: "\"Str(\#{v})\"" }
   ].freeze
+
+  # Parser 後半(ADR 0084)の変異。変異ごとにC1を作り直して全入力を比べるので、後半の変異は後半の入力(`DiffParserInputs::BACK_MUTATION`)だけで
+  # 比べる(前半の入力は後半の構文を通らないので、検出に効かない。時間を半分にする)。
+  BACK_LIST = [
+    { name: "struct-new-span-ends-at-name", file: "parser.lm",
+      from: "Ok(NStructNew(name.lexeme, inits, join(name.span, close.span)))",
+      to: "Ok(NStructNew(name.lexeme, inits, name.span))" },
+    { name: "enum-type-params-dropped", file: "parser.lm",
+      from: "      params = try(parse_type_params(st))\n    end\n    try(require_separator(st, \"after the enum",
+      to: "      dropped = try(parse_type_params(st))\n    end\n    try(require_separator(st, \"after the enum" },
+    { name: "case-else-arm-gets-a-pattern", file: "parser.lm",
+      from: "Ok(NCaseArm(None, body,", to: "Ok(NCaseArm(Some(NBinding(\"else\", keyword.span)), body," },
+    { name: "case-empty-arm-span-uses-empty-body", file: "parser.lm",
+      from: "if stmts.len() == 0\n        head", to: "if stmts.len() == 99\n        head" },
+    { name: "case-underscore-pattern-allowed", file: "parser.lm",
+      from: "lexeme_is(head, \"_\")", to: "lexeme_is(head, \"__\")" },
+    { name: "case-paren-span-not-rewrapped", file: "ast.lm",
+      from: "    in NCase(subject, arms, _)\n      NCase(subject, arms, s)",
+      to: "    in NCase(subject, arms, old)\n      NCase(subject, arms, old)" },
+    { name: "do-block-params-dropped", file: "parser.lm",
+      from: "    params = try(parse_block_params(st))\n    saved",
+      to: "    params: Array[Node] = []\n    dropped = try(parse_block_params(st))\n    saved" },
+    { name: "call-block-span-ignored", file: "parser.lm",
+      from: "join(name_span, end_span(block, close.span))", to: "join(name_span, close.span)" },
+    { name: "qualified-name-joined-with-dot", file: "parser.lm",
+      from: "qualified = \"\#{qualified}::\#{last.lexeme}\"", to: "qualified = \"\#{qualified}.\#{last.lexeme}\"" },
+    { name: "qualified-space-before-colons-allowed", file: "parser.lm",
+      from: "adjacent = colons.span.start_byte == module_token.span.end_byte && member.span",
+      to: "adjacent = true && member.span" },
+    { name: "module-lowercase-name-accepted", file: "parser.lm",
+      from: "if starts_upper(t.lexeme)\n      Ok(t.lexeme)", to: "if true\n      Ok(t.lexeme)" },
+    { name: "require-interpolation-allowed", file: "parser.lm",
+      from: "Err(error_at(\"LUMA-P005\", \"the path of 'require' must not use interpolation\", sp(path)))",
+      to: "Ok(NRequire(\"\", sp(path), join(keyword.span, sp(path))))" },
+    { name: "impl-for-not-required", file: "parser.lm",
+      from: "|| lexeme_is(marker, \"for\") == false", to: "|| false" },
+    { name: "defer-without-do-accepted", file: "parser.lm",
+      from: "try(expect(st, TkDo, \"'do' after 'defer'\"))", to: "()" },
+    { name: "json-enum-params-missing", file: "ast_print.lm",
+      from: "Some(member(\"params\", JArr(items)))", to: "None" },
+    { name: "json-impl-interface-key-renamed", file: "ast_print.lm",
+      from: "member(\"interface\", JStr(iface))", to: "member(\"iface\", JStr(iface))" },
+    { name: "json-require-value-missing", file: "ast_print.lm",
+      from: "in NRequire(path, _, _)\n      Some(JStr(path))", to: "in NRequire(path, _, _)\n      None" },
+    { name: "text-case-else-label-changed", file: "ast_print.lm",
+      from: "in None\n      \"else\"", to: "in None\n      \"Else\"" }
+  ].freeze
+
+  BACK_NAMES = BACK_LIST.map { |attrs| attrs.fetch(:name) }.freeze
+  ALL = (LIST + BACK_LIST).freeze
+
+  # 変異の対象のコーパス・形態: 後半の変異は :parser_back、Parser のファイルへの他の変異は :parser、それ以外(Lexer・出力)は :lexer。
+  def self.suite_of(name, file)
+    return :parser_back if BACK_NAMES.include?(name)
+
+    FILES.include?(file) ? :parser : :lexer
+  end
 end

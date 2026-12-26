@@ -1,11 +1,13 @@
-# Parser 前半(C0 の lib/luma/parser.rb・parser/{cursor,expressions,primaries,statements,definitions,arrays,type_applications}.rb に対応。
-# SH2、Issue #66、ADR 0083、暫定)。式・文・def・if/while・型注釈・配列・try・呼出し・型適用・メソッド呼出し・添字・フィールド参照まで。
+# Parser(C0 の lib/luma/parser.rb・parser/{cursor,expressions,primaries,statements,definitions,arrays,type_applications,structs,enums,blocks,
+# modules,interfaces}.rb に対応。SH2、Issue #66、ADR 0083(前半)・0084(後半)、暫定)。式・文・def・if/while・型注釈・配列・try・呼出し・
+# 型適用・メソッド呼出し・添字・フィールド参照(前半)と、struct・enum・module・require・interface・impl の定義、case/in、defer、do ブロック、
+# 修飾名 `A::b`、構造体の生成 `Name.new(...)`(後半)。
 # 優先順位は || < && < 等値 < 順序比較 < 加減 < 乗除 < 単項 < 後置 < primary(ADR 0005)。等値・順序比較は非結合(P007)。
 # NEWLINE の継続判定は文脈で行う: 括弧内と二項演算子・代入・`,` 直後の改行は読み飛ばし、if/while/def の本体の中では括弧の継続を解除する。
 #
-# 範囲外(次の Issue): struct・enum・module・require・interface・impl の定義、case/in、defer、do ブロック、修飾名(A::b)、構造体の
-# 生成(P.new(...))。出会ったら、診断 code `C1-UNSUPPORTED`(利用者には表示しない内部の目印。cli.lm が「未対応」と明示して終了コード2)を返す。
-# 範囲外の構文より前に C0 が構文エラーにする入力は、同じ位置で C0 と同じ診断になる(読む順序が C0 と同じ)。
+# C0 の文法は全部読める(範囲外の構文は無い)。診断の code・文言・位置は C0 と同じ(読む順序が C0 と同じ)。
+# 「未対応」と明示する仕組み(内部の目印の診断を cli.lm が表示に変える。終了コード2)は、将来 C0 に構文が増えて C1 が追いつくまでの
+# ために cli.lm に残してあるが、Parser は今これを返さない。
 #
 # 状態の持ち方(構造体のフィールド書込みを使わない。self_hosting.md 10節の1・#33は未決。ADR 0077 の Lexer の方式):
 #   - 読み進める位置と括弧の深さは、PState の中の Array[Int](reg[0] = 位置、reg[1] = 括弧の深さ)。フィールドそのものは差し替えず、
@@ -69,7 +71,7 @@ module Luma::Parser
     Ok(items)
   end
 
-  # トップレベルは def を任意の数だけ並べられる(ADR 0013・0018)。def 以外の定義は範囲外。
+  # トップレベルは def・struct・enum・module・require・interface・impl を、任意の数・任意の順で並べられる(ADR 0013・0018・0023・0024・0026)。
   def parse_definitions(st: PState): Result[Array[Node], Diagnostic]
     items: Array[Node] = []
     while is_top_level(peek_code(st))
@@ -87,11 +89,21 @@ module Luma::Parser
   end
 
   def parse_definition(st: PState): Result[Node, Diagnostic]
-    t = peek(st)
-    if peek_code(st) == Luma::Token.code(TkDef)
+    c = peek_code(st)
+    if c == Luma::Token.code(TkDef)
       parse_def(st)
+    elsif c == Luma::Token.code(TkStruct)
+      parse_struct(st)
+    elsif c == Luma::Token.code(TkModule)
+      parse_module(st)
+    elsif c == Luma::Token.code(TkRequire)
+      parse_require(st)
+    elsif c == Luma::Token.code(TkInterface)
+      parse_interface(st)
+    elsif c == Luma::Token.code(TkImpl)
+      parse_impl(st)
     else
-      Err(unsupported(t, "トップレベルの '#{t.lexeme}' の定義は Parser 後半(SH2 の次の Issue)で実装する"))
+      parse_enum(st)
     end
   end
 
@@ -125,9 +137,20 @@ module Luma::Parser
     Luma::Diagnostic.make(code, message, Some(t.span))
   end
 
-  # 範囲外の構文。診断 code `C1-UNSUPPORTED` は利用者に表示しない目印(cli.lm が「未対応」と明示して終了コード2)。
-  def unsupported(t: Token, what: String): Diagnostic
-    Luma::Diagnostic.make("C1-UNSUPPORTED", what, Some(t.span))
+  # トークンではなくノードの Span に付ける診断(C0 の `error(code, message, node)` で node を渡す場合)。
+  def error_at(code: String, message: String, span: Span): Diagnostic
+    Luma::Diagnostic.make(code, message, Some(span))
+  end
+
+  # トークンの元のテキストが text と同じか(`for`・`new` のように予約語にしない語の判定。文字列は `==` ではなくバイト列で比べる)。
+  def lexeme_is(t: Token, text: String): Bool
+    Std::Bytes.equals(to_bytes(t.lexeme), to_bytes(text))
+  end
+
+  # 大文字(A-Z)で始まるか(C0 の `/\A[A-Z]/`)。
+  def starts_upper(s: String): Bool
+    first = bytes_get(to_bytes(s), 0)
+    first >= 65 && first <= 90
   end
 
   # C0 の `describe`: EOF は `end of input`、他は `種別 "元のテキスト"`(Ruby の inspect と同じ表示)。
@@ -387,17 +410,22 @@ module Luma::Parser
     Ok(node)
   end
 
-  # `.name` の直後(同じ行)に `(` があればメソッド呼出し、`do` があればブロック付き(範囲外)、どちらも無ければフィールド参照。
+  # `.name` の直後(同じ行)に `(` があればメソッド呼出し、`do` があれば引数なしのブロック付き呼出し(`items.each do |x| ... end`)、
+  # どちらも無ければフィールド参照。
   def parse_member(st: PState, object: Node): Result[Node, Diagnostic]
     advance(st)
     name = try(expect(st, TkIdentifier, "field name after '.'"))
     if raw_is(st, 0, TkLParen)
       return parse_method_call(st, object, name)
     end
-    if raw_is(st, 0, TkDo)
-      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
+    block = try(parse_trailing_block(st))
+    case block
+    in Some(b)
+      no_args: Array[Node] = []
+      Ok(NMethodCall(object, name.lexeme, no_args, block, join(sp(object), sp(b))))
+    in None
+      Ok(NFieldGet(object, name.lexeme, join(sp(object), name.span)))
     end
-    Ok(NFieldGet(object, name.lexeme, join(sp(object), name.span)))
   end
 
   def parse_method_call(st: PState, object: Node, name: Token): Result[Node, Diagnostic]
@@ -405,10 +433,18 @@ module Luma::Parser
     set_depth(st, depth(st) + 1)
     args = try(parse_arguments(st))
     close = try(close_paren(st, "method call"))
-    if raw_is(st, 0, TkDo)
-      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
+    block = try(parse_trailing_block(st))
+    Ok(NMethodCall(object, name.lexeme, args, block, join(sp(object), end_span(block, close.span))))
+  end
+
+  # ブロックがあればその Span、無ければ閉じ括弧の Span(C0 の `(block || close).span`)。
+  def end_span(block: Option[Node], close: Span): Span
+    case block
+    in Some(b)
+      sp(b)
+    in None
+      close
     end
-    Ok(NMethodCall(object, name.lexeme, args, join(sp(object), close.span)))
   end
 
   # 開き括弧の直後から、`)` の手前まで。カンマ区切り(末尾のカンマは許さない)。
@@ -461,7 +497,7 @@ module Luma::Parser
     elsif c == Luma::Token.code(TkTry)
       parse_try(st)
     elsif c == Luma::Token.code(TkCase)
-      Err(unsupported(t, "case/in は Parser 後半(SH2 の次の Issue)で実装する"))
+      parse_case_isolated(st)
     else
       Err(error("LUMA-P001", "expected expression but found #{describe(t)}", t))
     end
@@ -571,21 +607,20 @@ module Luma::Parser
     end
   end
 
-  # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。`Name.new(` と `A::b` は範囲外。
+  # 識別子の直後の `(` は呼出し。括弧が無い識別子はローカル参照(設計書3.3)。`Name.new(` は構造体の生成、`A::b(` は修飾名の呼出し。
   def parse_name(st: PState): Result[Node, Diagnostic]
-    first = peek(st)
     if struct_new_ahead(st)
-      return Err(unsupported(first, "構造体の生成 Name.new(...) は Parser 後半(SH2 の次の Issue)で実装する"))
+      return parse_struct_new(st)
     end
     if raw_is(st, 1, TkColonColon)
-      return Err(unsupported(first, "修飾名 A::b は Parser 後半(SH2 の次の Issue)で実装する"))
+      return parse_qualified_call(st)
     end
     name = advance(st)
     type_args = try(parse_type_application_if_any(st))
     if raw_is(st, 0, TkLParen) == false
       return Ok(NVar(name.lexeme, name.span))
     end
-    parse_call(st, name, type_args)
+    parse_call(st, name.lexeme, name.span, type_args)
   end
 
   # `Name.new(` の並び(`new` は予約語にせず、この並びのときだけ生成式。ADR 0013)。
@@ -596,20 +631,18 @@ module Luma::Parser
     if raw_is(st, 2, TkIdentifier) == false
       return false
     end
-    p = pos(st)
-    Std::Bytes.equals(to_bytes(st.tokens[p + 2].lexeme), to_bytes("new")) && raw_is(st, 3, TkLParen)
+    lexeme_is(st.tokens[pos(st) + 2], "new") && raw_is(st, 3, TkLParen)
   end
 
-  # 呼出し `f(x)` と、型適用つきの呼出し `f[Int](x)`(ADR 0016 第1節・0022)。name の直後の `(` から `)` まで。
-  def parse_call(st: PState, name: Token, type_args: Array[Node]): Result[Node, Diagnostic]
+  # 呼出し `f(x)` と、型適用つきの呼出し `f[Int](x)`(ADR 0016 第1節・0022)と、あればブロック。name の直後の `(` から `)` まで。
+  # 修飾名の呼出しでは、name は `Std::IO.puts` のような1つの文字列で、name_span は修飾名全体の範囲(ADR 0025)。
+  def parse_call(st: PState, name: String, name_span: Span, type_args: Array[Node]): Result[Node, Diagnostic]
     advance(st)
     set_depth(st, depth(st) + 1)
     args = try(parse_arguments(st))
     close = try(close_paren(st, "call"))
-    if raw_is(st, 0, TkDo)
-      return Err(unsupported(st.tokens[pos(st)], "do ブロックは Parser 後半(SH2 の次の Issue)で実装する"))
-    end
-    Ok(NCall(name.lexeme, type_args, args, join(name.span, close.span)))
+    block = try(parse_trailing_block(st))
+    Ok(NCall(name, type_args, args, block, join(name_span, end_span(block, close.span))))
   end
 
   def parse_type_application_if_any(st: PState): Result[Array[Node], Diagnostic]
@@ -783,7 +816,7 @@ module Luma::Parser
     elsif c == Luma::Token.code(TkWhile)
       parse_while(st)
     elsif c == Luma::Token.code(TkDefer)
-      Err(unsupported(t, "defer は Parser 後半(SH2 の次の Issue)で実装する"))
+      parse_defer(st)
     elsif c == Luma::Token.code(TkDef) || c == Luma::Token.code(TkStruct) || c == Luma::Token.code(TkEnum) ||
           c == Luma::Token.code(TkModule)
       Err(error("LUMA-P006", "'#{t.lexeme}' is only allowed at top level", t))
@@ -958,5 +991,493 @@ module Luma::Parser
     args = try(parse_type_list(st))
     close = try(close_bracket(st, "type arguments"))
     Ok(NTypeRef(name.lexeme, args, join(name.span, close.span)))
+  end
+
+  # --- 構造体(ADR 0013): 宣言 `struct Name ... end` と生成式 `Name.new(field: expr)` ---
+
+  def parse_struct(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(expect(st, TkIdentifier, "struct name"))
+    try(require_separator(st, "after the struct name"))
+    fields = try(parse_fields_isolated(st))
+    last = try(expect_end(st, "'struct'", keyword))
+    Ok(NStructDef(name.lexeme, fields, join(keyword.span, last.span)))
+  end
+
+  def parse_fields_isolated(st: PState): Result[Array[Node], Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_fields(st)
+    set_depth(st, saved)
+    result
+  end
+
+  # フィールド行 `name: Type` の並び。`end`(または EOF)まで。
+  def parse_fields(st: PState): Result[Array[Node], Diagnostic]
+    fields: Array[Node] = []
+    skip_separators(st)
+    while at(st, TkEnd) == false && at(st, TkEof) == false
+      field = try(parse_field_decl(st))
+      fields.push(field)
+      if at(st, TkEnd) == false
+        try(require_separator(st, "after a field"))
+      end
+      skip_separators(st)
+    end
+    Ok(fields)
+  end
+
+  def parse_field_decl(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "field name"))
+    try(expect(st, TkColon, "':' and a field type"))
+    type = try(parse_type(st))
+    Ok(NFieldDecl(name.lexeme, type, join(name.span, sp(type))))
+  end
+
+  # `Name.new(` から `)` まで。`.` と `new` は位置で読み飛ばす(`struct_new_ahead` で並びを確かめ済み)。
+  def parse_struct_new(st: PState): Result[Node, Diagnostic]
+    name = advance(st)
+    set_pos(st, pos(st) + 2)
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    inits: Array[Node] = []
+    if at(st, TkRParen) == false
+      first = try(parse_field_init(st))
+      inits.push(first)
+      while accept(st, TkComma)
+        more = try(parse_field_init(st))
+        inits.push(more)
+      end
+    end
+    close = try(close_paren(st, "constructor call"))
+    Ok(NStructNew(name.lexeme, inits, join(name.span, close.span)))
+  end
+
+  def parse_field_init(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "field name ('name: value')"))
+    try(expect(st, TkColon, "':' after the field name"))
+    value = try(parse_expression(st))
+    Ok(NFieldInit(name.lexeme, value, join(name.span, sp(value))))
+  end
+
+  # --- 列挙型(ADR 0016・0018): 宣言 `enum Name[T] ... end` ---
+
+  # `enum Name` / コンストラクタの行 `Name` または `Name(Type, ...)` の並び / `end`。
+  def parse_enum(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(expect(st, TkIdentifier, "enum name"))
+    params: Array[String] = []
+    if raw_is(st, 0, TkLBracket)
+      params = try(parse_type_params(st))
+    end
+    try(require_separator(st, "after the enum name"))
+    variants = try(parse_variants_isolated(st))
+    last = try(expect_end(st, "'enum'", keyword))
+    Ok(NEnumDef(name.lexeme, params, variants, join(keyword.span, last.span)))
+  end
+
+  def parse_variants_isolated(st: PState): Result[Array[Node], Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_variants(st)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_variants(st: PState): Result[Array[Node], Diagnostic]
+    variants: Array[Node] = []
+    skip_separators(st)
+    while at(st, TkEnd) == false && at(st, TkEof) == false
+      variant = try(parse_variant(st))
+      variants.push(variant)
+      if at(st, TkEnd) == false
+        try(require_separator(st, "after a constructor"))
+      end
+      skip_separators(st)
+    end
+    Ok(variants)
+  end
+
+  def parse_variant(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "constructor name"))
+    types: Array[Node] = []
+    if raw_is(st, 0, TkLParen) == false
+      return Ok(NVariantDecl(name.lexeme, types, name.span))
+    end
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    types = try(parse_type_list(st))
+    close = try(close_paren(st, "constructor arguments"))
+    Ok(NVariantDecl(name.lexeme, types, join(name.span, close.span)))
+  end
+
+  # --- case/in(ADR 0016・0018) ---
+
+  # primary の `case` 式は、括弧の継続を解除して(in_body)読む。
+  def parse_case_isolated(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_case(st, keyword)
+    set_depth(st, saved)
+    result
+  end
+
+  # `case` の後に対象の式、続いて `in` の腕を並べ、最後に任意で `else`、`end` で閉じる。
+  def parse_case(st: PState, keyword: Token): Result[Node, Diagnostic]
+    subject = try(parse_expression(st))
+    try(require_separator(st, "after the case subject"))
+    skip_separators(st)
+    arms: Array[Node] = []
+    while at(st, TkIn)
+      arm = try(parse_in_arm(st))
+      arms.push(arm)
+    end
+    if at(st, TkElse)
+      else_arm = try(parse_else_arm(st))
+      arms.push(else_arm)
+    end
+    last = try(expect_end(st, "'case'", keyword))
+    Ok(NCase(subject, arms, join(keyword.span, last.span)))
+  end
+
+  def parse_in_arm(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    pattern = try(parse_pattern(st))
+    try(require_separator(st, "after the pattern"))
+    body = try(parse_body(st))
+    Ok(NCaseArm(Some(pattern), body, join(keyword.span, arm_end(body, sp(pattern)))))
+  end
+
+  def parse_else_arm(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    body = try(parse_body(st))
+    Ok(NCaseArm(None, body, join(keyword.span, arm_end(body, keyword.span))))
+  end
+
+  # 空の本体の Span は長さ0なので、見出し(パターンまたはキーワード)の終わりまでを腕の範囲にする(C0 の `body_end`)。
+  def arm_end(body: Node, head: Span): Span
+    case body
+    in NBlock(stmts, s)
+      if stmts.len() == 0
+        head
+      else
+        s
+      end
+    else
+      sp(body)
+    end
+  end
+
+  # 構造はコンストラクタと、その直下の名前または `_` まで。入れ子とリテラルは初版に含めない(ADR 0016)。
+  def parse_pattern(st: PState): Result[Node, Diagnostic]
+    head = peek(st)
+    if peek_code(st) == Luma::Token.code(TkIdentifier) && lexeme_is(head, "_")
+      return Err(error("LUMA-P005", "a pattern must start with a constructor name; use 'else' to match anything", head))
+    end
+    name = try(expect(st, TkIdentifier, "constructor name after 'in'"))
+    bindings: Array[Node] = []
+    if raw_is(st, 0, TkLParen) == false
+      return Ok(NPattern(name.lexeme, bindings, name.span))
+    end
+    advance(st)
+    first = try(parse_binding(st))
+    bindings.push(first)
+    while accept(st, TkComma)
+      more = try(parse_binding(st))
+      bindings.push(more)
+    end
+    close = try(expect(st, TkRParen, "')' to close the pattern (nested and literal patterns are not supported)"))
+    Ok(NPattern(name.lexeme, bindings, join(name.span, close.span)))
+  end
+
+  def parse_binding(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "a name or '_' (nested and literal patterns are not supported)"))
+    Ok(NBinding(name.lexeme, name.span))
+  end
+
+  # --- defer と do ブロック(ADR 0020・0021) ---
+
+  # `defer do ... end`。`do` は defer の直後だけに置ける。本体は括弧の継続を解除して読む。
+  def parse_defer(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    try(expect(st, TkDo, "'do' after 'defer'"))
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_defer_rest(st, keyword)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_defer_rest(st: PState, keyword: Token): Result[Node, Diagnostic]
+    body = try(parse_body(st))
+    last = try(expect_end(st, "'defer'", keyword))
+    Ok(NDefer(body, join(keyword.span, last.span)))
+  end
+
+  # 呼出しの末尾に結びつく `do |a, b| ... end`。`do` は呼出しの閉じ括弧と同じ行にあるときだけ結びつく(改行では結びつかない)。
+  def parse_trailing_block(st: PState): Result[Option[Node], Diagnostic]
+    if raw_is(st, 0, TkDo) == false
+      return Ok(None)
+    end
+    keyword = advance(st)
+    params = try(parse_block_params(st))
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_block_rest(st, keyword, params)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_block_rest(st: PState, keyword: Token, params: Array[Node]): Result[Option[Node], Diagnostic]
+    body = try(parse_body(st))
+    last = try(expect_end(st, "'do'", keyword))
+    Ok(Some(NDoBlock(params, body, join(keyword.span, last.span))))
+  end
+
+  # `|x, y|`。無ければ引数なし。型は書かない(受ける関数の関数型から決まる)。
+  def parse_block_params(st: PState): Result[Array[Node], Diagnostic]
+    params: Array[Node] = []
+    if at(st, TkPipe) == false
+      return Ok(params)
+    end
+    advance(st)
+    first = try(parse_block_param(st))
+    params.push(first)
+    while accept(st, TkComma)
+      more = try(parse_block_param(st))
+      params.push(more)
+    end
+    try(expect(st, TkPipe, "'|' to close the block parameters"))
+    Ok(params)
+  end
+
+  def parse_block_param(st: PState): Result[Node, Diagnostic]
+    name = try(expect(st, TkIdentifier, "block parameter name"))
+    Ok(NBlockParam(name.lexeme, name.span))
+  end
+
+  # --- モジュール・修飾名(ADR 0023・0025)と require(ADR 0024) ---
+
+  # `module Name` / `def` の並び / `end`。中に置けるのは def だけ(入れ子の module・struct・enum は置けない)。
+  def parse_module(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(parse_module_name(st))
+    try(require_separator(st, "after the module name"))
+    defs = try(parse_module_defs_isolated(st))
+    last = try(expect_end(st, "'module'", keyword))
+    Ok(NModuleDef(name, defs, join(keyword.span, last.span)))
+  end
+
+  def parse_module_defs_isolated(st: PState): Result[Array[Node], Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_module_defs(st)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_module_defs(st: PState): Result[Array[Node], Diagnostic]
+    defs: Array[Node] = []
+    skip_separators(st)
+    while at(st, TkEnd) == false && at(st, TkEof) == false
+      t = peek(st)
+      if at(st, TkDef) == false
+        return Err(error("LUMA-P006", "only 'def' is allowed inside a module, found #{describe(t)}", t))
+      end
+      d = try(parse_def(st))
+      defs.push(d)
+      if at(st, TkEnd) == false
+        try(require_separator(st, "after 'end'"))
+      end
+      skip_separators(st)
+    end
+    Ok(defs)
+  end
+
+  # `require "path"`(ADR 0024)。パスは補間のない文字列リテラルだけ。読込みは Parser では行わない(Loader の仕事)。
+  def parse_require(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    t = peek(st)
+    if peek_code(st) != Luma::Token.code(TkStringBegin)
+      return Err(error("LUMA-P005", "expected a string literal path after 'require' but found #{describe(t)}", t))
+    end
+    path = try(parse_string(st))
+    case path
+    in NStr(value, s)
+      Ok(NRequire(value, s, join(keyword.span, s)))
+    else
+      Err(error_at("LUMA-P005", "the path of 'require' must not use interpolation", sp(path)))
+    end
+  end
+
+  # `Name` または `Std::IO` のような `::` 区切りの名前(ADR 0025 暫定判断: 入れ子にせず1つの名前として扱う)。
+  # 各区間は大文字で始まり、`::` の前後に空白は置けない。
+  def parse_module_name(st: PState): Result[String, Diagnostic]
+    previous = try(expect(st, TkIdentifier, "module name"))
+    name = try(parse_module_segment(previous))
+    while at(st, TkColonColon)
+      colons = advance(st)
+      if colons.span.start_byte != previous.span.end_byte
+        return Err(error("LUMA-P005", "no spaces are allowed around '::' in a module name", colons))
+      end
+      previous = try(adjacent_identifier(st, colons))
+      segment = try(parse_module_segment(previous))
+      name = "#{name}::#{segment}"
+    end
+    Ok(name)
+  end
+
+  def parse_module_segment(t: Token): Result[String, Diagnostic]
+    if starts_upper(t.lexeme)
+      Ok(t.lexeme)
+    else
+      Err(error("LUMA-P005", "module name must start with an uppercase letter but found #{describe(t)}", t))
+    end
+  end
+
+  def adjacent_identifier(st: PState, colons: Token): Result[Token, Diagnostic]
+    t = peek(st)
+    if peek_code(st) == Luma::Token.code(TkIdentifier) && t.span.start_byte == colons.span.end_byte
+      Ok(advance(st))
+    else
+      Err(error("LUMA-P005", "expected a module name right after '::' (no spaces) but found #{describe(t)}", t))
+    end
+  end
+
+  # `Name::f(...)`、`Std::IO::f(...)`、`Std::IO.f(...)`(ADR 0023・0025)。`::` と `.` の前後に空白は置けない(Span が修飾名そのものを
+  # 指すため)。呼出しの括弧は必須。名前は書かれたとおりの文字列で持つ(`Std::IO.f`)。
+  def parse_qualified_call(st: PState): Result[Node, Diagnostic]
+    first = advance(st)
+    last = first
+    qualified = first.lexeme
+    while at(st, TkColonColon)
+      colons = advance(st)
+      last = try(parse_member_after(st, last, colons, "'::'"))
+      qualified = "#{qualified}::#{last.lexeme}"
+    end
+    if at(st, TkDot)
+      dot = advance(st)
+      last = try(parse_member_after(st, last, dot, "'.'"))
+      qualified = "#{qualified}.#{last.lexeme}"
+    end
+    type_args = try(parse_type_application_if_any(st))
+    if raw_is(st, 0, TkLParen) == false
+      return Err(error("LUMA-P005", "expected '(' after #{qualified}", peek(st)))
+    end
+    parse_call(st, qualified, join(first.span, last.span), type_args)
+  end
+
+  # `::` または `.` の直後の名前。前後に空白が無く、識別子であること(C0 の `parse_member_after`。トークンは生の位置から読む)。
+  def parse_member_after(st: PState, module_token: Token, colons: Token, separator: String): Result[Token, Diagnostic]
+    member = st.tokens[pos(st)]
+    adjacent = colons.span.start_byte == module_token.span.end_byte && member.span.start_byte == colons.span.end_byte
+    if adjacent && raw_is(st, 0, TkIdentifier)
+      Ok(advance(st))
+    else
+      Err(error("LUMA-P005", "expected a function name right after #{separator} (no spaces) but found #{describe(member)}", member))
+    end
+  end
+
+  # --- インターフェースと実装(ADR 0016 第3節、ADR 0026) ---
+
+  def parse_interface(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(parse_type_name(st, "interface"))
+    try(require_separator(st, "after the interface name"))
+    sigs = try(parse_signatures_isolated(st))
+    last = try(expect_end(st, "'interface'", keyword))
+    Ok(NInterfaceDef(name.lexeme, sigs, join(keyword.span, last.span)))
+  end
+
+  def parse_signatures_isolated(st: PState): Result[Array[Node], Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_signatures(st)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_signatures(st: PState): Result[Array[Node], Diagnostic]
+    sigs: Array[Node] = []
+    skip_separators(st)
+    while at(st, TkEnd) == false && at(st, TkEof) == false
+      t = peek(st)
+      if at(st, TkDef) == false
+        return Err(error("LUMA-P006", "only 'def' signatures (without a body) are allowed inside an interface, found #{describe(t)}", t))
+      end
+      sig = try(parse_signature(st))
+      sigs.push(sig)
+      if at(st, TkEnd) == false
+        try(require_separator(st, "after a method signature"))
+      end
+      skip_separators(st)
+    end
+    Ok(sigs)
+  end
+
+  # `def name(params): Type`。本体と `end` は無く、型パラメータも持たない(ADR 0026)。
+  def parse_signature(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    name = try(expect(st, TkIdentifier, "method name"))
+    params: Array[Node] = []
+    if at(st, TkLParen)
+      params = try(parse_params(st))
+    end
+    try(expect(st, TkColon, "':' and a return type"))
+    return_type = try(parse_type(st))
+    Ok(NMethodSig(name.lexeme, params, return_type, join(keyword.span, sp(return_type))))
+  end
+
+  # `impl Iface for Type ... end`。`for` は予約語にせず、`impl Iface` の直後の位置だけで読む(識別子 `for` を他の場所で使えなくしないため)。
+  def parse_impl(st: PState): Result[Node, Diagnostic]
+    keyword = advance(st)
+    iface = try(parse_type_name(st, "interface"))
+    marker = peek(st)
+    if peek_code(st) != Luma::Token.code(TkIdentifier) || lexeme_is(marker, "for") == false
+      return Err(error("LUMA-P005", "expected 'for' after the interface name but found #{describe(marker)}", marker))
+    end
+    advance(st)
+    type = try(parse_type(st))
+    try(require_separator(st, "after the impl header"))
+    defs = try(parse_impl_defs_isolated(st))
+    last = try(expect_end(st, "'impl'", keyword))
+    Ok(NImplDef(iface.lexeme, iface.span, type, defs, join(keyword.span, last.span)))
+  end
+
+  def parse_impl_defs_isolated(st: PState): Result[Array[Node], Diagnostic]
+    saved = depth(st)
+    set_depth(st, 0)
+    result = parse_impl_defs(st)
+    set_depth(st, saved)
+    result
+  end
+
+  def parse_impl_defs(st: PState): Result[Array[Node], Diagnostic]
+    defs: Array[Node] = []
+    skip_separators(st)
+    while at(st, TkEnd) == false && at(st, TkEof) == false
+      t = peek(st)
+      if at(st, TkDef) == false
+        return Err(error("LUMA-P006", "only 'def' is allowed inside an impl, found #{describe(t)}", t))
+      end
+      d = try(parse_def(st))
+      defs.push(d)
+      if at(st, TkEnd) == false
+        try(require_separator(st, "after 'end'"))
+      end
+      skip_separators(st)
+    end
+    Ok(defs)
+  end
+
+  # 大文字で始まる識別子(型と同じ規則)。
+  def parse_type_name(st: PState, what: String): Result[Token, Diagnostic]
+    name = try(expect(st, TkIdentifier, "#{what} name"))
+    if starts_upper(name.lexeme)
+      Ok(name)
+    else
+      Err(error("LUMA-P005", "#{what} name must start with an uppercase letter but found #{describe(name)}", name))
+    end
   end
 end

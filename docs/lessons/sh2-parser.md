@@ -1,4 +1,4 @@
-# 教材: ASTとParser前半をLumaで書く(SH2、Issue #66、ADR 0083)
+# 教材: ASTとParserをLumaで書く(SH2、Issue #66、ADR 0083・0084)
 
 ## 解決する問題と理論用語
 構文解析(parsing)は、トークン列を**抽象構文木(AST)**にする工程。C0(Ruby製)の再帰下降Parserを、Lumaの列挙型・構造体・`Result`/`try` で書き直し、`ast`・`ast --json` の出力が**バイト一致**することで、Luma でコンパイラの中核が書けることを確かめる。要点は4つ。
@@ -6,6 +6,8 @@
 - **NEWLINE は文区切りだが、括弧内・二項演算子の直後では継続**。Lexer は NEWLINE を残し、継続の判定は Parser が文脈で行う(`括弧の深さ` と `in_body`)。
 - **ASTは不変の値**。ノードは Span(UTF-8バイト位置の半開区間)を持ち、変換は新しいノードを返す。
 - **エラーは値で返す**。例外が無いので `Result[Node, Diagnostic]` と `try(expr)`(`Err` なら現在の関数から返る)で伝える。
+
+- **後半の構文(ADR 0084)**: 定義(`struct`・`enum`・`module`・`require`・`interface`・`impl`)は、本体を「終端(`end`)まで読む」小さな再帰下降で、本体の中の改行は文区切り(括弧の継続を解除)。`case/in` は対象の式 → `in` の腕(パターンは「コンストラクタ名と、その直下の名前か `_`」まで、入れ子・リテラルは無い)→ 任意の `else` → `end`。`do` ブロックは直前の呼出しの閉じ括弧と**同じ行**にあるときだけ結びつく(改行では結びつかない)。修飾名 `Std::IO.puts(...)` は入れ子にせず、書かれたとおりの1つの名前(`::`・`.` の前後に空白は置けない)。`Name.new(...)` の `new` は予約語ではなく、`.new(` の並びのときだけ生成式。
 
 ## 小さい入力例と変換前後
 ```
@@ -17,6 +19,18 @@ end
 Program(Def(f, [Param(a, Int)], Int, Block(Add(Var(a), Mul(Int(2), Int(3))))))
 ```
 `ast --json` は `{type, span, line, column, [value], [name], children}` の木(キー順は固定、ADR 0007・0009)。`Add` の span は `a` の開始から `3` の終端まで(`join`)。括弧は木にならないが、Span は括弧を含める。
+
+後半の例:
+```
+enum Opt[T]
+  Nothing
+  Just(T)
+end
+```
+```
+Program(EnumDef(Opt, T, [VariantDecl(Nothing), VariantDecl(Just, T)]))
+```
+`ast --json` では `EnumDef` が `params`(型パラメータ名の配列)と `name` を持つ。`case e` の `else` の腕は `pattern` が無いので、`CaseArm(else, Block(...))` と表示し、JSON の子は本体だけ。`xs.each do |x| ... end` は `MethodCall(Var(xs), each, DoBlock([BlockParam(x)], Block(...)))`。
 
 ## どのクラス・メソッド・データ構造に対応するか
 | 理論 | C0(Ruby) | C1(Luma) |
@@ -30,7 +44,11 @@ Program(Def(f, [Param(a, Int)], Int, Block(Add(Var(a), Mul(Int(2), Int(3))))))
 | 水準ごとの `parse_*` | `Expressions`(`parse_binary`・`parse_non_associative`) | `parse_level(st, level)`(水準の番号で1つにまとめた。再帰の深さの節約) |
 | `in_body { … }` | ブロックで深さを保存・0・復元 | `parse_body_isolated` など(深さを保存して 0 にし、読んで戻す) |
 | 構文エラー | `raise CompileError` | `Err(Diagnostic)` と `try(expr)` |
-| 範囲外の構文 | (全部読める) | `Err` に code `C1-UNSUPPORTED` を入れ、`cli.lm` が「未対応」と明示して終了コード2 |
+| 構造体・列挙型・モジュール・interface/impl・require の定義 | `Structs`・`Enums`・`Modules`・`Interfaces`(`parse_struct` ほか) | `parse_struct`・`parse_enum`・`parse_module`・`parse_interface`・`parse_impl`・`parse_require`(`NStructDef`・`NEnumDef`・`NModuleDef`・`NInterfaceDef`・`NImplDef`・`NRequire`) |
+| `case/in` | `Enums#parse_case`・`parse_in_arm`・`parse_pattern` | `parse_case`・`parse_in_arm`・`parse_pattern`(`NCase`・`NCaseArm(Option[Node], …)`・`NPattern`・`NBinding`) |
+| `defer`・`do` ブロック | `Statements#parse_defer`・`Blocks#parse_trailing_block` | `parse_defer`・`parse_trailing_block`(呼出しの `block` は `Option[Node]`) |
+| 修飾名・構造体の生成 | `Modules#parse_qualified_call`・`Structs#parse_struct_new` | `parse_qualified_call`・`parse_struct_new`(`NCall` の名前は `Std::IO.puts` の文字列) |
+| 「未対応」の明示 | (全部読める) | 前半は `Err` に code `C1-UNSUPPORTED`。後半(ADR 0084)で Parser は返さなくなった。`cli.lm` の仕組みは将来のために残る |
 | `ast` の出力 | `ast.to_s`・`ASTPrinter` + `JsonWriter` | `ast_print.lm`(`to_text`・`to_json_value`)+ `Luma::Json` |
 
 ## Luma での状態の持ち方(Ruby版との比較)
@@ -50,7 +68,7 @@ ruby --disable-gems -Ilib bin/luma build compiler/main.lm -o /tmp/c1.lbc
 printf 'def f(a: Int): Int\n  a + 2 * 3\nend\n' > /tmp/in.lm
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- ast /tmp/in.lm            # C0 の ast と同じ出力
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- ast --json /tmp/in.lm     # C0 の ast --json と同じ出力
-ruby --disable-gems -Ilib -Itest test/diff_main.rb short                          # 差分テスト(短縮版。範囲外は「範囲外」と数える)
+ruby --disable-gems -Ilib -Itest test/diff_main.rb short                          # 差分テスト(短縮版。全件一致)
 ```
 
 ## 意図的な失敗例
@@ -59,10 +77,13 @@ ruby --disable-gems -Ilib -Itest test/diff_main.rb short                        
 | `1 < 2 < 3` | `in.lm:1:7: error[LUMA-P007]: comparison operators do not chain; add parentheses` |
 | `(1 + 2` | `in.lm:2:1: error[LUMA-P002]: expected ')' to close '(' but found end of input` |
 | `def f: Int\n  1 2\nend` | `in.lm:2:5: error[LUMA-P003]: unexpected integer "2" after statement` |
-| `struct P\n  x: Int\nend` | `luma: ast は C1 では未対応です(…)`(stdout は空、終了コード2。次の Issue) |
+| `struct P x: Int\nend` | `in.lm:1:10: error[LUMA-P005]: expected newline or ';' after the struct name but found identifier "x"` |
+| `case e\nin _\n  1\nend` | `in.lm:2:4: error[LUMA-P005]: a pattern must start with a constructor name; use 'else' to match anything` |
+| `Std::IO.puts` | `in.lm:1:13: error[LUMA-P005]: expected '(' after Std::IO.puts`(修飾名の呼出しは括弧が必須) |
+| `xs.each do |x\n  1\nend` | `in.lm:1:14: error[LUMA-P005]: expected '|' to close the block parameters but found newline "\n"` |
 
 ## 実装の制約と、次に発展させる点
-- 範囲外(次の Issue): `struct`/`enum`/`module`/`require`/`interface`/`impl`、`case/in`、`defer`、`do` ブロック、`A::b`、`Name.new(...)`。
-- 括弧の入れ子は約85段まで(VM の呼出し深さ)。C0 との差は、`LUMA-R002` として見える。
+- C0 の文法は全部読める(範囲外の構文は無い)。ただし**型パラメータ境界 `[T: Iface]`(#73)は C1 未対応**: C0 が受理するようになると、C1 は P002 で拒否し、差分テストは不一致になる(別 Issue で移植する)。
+- 括弧の入れ子は約81段、`if` 65段、`case` 61段、`do` ブロック 54段まで(VM の呼出し深さ 1000。実測)。C0 との差は、`LUMA-R002` として見える。
 - 構造体の `with`(ADR 0079)は構文が未決で、未実装。
-- 差分テストは範囲内の入力で全件一致。範囲外の入力は「範囲外」として数え、合格を妨げない(範囲内の入力に未対応が出れば不合格)。変異テスト(`rake diff:mutate`、18件)で、検査が働くことを確かめた。
+- 差分テストは全入力(`examples/` 全件を含む)で一致し、範囲外は0。変異テスト(`rake diff:mutate`、前半17件・後半18件)で、検査が働くことを確かめた。

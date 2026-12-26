@@ -22,7 +22,7 @@ bundle exec rake diff:mutate                                # 変異テスト
 | 一致 | C0とC1で、stdout・stderr・終了コードが同じ | 合格に数える |
 | 不一致 | どれかが違う。`違い: stdout, exit_code` のように、入力名と形態つきで出る | 不合格 |
 | 未対応 | C1が「未対応」と表示した(C0は言っていない)。まだ移植していない機能 | 不合格(進み具合の数として見る) |
-| 範囲外 | 範囲外の構文(Parser 前半では struct・enum・case・do ブロック等)を含む入力で、C1が「未対応」と明示し、stdout が空で終了コード非0(ADR 0083) | 合格を妨げない(一致が1件以上あることも要る)。「未対応」と言いながら成功を装えば不一致 |
+| 範囲外 | まだ移植していない構文を含む入力で、C1が「未対応」と明示し、stdout が空で終了コード非0(ADR 0083。Parser 後半(ADR 0084)で移植が揃ったので、今は該当する構文が無く、件数は0。仕組みは残してある) | 合格を妨げない(一致が1件以上あることも要る)。「未対応」と言いながら成功を装えば不一致 |
 | 読込み失敗 | 入力を読めない、C1の `.lbc` を作れない等。比較できていない | 不合格 |
 
 比較が0件でも合格にしない。「未対応」を成功にすると、何も移植していないのに緑になるので、数えるだけで合格にしない。
@@ -41,5 +41,5 @@ bundle exec rake diff:mutate                                # 変異テスト
 `test/diff_harness.rb`(`DiffHarness.compare`・`parallel_map`、`Corpus`、`Mutation`、`Runners`、`C1Build`)、`test/diff_lexer_inputs.rb`・`test/diff_lexer_mutations.rb`、`test/diff_main.rb`、`Rakefile`。ハーネス自身のテストは `test/unit/diff_harness_test.rb`(偽のコマンド出力)。
 
 ## 制約と次に進める点
-- Lexer(Issue #65)・Parser 前半(Issue #66)は範囲内で一致し、変異は全件(Lexer 12件、Parser 18件)検出される。Parser 後半が入るまで、範囲外の入力は「範囲外」と数える。
+- Lexer(Issue #65)・Parser(Issue #66 の前半・後半)は全入力で一致し(範囲外は0)、変異は全件(Lexer 12件、Parser 35件)検出される。C0 にだけある構文(#73 の型パラメータ境界など)が増えたら、`Corpus::OUT_OF_SCOPE` にその字句のパターンを足して「範囲外」と数えられる。
 - `build`・`run` の比較、固定点(C2==C3)の検査、CIへの追加は、SH3の範囲。

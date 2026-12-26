@@ -19,7 +19,8 @@ end
 def suites(base)
   {
     lexer: [H::Corpus.mutation(root: H::ROOT), H::MODES],
-    parser: [H::Corpus.parser_mutation(root: H::ROOT), H::AST_MODES]
+    parser: [H::Corpus.parser_mutation(root: H::ROOT), H::AST_MODES],
+    parser_back: [H::Corpus.parser_mutation(root: H::ROOT, back: true), H::AST_MODES]
   }.transform_values do |corpus, modes|
     { corpus: corpus, modes: modes, baseline: run_corpus(corpus, build_c1, base: base, modes: modes) }
   end
