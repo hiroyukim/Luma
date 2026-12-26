@@ -56,13 +56,47 @@ module Luma::Cli
     rest
   end
 
-  # ソースを読む。失敗は stderr へ `luma: メッセージ` を出し、None。メッセージ本体は Host(fd)由来。
+  # Host の失敗メッセージ(`cannot open PATH: 理由` / `cannot read fd N: 理由`)から、先頭 skip バイトを除いた理由を返す。
+  # C0 の `luma: cannot read PATH: 理由`(ADR 0073)にそろえるため。UTF-8として読めなければ、メッセージ全体を返す。
+  def reason_after(message: String, skip: Int): String
+    b = to_bytes(message)
+    n = byte_length(b)
+    if skip > n
+      message
+    else
+      case string_from_utf8(bytes_slice(b, skip, n - skip))
+      in Some(s)
+        s
+      in None
+        message
+      end
+    end
+  end
+
+  # 最初の `: ` の直後の位置(`cannot read fd N: ` の接頭辞の長さ)。無ければ 0。
+  def after_first_colon(message: String): Int
+    b = to_bytes(message)
+    n = byte_length(b)
+    i = 0
+    found = 0
+    while found == 0 && i + 1 < n
+      if bytes_get(b, i) == 58 && bytes_get(b, i + 1) == 32
+        found = i + 2
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  # ソースを読む。失敗は stderr へ `luma: メッセージ` を出し、None。理由は Host(fd)由来で、動詞は C0 と同じ read にそろえる(ADR 0073)。
   def read_source(path: String): Option[Source]
     f = case Std::File.open(path, 0)
     in Ok(x)
       x
     in Err(e)
-      Luma::Out.err("luma: #{e.message}")
+      # `cannot open PATH: 理由` の接頭辞(12バイト + PATH + 2バイト)を除き、動詞を read にそろえる。
+      skip = 12 + byte_length(to_bytes(path)) + 2
+      Luma::Out.err("luma: cannot read #{path}: #{reason_after(e.message, skip)}")
       return None
     end
     result = Std::File.read_all(f)
@@ -71,7 +105,7 @@ module Luma::Cli
     in Ok(b)
       Some(Luma::Source.make(0, path, b))
     in Err(e)
-      Luma::Out.err("luma: #{e.message}")
+      Luma::Out.err("luma: cannot read #{path}: #{reason_after(e.message, after_first_colon(e.message))}")
       None
     end
   end

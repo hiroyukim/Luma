@@ -54,7 +54,7 @@ module Luma
         begin
           text = @fs.read(path)
         rescue SystemCallError => e
-          @stderr.puts("luma: cannot read #{path}: #{e.message}")
+          @stderr.puts("luma: cannot read #{path}: #{Host::FdErrors.system_message(e)}")
           return 2
         end
         program, source = Bytecode::Serializer.decode(text)

@@ -15,14 +15,17 @@ module Luma
         Errno::EINVAL => :invalid_input, Errno::ENAMETOOLONG => :invalid_input, Errno::ELOOP => :invalid_input
       }.freeze
 
+      # OSのメッセージだけ(Rubyが足す ` @ rb_sysopen - path` は付けない)。C0 の読込み失敗(Cli)も使う(ADR 0073)。
+      def self.system_message(error)
+        error.respond_to?(:errno) && error.errno ? SystemCallError.new(error.errno).message : error.class.name
+      end
+
       private
 
       def kind_of_errno(error) = ERRNO_KINDS.fetch(error.class, :other)
 
-      # OSのメッセージだけ(Rubyが足す ` @ rb_sysopen - path` は付けない)。TextFiles と同じ。
-      def system_message(error)
-        error.respond_to?(:errno) && error.errno ? SystemCallError.new(error.errno).message : error.class.name
-      end
+      # TextFiles と同じ。
+      def system_message(error) = FdErrors.system_message(error)
     end
   end
 end
