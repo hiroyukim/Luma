@@ -30,7 +30,7 @@ Issue #57 は、セルフホスト(SH0/SH1)の前提となる、最小 Host ABI 
 | `host_args(): Array[String]` | 引数 | `luma exec prog.lbc -- a b` の `--` の後。プログラム名は含めない |
 | `host_take_error_message(): String`・`host_take_bytes(): Bytes` | | 上記の取り出し |
 - fd の 0・1・2 は、標準入力・標準出力・標準エラーとして、あらかじめ開いている。
-- **削る(SH0 に含めない)**: `exit`(`main` が `Result[Unit, Error]` を返し、`Err` は終了コード1で足りる)、`env`、`stat`(存在確認は `open` の `NotFound` で足りる)。時計は M12 で別に決める。
+- **削る(SH0 に含めない)**: `exit`(`main` が `Result[Unit, Error]` を返し、`Err` は終了コード1で足りる)、`env`、`stat`(存在確認は `open` の `NotFound` で足りる)。時計は M12 で別に決める。 **注記(2026-12-26): `exit` は、SH2 の #62 で終了コード2が必要と分かり、ADR 0073 で `host_exit(code)` を足すことにした(実装は ADR 0074)。この行の `exit` の扱いは、ADR 0073 が上書きする。**
 - 書出しのバッファは Luma 側(`BufWriter`)で持つ。Host はバッファしない。
 - 名前は暫定(stdlib の中での使用を想定、`host_*`)。
 

@@ -79,9 +79,10 @@ Hostは、OS資源に触れる低水準操作だけを提供する。高水準�
 | `host_close(fd)` | `(Int): Int` | 再closeは `Closed`。fdの台帳は `Host::Resources` の仕組みを再利用 |
 | `host_args()` | `(): Array[String]` | `luma exec prog.lbc -- a b` の `--` の後。プログラム名は含めない |
 | `host_take_error_message()`・`host_take_bytes()` | `(): String`・`(): Bytes` | 保留中の値を1回だけ取り出す |
+| `host_exit(code)` | `(Int): Unit` | プログラムをその場で終了し、`code`(0〜255)が終了コードになる。範囲外は trap。`defer` は走らせない。`main` の戻り値の規則(`Err` は終了コード1)は変えない(ADR 0073・0074) |
 
 - fd の 0・1・2 は、標準入力・標準出力・標準エラーとして、あらかじめ開いている。書出しのバッファはLuma側で持つ(Hostはバッファしない)。
-- **含めない**: `exit`(`main` の `Result` の `Err` が終了コード1)、`env`、`stat`(存在確認は `open` の `NotFound`)、時計・ネットワーク・ディレクトリ列挙(M12で別に決める)。
+- **含めない**: `env`、`stat`(存在確認は `open` の `NotFound`)、時計・ネットワーク・ディレクトリ列挙(M12で別に決める)。
 - **ADR 0025 の札方式(`host_read_text` など)、`host_write_line`、`Host::Console`、`Host::TextFiles` は、SH1で `File` 型の実装後に、新しいADRで廃止する。** 廃止した(ADR 0071、暫定。Issue #61 の単位3)。`puts` は fd 1 への `host_write`。
 - すべてのHost呼出しは `lib/luma/host/` を経由し、偽I/Oで差し替えられる。Rubyの任意メソッドや内部オブジェクトを利用者へ公開しない。失敗は trap にしない(CLAUDE.md第6節)。
 - Hostが返す一時値は、ヒープ上の値になるまでGCルートに含める(CLAUDE.md第7節)。
