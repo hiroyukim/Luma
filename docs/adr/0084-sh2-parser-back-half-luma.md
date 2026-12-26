@@ -1,6 +1,6 @@
 # ADR 0084: Parser 後半のLuma実装と、差分テストの「範囲外」の解消(Issue #66 後半、SH2、暫定)
 
-日付: 2026-12-26 / 状態: 暫定(ユーザー承認待ち)。後から覆せる。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #66、ADR 0007・0009(`ast --json`)、ADR 0013(構造体)・0016・0018(列挙型・case/in)・0020(defer)・0021(do ブロック)・0023・0025(モジュール・修飾名)・0024(require)・0026(interface/impl)、ADR 0077・0079・0083。仕様は書き換えない。
+日付: 2026-12-26 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。後から覆せる。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #66、ADR 0007・0009(`ast --json`)、ADR 0013(構造体)・0016・0018(列挙型・case/in)・0020(defer)・0021(do ブロック)・0023・0025(モジュール・修飾名)・0024(require)・0026(interface/impl)、ADR 0077・0079・0083。仕様は書き換えない。
 
 ## 決めたこと
 1. **範囲(縦の1単位。Issue #66 の残り全部)**: `struct`・`enum`・`module`・`require`・`interface`・`impl` の定義、`case/in`、`defer`、`do` ブロック(`xs.each do |x| ... end`・`f(x) do ... end`)、修飾名 `A::b`・`Std::IO.puts(...)`、構造体の生成 `Name.new(...)`。これで C0 の Parser が読める文法は、すべて C1 でも読める。`ast`・`ast --json` は C0 とバイト一致(診断 P001〜P007 を含む)。構造体の `with`(ADR 0079)は C0 の文法にも無く(構文が未決)、実装しない。
