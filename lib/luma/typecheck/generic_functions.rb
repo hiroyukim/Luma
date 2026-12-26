@@ -46,7 +46,17 @@ module Luma
         end
       end
 
+      # 境界つきの型パラメータ(ADR 0080・0085)の検査は別 Issue。成功するスタブにせず、未対応と拒否する。
+      def reject_bounds(definition)
+        bound = definition.bounds.compact.first
+        return unless bound
+
+        fail_at("LUMA-T070", "bounded type parameters ('[T: #{bound.name}]') are not supported yet by the type checker",
+                bound.span)
+      end
+
       def check_generic_params(definition)
+        reject_bounds(definition)
         params = definition.type_params
         if params.length > Generics::MAX_PARAMS
           fail_at("LUMA-T023", "function '#{definition.name}' has #{params.length} type parameters; " \
