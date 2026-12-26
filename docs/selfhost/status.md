@@ -9,7 +9,7 @@
 |---|---|---|
 | Lexer(`lib/luma/lexer*`) | 未移植 | SH2 の対象。Span はUTF-8バイト位置で一致させる。`Std::Text.decode_scalar` は用意済み(ADR 0063) |
 | Parser / AST(`parser*`、`ast*`) | 未移植 | SH2 の対象。不変ASTをLumaの構造体と列挙型で書く。構造体のフィールド書込みは未決(spec 10節の1) |
-| 診断(`diagnostic`、`span`、`source`) | 部分的に移植(2026-12-26、Issue #62、ADR 0072) | `compiler/{span,source,diagnostic}.lm`。位置計算(UTF-8多バイト・CRLF・不正なUTF-8含む)と `format` はC0との差分テストで一致。**終了コードは未一致**(Host ABI に `exit` が無い)。読込み失敗の文言はC0と一致(Issue #70、ADR 0073 決定2、差分テストあり)。未決が解けるまで「移植済み」にしない |
+| 診断(`diagnostic`、`span`、`source`) | 部分的に移植(2026-12-26、Issue #62、ADR 0072) | `compiler/{span,source,diagnostic}.lm`。位置計算(UTF-8多バイト・CRLF・不正なUTF-8含む)と `format` はC0との差分テストで一致。終了コードはC0と一致(`compiler/main.lm` が `host_exit` で返す。Issue #71、差分テストあり)。読込み失敗の文言もC0と一致(Issue #70、ADR 0073 決定2、差分テストあり)。Lexer・Parser が未移植のうちは「移植済み」にしない |
 | Resolver(`resolver*`) | 未移植 | SH3 の対象。`Map` は用意済み(ADR 0061)。MIR対応が未実装(H001) |
 | Loader(`loader`) | 未移植 | SH3 の対象。`File` 型(SH1)が前提 |
 | TypeChecker(`type_checker`、`typecheck/`) | 未移植 | SH3 の対象。サブセットで先行する |
@@ -20,7 +20,7 @@
 | Evaluator(参照評価器) | 未移植(Ruby製のまま) | 基準実装として残す。C1の対象かはSH4で決める |
 | VM(`vm*`) | 未移植(Ruby製のまま) | spec 1節: Luma製VMは範囲外 |
 | Heap / GC(`heap*`) | 未移植(Ruby製のまま) | spec 1節: 実行基盤はRuby |
-| Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067)。`host_exit(code)` も実装済み(Issue #69、ADR 0073・0074、暫定。C1 の入口の切替は #70) |
+| Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067)。`host_exit(code)` も実装済み(Issue #69、ADR 0073・0074、暫定。C1 の入口は #71 で切替済み) |
 | CLI(`cli*`) | 入口のみ(Issue #62) | `compiler/{main,cli}.lm` が `tokens` と `ast`(`<file> [--json]`) の引数処理とソース読込みまで。中身は未対応と明示して非0。他のサブコマンドは未移植 |
 
 ## 段階ごとの前提

@@ -32,4 +32,4 @@ ruby -Ilib bin/luma build prog.lm -o prog.lbc && ruby -Ilib bin/luma exec prog.l
 ## 制約と次
 - fd の台帳(`Host::Fds#open_handles`)は、通常終了と同じく、閉じ忘れが残る(自動では閉じない)。
 - タスク実行中の `host_exit`(子タスクの終了・キャンセル)は M10 の前に決める。MIR 経路は対象外(H001)。
-- 次: C1 の入口(`compiler/main.lm`)を `host_exit` に切り替える(Issue #70)。
+- 使用例: C1 の入口 `compiler/main.lm` は `Luma::Cli.run` の戻り値が非0なら `host_exit(code)` で返す(Issue #71)。`main` の `Err` への変換(終了コード1と `error:` 行)はやめた。

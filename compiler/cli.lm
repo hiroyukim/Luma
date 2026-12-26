@@ -1,6 +1,6 @@
 # C1 の CLI(C0の lib/luma/cli.rb に対応。SH2、Issue #62)。引数は host_args() で受け取り、`run` が「C0なら返すはずの
-# 終了コード」(成功0、CLI不正・コンパイルエラー2)を返す。Host ABI に exit が無い(self_hosting.md 6節)ので、
-# 実際のプロセスの終了コードは main.lm が決める(今は非0なら 1)。終了コードの選び方は仕様の未決で、推測で足さない。
+# 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
+# main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
 # tokens・ast は引数とソースの読込みまで。Lexer・Parser は後続の Issue なので、「未対応」と明示して非0を返す。
 require "std/error"
 require "std/bytes"

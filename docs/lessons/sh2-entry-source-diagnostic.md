@@ -13,7 +13,7 @@
 ```sh
 printf 'a\r\nあい' > /tmp/in.txt
 # 位置計算の差分テストの入口(テスト専用)を使う例は test/unit/sh2_source_location_test.rb
-ruby -Ilib bin/luma run compiler/main.lm -- tokens /tmp/in.txt   # 期待: 未対応と表示して終了コード1(stdout は空)
+ruby -Ilib bin/luma run compiler/main.lm -- tokens /tmp/in.txt   # 期待: 未対応と表示して終了コード2(stdout は空)
 ```
 
 ## どのコードに対応するか
@@ -32,7 +32,7 @@ ruby -Ilib bin/luma run compiler/main.lm -- tokens /tmp/in.txt   # 期待: 未�
 ```sh
 ruby --disable-gems -Ilib bin/luma build compiler/main.lm -o /tmp/c1.lbc
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- tokens examples/arithmetic.lm
-# stderr: luma: tokens は C1 では未対応です(...)   終了コード: 1   stdout: 空
+# stderr: luma: tokens は C1 では未対応です(...)   終了コード: 2   stdout: 空
 ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- bogus
 # stderr: luma: unknown command: bogus と USAGE(C0と同じ文面)
 ```
@@ -42,6 +42,6 @@ ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- bogus
 - 位置が本文の範囲外: `Luma::Source.location` は `None`(C0 は例外。実装バグを成功に見せない)。
 
 ## 制約と次の発展
-- C1 は終了コードを選べない(Host ABI に `exit` が無い)ので、C0 が 2 を返す場面で 1 を返す。決定は未決(ADR 0072 判断5)。
+- 終了コードは `compiler/main.lm` が `host_exit(code)` で返す(Issue #71、ADR 0073・0074)。C0 と同じく CLI不正・読込み失敗・未対応は 2 で、`error: exit status N` の行は出ない。
 - Lexer・Parser は後続の Issue。`tokens`・`ast` は引数処理とソースの読込みまでで、成功を装わない。
 - 差分テストは C0 を基準にする(`test/unit/sh2_*`)。移植済みにするのは、後続Issueの `tokens --json`・`ast --json` の全件一致の後。
