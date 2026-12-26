@@ -38,7 +38,7 @@ ruby --disable-gems -Ilib bin/luma exec /tmp/c1.lbc -- bogus
 ```
 
 ## 意図的な失敗例
-- 存在しないファイル: `luma: cannot open PATH: No such file or directory`(C0 の文言とは違う。ADR 0072 判断6)。
+- 存在しないファイル: `luma: cannot read PATH: No such file or directory`(C0 と同じ文言。ADR 0073 決定2、Issue #70。権限なしは `Permission denied`、ディレクトリは `Is a directory`)。
 - 位置が本文の範囲外: `Luma::Source.location` は `None`(C0 は例外。実装バグを成功に見せない)。
 
 ## 制約と次の発展

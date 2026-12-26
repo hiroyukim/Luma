@@ -65,15 +65,13 @@ class SH2MainCLITest < Minitest::Test
     end
   end
 
-  # 受け入れ条件1: 読込み失敗は stderr へ `luma: cannot read PATH: ...`。メッセージ本体はHost(fd)由来でC0の
-  # SystemCallError のメッセージとは文言が違う(既知の差)。
+  # Issue #70 / ADR 0073 決定2: 読込み失敗の文言はC0とC1で同じ `luma: cannot read PATH: 理由`。
+  # C0 は Ruby 内部の ` @ rb_sysopen - ...` を出さない(CLAUDE.md 第8節)。C1 の終了コードは別Issue(host_exit)。
   def test_unreadable_source_is_reported_on_stderr
     out, err, code = c1("tokens", "/nonexistent/none.lm")
     assert_equal "", out
-    assert_match(%r{\Aluma: cannot open /nonexistent/none\.lm: No such file or directory}, err)
+    assert_match(%r{\Aluma: cannot read /nonexistent/none\.lm: No such file or directory\n}, err)
     refute_equal 0, code
-    _o, c0_err, = c0("tokens", "/nonexistent/none.lm")
-    assert_includes c0_err, "cannot read /nonexistent/none.lm: No such file or directory"
   end
 
   # 受け入れ条件4: エラー・診断は stdout に混ざらない(全ケースで stdout は空)。
