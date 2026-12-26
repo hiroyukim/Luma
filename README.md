@@ -59,6 +59,7 @@ ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
 bundle install
 bundle exec ruby -Ilib:test test/run.rb
 bundle exec rubocop
+bundle exec rake diff:short   # C0/C1 の差分テスト(短縮版。C1 が未対応の間は不合格。docs/lessons/sh2-diff-test.md)
 ```
 
 sandbox等で `/var/lib/gems` へ書けない場合は `bundle config set --local path vendor/bundle` を使う(gitignore済み)。
