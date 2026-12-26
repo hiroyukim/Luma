@@ -41,7 +41,9 @@ module Luma
       "host_close" => Spec.new(params: [:Int], return_type: :Int, opcode: :FD_CLOSE),
       "host_args" => Spec.new(params: [], return_type: :"Array[String]", opcode: :HOST_ARGS),
       "host_take_error_message" => Spec.new(params: [], return_type: :String, opcode: :HOST_TAKE_ERROR),
-      "host_take_bytes" => Spec.new(params: [], return_type: :Bytes, opcode: :HOST_TAKE_BYTES)
+      "host_take_bytes" => Spec.new(params: [], return_type: :Bytes, opcode: :HOST_TAKE_BYTES),
+      # その場でプログラムを終了し、code を終了コードにする(0〜255。範囲外は trap)。戻らない(ADR 0073)。
+      "host_exit" => Spec.new(params: [:Int], return_type: :Unit, opcode: :HOST_EXIT)
     }.freeze
 
     # Hostの状態を使う組込み命令。純粋な `apply` ではなく、VMと評価器がHostの資源表へ渡す。
@@ -57,9 +59,18 @@ module Luma
     FD_ARITY = { FD_OPEN: 2, FD_READ: 2, FD_WRITE: 2, FD_CLOSE: 1, HOST_ARGS: 0,
                  HOST_TAKE_ERROR: 0, HOST_TAKE_BYTES: 0 }.freeze
 
+    # `host_exit`(ADR 0073)。Hostの状態は使わず、呼出し境界へ終了を伝える。範囲外のcodeは対象言語のtrap。
+    EXIT_OPCODE = :HOST_EXIT
+
+    def self.exit!(code, span)
+      raise Trap.exit_code_out_of_range(span, code) unless (0..255).cover?(code)
+
+      raise ProgramExit, code
+    end
+
     # VMのデータ命令として実行する組込み命令(TO_Sを含む)。
     VM_OPCODES = (%i[TO_S STR_BYTESIZE STR_SCALARS STR_TO_BYTES BYTES_SIZE BYTES_TO_ARRAY RES_OPEN RES_CLOSE] +
-                  BYTES_OPCODES + FD_OPCODES).freeze
+                  BYTES_OPCODES + FD_OPCODES + [EXIT_OPCODE]).freeze
 
     # `#{expr}` の表示変換を受けられる型。Bytesは含めない(StringとBytesを混同しない)。
     DISPLAYABLE = %i[Int Bool Unit String].freeze

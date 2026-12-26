@@ -29,6 +29,7 @@ module Luma
       def builtin(opcode, program, index)
         return resource_op(opcode, program.spans[index]) if Builtins::HOST_OPCODES.include?(opcode)
         return bytes_op(program, program.instructions[index], program.spans[index]) if bytes_opcode?(opcode)
+        return Builtins.exit!(@stack.last, program.spans[index]) if opcode == Builtins::EXIT_OPCODE # ADR 0073
         return fd_op(opcode) if Builtins::FD_OPCODES.include?(opcode)
 
         operand = @stack.last

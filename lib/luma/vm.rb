@@ -74,6 +74,8 @@ module Luma
       failure = unwind(program, e, 1)
       @trace&.puts("trap #{failure.diagnostic.code}: #{failure.diagnostic.message}")
       ExecutionResult.new(trap: failure.diagnostic, stack_history: @history)
+    rescue ProgramExit => e # deferは走らせない(ADR 0073)
+      ExecutionResult.new(exit_code: e.code, stack_history: @history)
     end
 
     private

@@ -9,13 +9,27 @@ module Luma
 
   # 実行結果。値とtrapを区別する。コンパイルエラー(CompileError)や実装バグ(Rubyの例外)とは別物。
   # stack_historyはVMだけが、record_history: true のときだけ埋める(各命令実行後の値スタックの写し。既定は空)。
-  ExecutionResult = Struct.new(:value, :trap, :stack_history, keyword_init: true) do
-    def initialize(value: nil, trap: nil, stack_history: [])
+  # exit_codeは `host_exit(code)` で終了したときだけ入る(ADR 0073)。値もtrapも無い、第三の終わり方。
+  ExecutionResult = Struct.new(:value, :trap, :stack_history, :exit_code, keyword_init: true) do
+    def initialize(value: nil, trap: nil, stack_history: [], exit_code: nil)
       super
       freeze
     end
 
     def trapped? = !trap.nil?
+
+    def exited? = !exit_code.nil?
+  end
+
+  # `host_exit(code)` による、その場での終了(ADR 0073)。trapではない(Trapを継承しない)ので、deferを走らせる
+  # 巻き戻しの対象にならない。呼出し境界(評価器とVMの入口)でExecutionResultへ変換する。
+  class ProgramExit < StandardError
+    attr_reader :code
+
+    def initialize(code)
+      @code = code
+      super("host_exit(#{code})")
+    end
   end
 
   # 実行時trapを表す内部用の中断。呼出し境界でExecutionResultへ変換する。
@@ -57,6 +71,12 @@ module Luma
     # 資源のハンドルが開いていない(閉じ済み・未取得)のにcloseした(ADR 0020)。
     def self.invalid_resource(span, handle)
       new(Diagnostic.new(code: "LUMA-R005", message: "close of resource handle #{handle}, which is not open",
+                         primary_span: span))
+    end
+
+    # `host_exit` の code が 0〜255 でない(ADR 0073)。位置は呼出し式。
+    def self.exit_code_out_of_range(span, code)
+      new(Diagnostic.new(code: "LUMA-R008", message: "host_exit code #{code} is out of range (0..255)",
                          primary_span: span))
     end
 

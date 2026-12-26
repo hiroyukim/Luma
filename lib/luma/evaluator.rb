@@ -64,6 +64,8 @@ module Luma
       ExecutionResult.new(value: value)
     rescue Trap => e
       ExecutionResult.new(trap: e.diagnostic)
+    rescue ProgramExit => e # deferは走らせない(ADR 0073)
+      ExecutionResult.new(exit_code: e.code)
     end
 
     private

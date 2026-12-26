@@ -75,6 +75,7 @@ module Luma
 
       def eval_builtin_call(builtin, arguments, span)
         return eval_bytes_builtin(builtin, arguments, span) if Builtins::BYTES_OPCODES.include?(builtin.opcode)
+        return Builtins.exit!(arguments.first, span) if builtin.opcode == Builtins::EXIT_OPCODE # ADR 0073
         return @fds.call(builtin.opcode, arguments) if Builtins::FD_OPCODES.include?(builtin.opcode) # ADR 0066
 
         eval_builtin(builtin, arguments.first, span)
