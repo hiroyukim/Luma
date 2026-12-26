@@ -1,0 +1,72 @@
+# frozen_string_literal: true
+
+require "minitest/autorun" unless defined?(Minitest::Test)
+require "test_helper"
+require "diff_harness"
+require "tmpdir"
+
+# Issue #64(SH2): 実物のC0とC1(compiler/main.lm をビルドした .lbc)を、短縮コーパスで比べる。すべて別プロセス(--disable-gems)。
+# 根拠: Issue #64 の受け入れ条件2〜5、docs/spec/self_hosting.md 7節(SH2)・8節。
+# 短縮の理由: C1は Ruby製VM上で動くので、入力×4形態×2実装のプロセス起動が積み上がる。完全版は `rake diff:full`(別タスク)。
+class DiffShortCLITest < Minitest::Test
+  include LumaTestHelper
+
+  H = DiffHarness
+  COMPILER = File.join(ROOT, "compiler")
+
+  def self.report
+    @report ||= begin
+      lbc = H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc"))
+      H.compare(H::Corpus.short(root: ROOT), c0: H::Runners.c0, c1: H::Runners.c1(lbc))
+    end
+  end
+
+  def report = self.class.report
+
+  # 受け入れ条件2: 短縮コーパスの全入力・4形態が、判定できている(落ちた入力は入力名つきで出る)。
+  def test_every_input_and_mode_is_classified
+    corpus = H::Corpus.short(root: ROOT)
+    assert_equal corpus.size * H::MODES.size, report.results.size
+    assert_equal(report.results.size, H::Report::STATUSES.sum { |s| report.count(s) })
+    assert_equal 0, report.count(:load_failure), report.to_s
+  end
+
+  # 受け入れ条件3: 合格(ok?)は、全件が一致のときだけ。C1が未対応の間は合格にならない(0件比較・未対応を成功にしない)。
+  def test_report_is_ok_only_when_everything_matches
+    assert_equal report.results.size.positive? && report.count(:match) == report.results.size, report.ok?
+  end
+
+  # 受け入れ条件3: 今のC1(Lexer・Parser未移植)では、「不一致」ではなく「未対応」として数える。
+  # C1がLexer・Parserを持ったら、この期待が変わる(その時は未対応が減り、一致が増える)。
+  def test_current_c1_lexer_parser_state_is_visible_in_counts
+    assert_equal report.count(:match) + report.count(:unsupported), report.results.size - report.count(:mismatch)
+    return unless report.count(:unsupported).positive?
+
+    refute report.ok?
+    assert_includes report.to_s, "未対応"
+  end
+
+  # 受け入れ条件4(手順の確認): C1のソースへ変異を入れて作り直したC1が、実際に別の挙動になる。
+  # 変異を入れたコピーからビルドする経路(Mutation#apply + C1Build)の動作確認。Lexer・Parser が C1 に入った後は、
+  # `rake diff:mutate`(docs/lessons/sh2-diff-test.md)でそこへ変異を入れ、差分テストが不一致を出すことを確かめる。
+  def test_mutated_c1_build_pipeline_changes_behaviour
+    Dir.mktmpdir do |dir|
+      m = H::Mutation.new(name: "exit-code-to-0", file: "main.lm",
+                          from: "    host_exit(code)\n  end", to: "    host_exit(0)\n  end")
+      m.apply(COMPILER, dir)
+      lbc = H::C1Build.build(dir, File.join(dir, "c1.lbc"))
+      sample = File.join(ROOT, "examples/arithmetic.lm")
+      _o, _e, base = H::Runners.c1(H::C1Build.build(COMPILER, File.join(dir, "base.lbc"))).call(["tokens"], sample)
+      _o, _e, mutated = H::Runners.c1(lbc).call(["tokens"], sample)
+      assert_equal 2, base
+      assert_equal 0, mutated
+    end
+  end
+
+  # 変異テストの登録簿が、実在するソース(compiler/)に対して古くなっていない。
+  def test_registered_mutations_still_apply_to_compiler_sources
+    H::Mutation::CATALOG.each do |m|
+      Dir.mktmpdir { |dir| m.apply(COMPILER, dir) }
+    end
+  end
+end
