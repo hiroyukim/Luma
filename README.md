@@ -8,7 +8,8 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 |---|---|
 | SourceFile / Span / Diagnostic / Token | あり(M0の土台) |
 | `luma tokens` | あり。算術式の字句解析 |
-| Parser / AST / `luma ast` | あり(M1)。`--json` の形式は [ADR 0007](docs/adr/0007-ast-json-format.md)(暫定)。境界つき型パラメータ `def f[T: Iface]` は Parser・AST まで(Issue #73、[ADR 0085](docs/adr/0085-bounded-type-params-parser-ast.md)、暫定)。複数境界は `LUMA-P008`、型検査は `LUMA-T070`(未対応) |
+| Parser / AST / `luma ast` | あり(M1)。`--json` の形式は [ADR 0007](docs/adr/0007-ast-json-format.md)(暫定)。境界つき型パラメータ `def f[T: Iface]` は Parser・AST まで(Issue #73、[ADR 0085](docs/adr/0085-bounded-type-params-parser-ast.md)、暫定)。複数境界は `LUMA-P008`。型検査と単相化時の境界検査は Issue #74(下の行) |
+| 境界つき型パラメータの型検査(`def f[T: Iface]`、Issue #74、[ADR 0087](docs/adr/0087-bounded-type-params-typecheck.md)、暫定。[教材](docs/lessons/m8-bounded-type-params.md)) | あり。本体で境界のメソッドだけを呼べ(それ以外は `LUMA-T001`)、型引数が `impl` を持たなければ `LUMA-T071`、境界が未定義・インターフェースでなければ `LUMA-T060`。単相化後は `Type@Iface.method` への通常の呼出しで、VM・Verifier・`.lbc` は不変。参照評価器・VM・`--via mir\|ssa\|opt`・`--gc-stress` で一致。制約: 境界は型パラメータごとに1つ、型引数は明示、ジェネリックな構造体・孤児規則の見直しは対象外。C1(Luma製Parser)は境界を未対応 |
 | 参照評価器 / コンパイラ / VM / `luma run` | あり(M2・M4)。`def main: Int` の戻り値を表示。ローカル・if/while・関数・再帰。ゼロ除算はtrap(終了コード1)、再帰上限1000超過は `LUMA-R002` |
 | Verifier / trace / 型検査 | あり(M3・M4) |
 | `Array[T]` の `len` / `pop` | あり(Issue #51、[ADR 0059](docs/adr/0059-array-len-pop.md)、暫定)。`xs.len(): Int`、`xs.pop(): Option[T]`(空は `None`)。新しい命令 `ARRAY_POP`。MIR対応は未実装(`luma ir` は LUMA-H001)。[教材](docs/lessons/m5-arrays.md) |
