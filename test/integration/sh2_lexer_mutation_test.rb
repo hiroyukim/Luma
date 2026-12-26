@@ -20,20 +20,20 @@ class SH2LexerMutationTest < Minitest::Test
 
   def self.run_with(dir)
     lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
-    H.compare(corpus, c0: c0, c1: H::Runners.c1(lbc), modes: H::TOKEN_MODES)
+    H.compare(corpus, c0: c0, c1: H::Runners.c1(lbc), modes: H::MODES)
   end
 
   def self.baseline = @baseline ||= run_with(COMPILER)
 
-  # 検査の土台: 変異前は、全入力・tokens 系2形態が一致(0件・未対応を成功にしない)。
+  # 検査の土台: 変異前は、全入力・4形態が一致(0件・未対応を成功にしない)。
   def test_baseline_matches_c0_on_every_input
-    assert_equal self.class.corpus.size * H::TOKEN_MODES.size, self.class.baseline.results.size
+    assert_equal self.class.corpus.size * H::MODES.size, self.class.baseline.results.size
     assert_predicate self.class.baseline, :ok?, self.class.baseline.to_s
   end
 
   # 変異の登録簿は空でなく、位置のずれ・種別の取り違え・UTF-8の列計算の誤りを含む。
   def test_catalog_covers_the_required_kinds
-    names = H::Mutation::CATALOG.map(&:name)
+    names = H::Mutation::CATALOG.select { |m| m.suite == :lexer }.map(&:name)
     assert_operator names.size, :>=, 10
     assert_includes names, "span-end-off-by-one"
     assert_includes names, "token-type-le-as-ge"
@@ -41,7 +41,7 @@ class SH2LexerMutationTest < Minitest::Test
     assert_equal names.uniq, names
   end
 
-  H::Mutation::CATALOG.each do |mutation|
+  H::Mutation::CATALOG.select { |m| m.suite == :lexer }.each do |mutation|
     define_method("test_mutation_#{mutation.name.tr('-', '_')}_is_detected") do
       Dir.mktmpdir do |dir|
         mutation.apply(COMPILER, dir)

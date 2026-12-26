@@ -33,25 +33,27 @@ class SH2MainCLITest < Minitest::Test
 
   def sample_source = File.join(LumaTestHelper::ROOT, "examples/arithmetic.lm")
 
-  # 受け入れ条件1・5: ast は host_args から受け取り、ソースを読んだうえで「未対応」と明示して非0終了する(Parser は #66 以降)。
-  # 成功を装わず、stdout には何も出さない。tokens は Issue #65 で実装済み(test/integration/sh2_lexer_cli_test.rb)。
-  def test_ast_reports_unsupported_and_exits_nonzero
-    [%w[ast], ["ast", "--json"]].each do |cmd|
-      out, err, code = c1(cmd.first, sample_source, *cmd.drop(1))
-      assert_equal "", out, cmd.inspect
-      assert_match(UNSUPPORTED, err, cmd.inspect)
-      assert_equal 2, code, cmd.inspect
-      assert_equal "luma: ast は C1 では未対応です(Parser は SH2 の後続Issue(#66 以降)で実装する)\n", err
+  # 受け入れ条件1・5: ast は host_args から受け取り、ソースを読んで Lexer・Parser(Issue #66)につなぐ。範囲内の入力は C0 と同じ出力、
+  # 範囲外の構文は「未対応」と明示して非0終了する(成功を装わず、stdout には何も出さない)。tokens は
+  # test/integration/sh2_lexer_cli_test.rb、ast の詳細は sh2_parser_*_test.rb。
+  def test_ast_matches_c0_for_in_scope_source_and_refuses_out_of_scope_source
+    [[], ["--json"]].each do |extra|
+      assert_equal c0("ast", sample_source, *extra), c1("ast", sample_source, *extra), extra.inspect
+    end
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "out_of_scope.lm")
+      File.write(path, "struct P\n  x: Int\nend\n")
+      out, err, code = c1("ast", path)
+      assert_equal ["", 2], [out, code]
+      assert_match(/\Aluma: ast は C1 では未対応です\(.+\)\n\z/, err)
     end
   end
 
   # 受け入れ条件1: --json は位置によらず取り除かれる(C0は argv から delete する)。
   def test_json_flag_position_is_free
     assert_equal c1("tokens", "--json", sample_source), c1("tokens", sample_source, "--json")
-    out, err, code = c1("ast", "--json", sample_source)
-    assert_equal "", out
-    assert_match(UNSUPPORTED, err)
-    assert_equal 2, code
+    assert_equal c1("ast", "--json", sample_source), c1("ast", sample_source, "--json")
+    assert_equal c0("ast", "--json", sample_source), c1("ast", "--json", sample_source)
   end
 
   # Issue #71 / ADR 0073 決定1(self_hosting.md 7節): 使い方の誤りは、C0と同じメッセージとUSAGE(stderrは完全一致)と終了コード2。
@@ -115,20 +117,20 @@ class SH2MainCLITest < Minitest::Test
 
   # 受け入れ条件6(SH0の検査の維持): C1の exec 中に、Ruby製のLexer・Parser等を読み込まない。
   def test_exec_of_c1_does_not_load_compiler_parts
-    assert_no_compiler_parts_loaded("ast")
+    assert_no_compiler_parts_loaded(0, "ast")
   end
 
   # Issue #71: 終了コードを host_exit で返す経路(tokens・ast、CLI不正)でも、Ruby製のコンパイラ部品を読み込まない。
   def test_exec_of_c1_usage_error_does_not_load_compiler_parts
-    assert_no_compiler_parts_loaded("bogus")
+    assert_no_compiler_parts_loaded(2, "bogus")
   end
 
-  def assert_no_compiler_parts_loaded(*args)
+  def assert_no_compiler_parts_loaded(expected_status, *args)
     Dir.mktmpdir do |dir|
       list = File.join(dir, "features.txt")
       _o, err, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-I#{LIB}", "-e", FEATURE_SCRIPT,
                                        self.class.c1_lbc, list, *args, sample_source)
-      assert_equal 2, status.exitstatus, "#{args}: #{err}"
+      assert_equal expected_status, status.exitstatus, "#{args}: #{err}"
       files = File.read(list).split("\n").select { |f| f.start_with?("#{LIB}/") }.map { |f| f.delete_prefix("#{LIB}/") }
       assert_empty files.grep(COMPILER_PARTS)
       assert_includes files, "luma/vm.rb"

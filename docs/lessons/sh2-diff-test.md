@@ -22,6 +22,7 @@ bundle exec rake diff:mutate                                # 変異テスト
 | 一致 | C0とC1で、stdout・stderr・終了コードが同じ | 合格に数える |
 | 不一致 | どれかが違う。`違い: stdout, exit_code` のように、入力名と形態つきで出る | 不合格 |
 | 未対応 | C1が「未対応」と表示した(C0は言っていない)。まだ移植していない機能 | 不合格(進み具合の数として見る) |
+| 範囲外 | 範囲外の構文(Parser 前半では struct・enum・case・do ブロック等)を含む入力で、C1が「未対応」と明示し、stdout が空で終了コード非0(ADR 0083) | 合格を妨げない(一致が1件以上あることも要る)。「未対応」と言いながら成功を装えば不一致 |
 | 読込み失敗 | 入力を読めない、C1の `.lbc` を作れない等。比較できていない | 不合格 |
 
 比較が0件でも合格にしない。「未対応」を成功にすると、何も移植していないのに緑になるので、数えるだけで合格にしない。
@@ -31,7 +32,7 @@ bundle exec rake diff:mutate                                # 変異テスト
 
 ## 変異テストの手順
 1. C1の `compiler/*.lm` のLexerまたはParserの一箇所を選び、`test/diff_lexer_mutations.rb` の `LIST`(`DiffHarness::Mutation::CATALOG` の元)に `{ name:, file:, from:, to: }` を足す。`from` は**そのファイル内で最初に現れる位置**が置換される。コメント内の同じ文字列に当たらないよう、前後の行を含めて一意にする。変異で無限ループにならないことを確かめる(ハーネスに時間切れは無い)。
-2. `rake diff:mutate` は、元の `compiler/` を変えず、コピーに変異を入れて再ビルドし、変異用コーパス(`Corpus.mutation`: 短縮の examples と Lexer の各経路を通る境界入力)の `tokens`・`tokens --json` を比べる。基準が全件一致で、変異後に不一致が増えれば「検出」。C0 の結果は変異で変わらないので、`Runners.memoize` で使い回す。Parser が入ったら、比べる形態に `ast` 系を足す。
+2. `rake diff:mutate` は、元の `compiler/` を変えず、コピーに変異を入れて再ビルドし、変異用コーパス(`Corpus.mutation`: 短縮の examples と Lexer の各経路を通る境界入力)の `tokens`・`tokens --json` を比べる。基準が全件一致で、変異後に不一致が増えれば「検出」。C0 の結果は変異で変わらないので、`Runners.memoize` で使い回す。Parser(Issue #66)が入ったので、変異ごとに `Mutation#suite` を見る: Lexer の変異は4形態、Parser の変異(`parser.lm`・`ast.lm`・`ast_print.lm`)は `ast` 系の2形態(Parser の変異は `tokens` に出ない)で比べる。登録は `test/diff_parser_mutations.rb`。
 3. 「未検出」の変異があれば、差分テストの入力が足りないか、その変異が**観察結果に出ない**(同値変異)。後者の例: L002 の Span の終端は診断の表示(開始位置だけ)に出ないので、幅だけの変異は検出できない。観察できる形(診断の文字が切れる)に変えた(ADR 0077 決定7)。
 4. ソースが変わって `from` が見つからないと `Stale` で失敗する(黙って無変更にしない)。
 5. 通常テストでは `test/integration/sh2_lexer_mutation_test.rb` が、登録した全変異について「検出」を確かめる(位置のずれ、トークン種別の取り違え、UTF-8の列計算の誤り、診断の位置、エスケープ、整数、出力の形)。
@@ -40,5 +41,5 @@ bundle exec rake diff:mutate                                # 変異テスト
 `test/diff_harness.rb`(`DiffHarness.compare`・`parallel_map`、`Corpus`、`Mutation`、`Runners`、`C1Build`)、`test/diff_lexer_inputs.rb`・`test/diff_lexer_mutations.rb`、`test/diff_main.rb`、`Rakefile`。ハーネス自身のテストは `test/unit/diff_harness_test.rb`(偽のコマンド出力)。
 
 ## 制約と次に進める点
-- Lexer(Issue #65)は一致し、変異12件は全件検出される。Parser(#66 以降)が入るまで、`ast` 系は全件「未対応」で、Parser への変異は未登録。
+- Lexer(Issue #65)・Parser 前半(Issue #66)は範囲内で一致し、変異は全件(Lexer 12件、Parser 18件)検出される。Parser 後半が入るまで、範囲外の入力は「範囲外」と数える。
 - `build`・`run` の比較、固定点(C2==C3)の検査、CIへの追加は、SH3の範囲。

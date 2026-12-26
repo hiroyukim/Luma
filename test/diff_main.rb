@@ -13,27 +13,36 @@ def run_corpus(inputs, lbc, base: H::Runners.c0, modes: H::MODES)
   H.compare(inputs, c0: base, c1: H::Runners.c1(lbc), modes: modes)
 end
 
-# 変異テスト(Issue #65): Lexer の誤りを入れ、tokens・tokens --json の差分が増えることを確かめる。Parser(#66 以降)が入るまで、
-# 比べる形態は tokens 系だけ(ast は未対応のままで、基準が全件一致にならない)。C0 の結果は変異で変わらないので覚えて使い回す。
+# 変異テスト(Issue #65・#66): C1 の Lexer・Parser へ誤りを入れ、差分テストの不一致が増えることを確かめる。C0 の結果は変異で
+# 変わらないので覚えて使い回す。コーパスと形態は変異の対象ごと: Lexer は tokens 系と ast 系の4形態、Parser は ast 系の2形態
+# (Parser の変異は tokens の出力に出ない。ADR 0083)。
+def suites(base)
+  {
+    lexer: [H::Corpus.mutation(root: H::ROOT), H::MODES],
+    parser: [H::Corpus.parser_mutation(root: H::ROOT), H::AST_MODES]
+  }.transform_values do |corpus, modes|
+    { corpus: corpus, modes: modes, baseline: run_corpus(corpus, build_c1, base: base, modes: modes) }
+  end
+end
+
 def mutate
-  corpus = H::Corpus.mutation(root: H::ROOT)
   base = H::Runners.memoize(H::Runners.c0)
-  baseline = run_corpus(corpus, build_c1, base: base, modes: H::TOKEN_MODES)
-  puts "基準: #{baseline}"
+  suites = suites(base)
+  suites.each { |name, s| puts "基準(#{name}): #{s[:baseline]}" }
   if H::Mutation::CATALOG.empty?
     warn "変異が登録されていない。未実施で、成功にしない。"
     return 1
   end
-  missed = H::Mutation::CATALOG.reject { |m| mutation_detected?(m, corpus, baseline, base) }
+  missed = H::Mutation::CATALOG.reject { |m| mutation_detected?(m, suites[m.suite], base) }
   missed.each { |m| warn "未検出: #{m.name}" }
-  missed.empty? && baseline.ok? ? 0 : 1
+  missed.empty? && suites.values.all? { |s| s[:baseline].ok? } ? 0 : 1
 end
 
-def mutation_detected?(mutation, corpus, baseline, base)
+def mutation_detected?(mutation, suite, base)
   Dir.mktmpdir("luma-mutant") do |dir|
     mutation.apply(COMPILER, dir)
-    mutated = run_corpus(corpus, build_c1(dir), base: base, modes: H::TOKEN_MODES)
-    detected = H::Mutation.detected?(baseline: baseline, mutated: mutated)
+    mutated = run_corpus(suite[:corpus], build_c1(dir), base: base, modes: suite[:modes])
+    detected = H::Mutation.detected?(baseline: suite[:baseline], mutated: mutated)
     puts "変異 #{mutation.name}: #{detected ? '検出' : '未検出'}"
     detected
   end

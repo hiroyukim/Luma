@@ -6,6 +6,7 @@ require "sh2_lexer_helpers"
 require "json"
 
 # Issue #65(SH2): C1 の `tokens`・`tokens --json` が、examples 全件・字句エラー入力・生成入力・境界入力で C0 とバイト一致する。
+# Parser(Issue #66)が入ったので、同じ入力の `ast`・`ast --json` も比べる(MODES の4形態。範囲外の構文は「範囲外」として数える)。
 # 根拠: docs/spec/self_hosting.md 7節 SH2、Issue #65 の受け入れ条件・必要なテスト。診断の期待値は DiffLexerInputs::EXPECTED(手で決めた値)。
 class SH2LexerCorpusTest < Minitest::Test
   include LumaTestHelper
@@ -15,10 +16,11 @@ class SH2LexerCorpusTest < Minitest::Test
 
   def test_lexer_corpus_matches_c0_byte_for_byte
     corpus = H::Corpus.lexer(root: ROOT)
-    report = H.compare(corpus, c0: c0_runner, c1: c1_runner, modes: H::TOKEN_MODES)
-    assert_equal corpus.size * H::TOKEN_MODES.size, report.results.size
+    report = H.compare(corpus, c0: c0_runner, c1: c1_runner, modes: H::MODES)
+    assert_equal corpus.size * H::MODES.size, report.results.size
     assert_predicate report, :ok?, report.to_s
     assert_equal 0, report.count(:unsupported)
+    assert_equal 0, report.count(:mismatch)
   end
 
   # 検査の対象が空でない(0件の一致を成功にしない): examples 全件が入っている。
@@ -70,12 +72,12 @@ class SH2LexerCorpusTest < Minitest::Test
     end
   end
 
-  # --- 受け入れ条件: `ast` はまだ未対応(Parser は #66 以降)。成功を装わない ---
+  # --- Parser(Issue #66)が入った: 入力 `x = 1` の `ast` は、C0 と同じ構文エラー(LUMA-P003)。tokens は変わらない ---
 
-  def test_ast_is_still_unsupported
+  def test_ast_reports_the_same_syntax_error_as_c0
     out, err, code = c1_on("x = 1\n", "ast")
     assert_equal ["", 2], [out, code]
-    assert_match(/未対応/, err)
+    assert_match(/\Ain\.lm:1:3: error\[LUMA-P003\]: unexpected assign "=" after expression\n\z/, err)
   end
 
   # --- 必要なテスト: Ruby製Lexerを読み込まない(C1の exec 中) ---

@@ -40,9 +40,9 @@ class SH0BaseDocsTest < Minitest::Test
     assert_match(/未対応と表示/, readme)
   end
 
-  # 4節: C0の機能(モジュール)単位の表。Lexer だけが移植済み(Issue #65。差分テストで一致、制約を理由に記録)で、
-  # 残りは未移植、理由つき。
-  C0_MODULES = %w[Parser Resolver Loader TypeChecker Compiler Verifier Serializer VM Heap Evaluator HIR MIR
+  # 4節: C0の機能(モジュール)単位の表。Lexer だけが移植済み(Issue #65。差分テストで一致、制約を理由に記録)、Parser は前半だけ
+  # 部分的に移植(Issue #66。下の別のテスト)で、残りは未移植、理由つき。
+  C0_MODULES = %w[Resolver Loader TypeChecker Compiler Verifier Serializer VM Heap Evaluator HIR MIR
                   Host].freeze
 
   def status_rows
@@ -58,6 +58,14 @@ class SH0BaseDocsTest < Minitest::Test
       refute_includes row[1], "移植済み", name
       assert_operator row[2].to_s.length, :>, 0, "reason for #{name}"
     end
+  end
+
+  # 4節: Parser は前半だけ移植(Issue #66)。「部分的に移植」とし、差分テストの根拠・未移植の範囲・制約を理由に持つ。「移植済み」とは言わない。
+  def test_status_table_marks_the_parser_as_partially_ported_with_the_unported_part_and_constraint
+    row = status_rows.find { |r| r.first.start_with?("Parser") }
+    assert_includes row[1], "部分的に移植"
+    refute_includes row[1], "移植済み"
+    %w[差分テスト 未移植 制約 struct case].each { |word| assert_includes row[2], word }
   end
 
   # 4節: 「移植済み」は差分テストで一致したときだけ。Lexer の行は、一致の根拠(差分テスト)と制約を持つ。

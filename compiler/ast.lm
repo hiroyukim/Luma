@@ -1,0 +1,161 @@
+# AST(C0の lib/luma/ast.rb・ast/*.rb に対応。SH2、Issue #66、ADR 0083)。
+# 不変の列挙型 Node で、C0 の「ノードごとの Struct」を、変種ごとの値にしている。どの変種も最後の値が Span(半開区間のUTF-8バイト位置)。
+# 変換が必要なら新しいノードを返す(`with_span` が括弧の Span を含めた新しいノードを返す)。ノードにIDは付けない(C0 の AST も付けない。
+# ID は HIR・MIR の SymbolId・ValueId で、SH3 以降の範囲)。
+# 変種名はプログラム全体で1つの名前空間(T005)なので、Node の変種は N、演算子の種別は Op で始める。
+# C0 の Add・Sub ... Or(二項演算 14 個)と Neg・Pos(単項 2 個)は、`NBinary(BinOp, ...)`・`NUnary(UnOp, ...)` にまとめた。
+# 表示の名前(`Add`)は ast_print.lm の `binop_name` で戻す。
+# この段階(Parser 前半)に無い変種: struct・enum・case・module・interface・impl・require・defer・do ブロック・修飾名・構造体の生成
+# (次の Issue)。Call・MethodCall は `do` ブロックを持たない(出会うと Parser が「未対応」と明示する)。
+require "span"
+
+enum BinOp
+  OpAdd
+  OpSub
+  OpMul
+  OpDiv
+  OpRem
+  OpEq
+  OpNe
+  OpLt
+  OpLe
+  OpGt
+  OpGe
+  OpAnd
+  OpOr
+end
+
+enum UnOp
+  OpNeg
+  OpPos
+end
+
+enum Node
+  NProgram(Array[Node], Span)
+  NInt(Int, Span)
+  NBool(Bool, Span)
+  NStr(String, Span)
+  NInterp(Array[Node], Span)
+  NUnit(Span)
+  NVar(String, Span)
+  NUnary(UnOp, Node, Span)
+  NBinary(BinOp, Node, Node, Span)
+  NCall(String, Array[Node], Array[Node], Span)
+  NBlock(Array[Node], Span)
+  NAssign(String, Node, Span)
+  NDeclare(String, Node, Node, Span)
+  NIf(Node, Node, Option[Node], Span)
+  NWhile(Node, Node, Span)
+  NReturn(Option[Node], Span)
+  NParam(String, Node, Span)
+  NDef(String, Array[String], Array[Node], Node, Node, Span)
+  NTypeRef(String, Array[Node], Span)
+  NFuncType(Array[Node], Node, Span)
+  NArrayLit(Array[Node], Span)
+  NIndex(Node, Node, Span)
+  NMethodCall(Node, String, Array[Node], Span)
+  NFieldGet(Node, String, Span)
+  NTry(Node, Span)
+end
+
+module Luma::Ast
+  # どの変種も、最後の値が Span。
+  def span_of(n: Node): Span
+    case n
+    in NProgram(_, s)
+      s
+    in NInt(_, s)
+      s
+    in NBool(_, s)
+      s
+    in NStr(_, s)
+      s
+    in NInterp(_, s)
+      s
+    in NUnit(s)
+      s
+    in NVar(_, s)
+      s
+    in NUnary(_, _, s)
+      s
+    in NBinary(_, _, _, s)
+      s
+    in NCall(_, _, _, s)
+      s
+    in NBlock(_, s)
+      s
+    in NAssign(_, _, s)
+      s
+    in NDeclare(_, _, _, s)
+      s
+    in NIf(_, _, _, s)
+      s
+    in NWhile(_, _, s)
+      s
+    in NReturn(_, s)
+      s
+    in NParam(_, _, s)
+      s
+    in NDef(_, _, _, _, _, s)
+      s
+    in NTypeRef(_, _, s)
+      s
+    in NFuncType(_, _, s)
+      s
+    in NArrayLit(_, s)
+      s
+    in NIndex(_, _, s)
+      s
+    in NMethodCall(_, _, _, s)
+      s
+    in NFieldGet(_, _, s)
+      s
+    in NTry(_, s)
+      s
+    end
+  end
+
+  # 括弧を含めた Span を持つ同じノードを返す(C0 の `rewrap`)。括弧の中に現れうるのは式のノードだけで、文・定義・型は
+  # 括弧の中に来ない(Parser が作らない)。それらは変えずに返す。
+  def with_span(n: Node, s: Span): Node
+    case n
+    in NInt(v, _)
+      NInt(v, s)
+    in NBool(v, _)
+      NBool(v, s)
+    in NStr(v, _)
+      NStr(v, s)
+    in NInterp(parts, _)
+      NInterp(parts, s)
+    in NUnit(_)
+      NUnit(s)
+    in NVar(name, _)
+      NVar(name, s)
+    in NUnary(op, operand, _)
+      NUnary(op, operand, s)
+    in NBinary(op, l, r, _)
+      NBinary(op, l, r, s)
+    in NCall(name, targs, args, _)
+      NCall(name, targs, args, s)
+    in NIf(c, t, e, _)
+      NIf(c, t, e, s)
+    in NArrayLit(xs, _)
+      NArrayLit(xs, s)
+    in NIndex(o, i, _)
+      NIndex(o, i, s)
+    in NMethodCall(o, name, args, _)
+      NMethodCall(o, name, args, s)
+    in NFieldGet(o, name, _)
+      NFieldGet(o, name, s)
+    in NTry(e, _)
+      NTry(e, s)
+    else
+      n
+    end
+  end
+
+  # `a` の開始から `b` の終端までの Span(C0 の `join`)。
+  def join(a: Span, b: Span): Span
+    Luma::Span.make(a.source_id, a.start_byte, b.end_byte)
+  end
+end
