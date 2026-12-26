@@ -46,17 +46,18 @@ module Luma
         end
       end
 
-      # 境界つきの型パラメータ(ADR 0080・0085)の検査は別 Issue。成功するスタブにせず、未対応と拒否する。
-      def reject_bounds(definition)
-        bound = definition.bounds.compact.first
-        return unless bound
+      # 境界 `[T: Iface]`(ADR 0080・0085・0087)の名前は、宣言されたインターフェースでなければならない。構造体・列挙型・
+      # 組込み型・未定義の名前はT060(`impl` の未定義インターフェースと同じ診断)。
+      def check_bounds(definition)
+        definition.bounds.compact.each do |bound|
+          next if @interfaces.key?(bound.name)
 
-        fail_at("LUMA-T070", "bounded type parameters ('[T: #{bound.name}]') are not supported yet by the type checker",
-                bound.span)
+          fail_at("LUMA-T060", "bound '#{bound.name}' of type parameter is not a defined interface", bound.span)
+        end
       end
 
       def check_generic_params(definition)
-        reject_bounds(definition)
+        check_bounds(definition)
         params = definition.type_params
         if params.length > Generics::MAX_PARAMS
           fail_at("LUMA-T023", "function '#{definition.name}' has #{params.length} type parameters; " \
@@ -90,10 +91,22 @@ module Luma
       def validate_generic_bodies
         @generic_fns.each_value do |definition|
           sandboxed do
-            instantiate_function(definition, definition.type_params.map(&:to_sym), definition.span)
-            check_pending_instances
+            with_opaque_bounds(definition) do
+              instantiate_function(definition, definition.type_params.map(&:to_sym), definition.span)
+              check_pending_instances
+            end
           end
         end
+      end
+
+      # 境界つきの不透明な型 `T`(の記号)から境界のインターフェース名への表を、ブロックの間だけ有効にする。この間に
+      # 特殊化される別のジェネリックな関数の本体でも、同じ `T` が使われるので表は共有する。
+      def with_opaque_bounds(definition)
+        saved = @opaque_bounds
+        @opaque_bounds = definition.type_params.zip(definition.bounds).select(&:last).to_h { |n, b| [n, b.name] }
+        yield
+      ensure
+        @opaque_bounds = saved
       end
 
       # 検査の副作用(特殊化・列挙型の具体化・関数表)を、ブロックの後に元へ戻す。警告だけは残す。

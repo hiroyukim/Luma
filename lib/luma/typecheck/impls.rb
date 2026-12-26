@@ -47,6 +47,20 @@ module Luma
         TypedNode.new(call, sig.return_type, [object, *args])
       end
 
+      # 境界つきの不透明な型 `T` へのメソッド呼出し(ADR 0080・0087)。境界のインターフェースのメソッドだけを呼べる。
+      # この検査の結果は捨てられる(sandboxed)。実行される形は、単相化後の具体型への `Type@Iface.method` の呼出し。
+      def check_bounded_call(node, object)
+        interface = @opaque_bounds.fetch(object.type.to_s)
+        sig = @interfaces.fetch(interface).signatures[node.name]
+        unless sig
+          fail_at("LUMA-T001", "method '#{node.name}' is not declared by interface '#{interface}', the bound of " \
+                               "type parameter '#{object.type}'", node.object.span)
+        end
+        fail_at("LUMA-T044", "method '#{node.name}' does not take a block", node.block.span) if node.block
+        args = check_method_arguments(node, sig.params)
+        TypedNode.new(node, sig.return_type, [object, *args])
+      end
+
       def find_method(node, object)
         entries = @methods.dig(object.type.to_s, node.name)
         fail_at("LUMA-T002", "type '#{object.type}' has no method '#{node.name}'", node.span) unless entries

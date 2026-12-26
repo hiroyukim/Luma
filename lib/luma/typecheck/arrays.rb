@@ -77,6 +77,8 @@ module Luma
 
       def check_method_call(node)
         object = check_expr(node.object)
+        return check_bounded_call(node, object) if @opaque_bounds&.key?(object.type.to_s) # 境界つきの `T`(ADR 0087)
+
         return check_impl_call(node, object) if @methods.key?(object.type.to_s) # 実装を持つ型(ADR 0026)
 
         return check_map_method(node, object) if Types.map?(object.type) # ADR 0058 決定2・0061
