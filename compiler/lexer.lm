@@ -1,0 +1,446 @@
+# Lexer(C0の lib/luma/lexer.rb・lexer/strings.rb・lexer/errors.rb に対応。SH2、Issue #65)。
+# 字句規則は C0 と同じ(設計書3節): 符号と整数は別トークン、NEWLINE は保持、継続行の扱いは Parser の責務。
+# 診断は L001(不正なUTF-8)・L002(未導入の文字)・L003(未終端の文字列)・L004(不正なエスケープ)。新しい code は足さない。
+#
+# 状態の持ち方(構造体のフィールド書込みを使わない。self_hosting.md 10節の1・#33は未決):
+#   - 走査位置 pos は、ローカル変数のループ(`pos = scan_one(st, pos)`)と、「次の位置を返す関数」で持つ。
+#   - 文字列の入れ子(C0 の @modes・@open)は、LexState の中の Array[Int](modes: 0=コード、1=文字列。opens: 開き引用符の位置)。
+#     push・pop・添字で読む。フィールドそのものは作った後に差し替えない(配列の中身だけが変わる)。
+#   - 出力 out と診断 errs も LexState の中の Array。C0 の `raise CompileError` に当たるものは、errs に診断を1つ積み、
+#     位置を本文の終わりへ進めて、ループを終える(最初の診断だけが有効)。
+require "std/text"
+require "std/bytes"
+require "span"
+require "source"
+require "diagnostic"
+require "token"
+require "inspect"
+
+enum LexResult
+  LexOk(Array[Token])
+  LexFail(Diagnostic)
+end
+
+struct LexState
+  src: Source
+  bytes: Bytes
+  out: Array[Token]
+  modes: Array[Int]
+  opens: Array[Int]
+  errs: Array[Diagnostic]
+end
+
+module Luma::Lexer
+  def tokenize(src: Source): LexResult
+    if Luma::Source.valid_utf8(src) == false
+      return LexFail(invalid_utf8(src))
+    end
+    out: Array[Token] = []
+    modes: Array[Int] = [0]
+    opens: Array[Int] = []
+    errs: Array[Diagnostic] = []
+    st = LexState.new(src: src, bytes: src.bytes, out: out, modes: modes, opens: opens, errs: errs)
+    n = byte_length(src.bytes)
+    pos = 0
+    while pos < n && errs.len() == 0
+      pos = scan_one(st, pos)
+    end
+    if errs.len() > 0
+      LexFail(errs[0])
+    elsif opens.len() > 0
+      unterminated(st)
+      LexFail(errs[0])
+    else
+      emit(st, TkEof, pos, pos)
+      LexOk(out)
+    end
+  end
+
+  # --- 診断 ---
+
+  def make_error(src: Source, code: String, message: String, start: Int, stop: Int): Diagnostic
+    Luma::Diagnostic.make(code, message, Some(Luma::Span.make(src.id, start, stop)))
+  end
+
+  # 診断を積み、本文の終わりの位置を返す(走査のループを終えるため)。
+  def fail(st: LexState, code: String, message: String, start: Int, stop: Int): Int
+    st.errs.push(make_error(st.src, code, message, start, stop))
+    byte_length(st.bytes)
+  end
+
+  # 最初に復号できない位置の1バイトを L001 にする(C0 の first_invalid_offset)。
+  def invalid_utf8(src: Source): Diagnostic
+    n = byte_length(src.bytes)
+    pos = 0
+    bad = 0
+    found = false
+    while pos < n && found == false
+      case Std::Text.decode_scalar(src.bytes, pos)
+      in Some(d)
+        pos = pos + d.width
+      in None
+        bad = pos
+        found = true
+      end
+    end
+    make_error(src, "LUMA-L001", "invalid UTF-8 byte sequence", bad, bad + 1)
+  end
+
+  # pos の1文字を L002 にする。範囲はその1文字(Unicodeスカラー値)のバイト幅。
+  def unexpected(st: LexState, pos: Int): Int
+    width = 1
+    text = "?"
+    case Std::Text.decode_scalar(st.bytes, pos)
+    in Some(d)
+      width = d.width
+      case string_from_utf8(bytes_slice(st.bytes, pos, d.width))
+      in Some(s)
+        text = s
+      in None
+        text = "?"
+      end
+    in None
+      width = 1
+    end
+    fail(st, "LUMA-L002", "unexpected character #{Luma::Inspect.string(text)}", pos, pos + width)
+  end
+
+  # 最も内側の開き引用符の位置を L003 にする。
+  def unterminated(st: LexState): Int
+    start = st.opens[st.opens.len() - 1]
+    fail(st, "LUMA-L003", "unterminated string literal", start, start + 1)
+  end
+
+  # --- トークンの出力と状態 ---
+
+  def emit(st: LexState, type: TokenType, start: Int, stop: Int): Int
+    lexeme = ""
+    if stop > start
+      case string_from_utf8(bytes_slice(st.bytes, start, stop - start))
+      in Some(s)
+        lexeme = s
+      in None
+        lexeme = ""
+      end
+    end
+    st.out.push(Luma::Token.make(type, lexeme, Luma::Span.make(st.src.id, start, stop)))
+    stop
+  end
+
+  def in_string(st: LexState): Bool
+    st.modes[st.modes.len() - 1] == 1
+  end
+
+  def drop(xs: Array[Int]): Unit
+    case xs.pop()
+    in Some(_)
+      ()
+    in None
+      ()
+    end
+  end
+
+  # --- 走査 ---
+
+  # pos から1つ進めて、次の位置を返す(空白・コメントはトークンを出さない)。
+  def scan_one(st: LexState, pos: Int): Int
+    b = bytes_get(st.bytes, pos)
+    if in_string(st)
+      scan_string_part(st, pos, b)
+    elsif b == 32 || b == 9
+      pos + 1
+    elsif b == 10 || b == 13
+      scan_newline(st, pos, b)
+    elsif b == 34
+      st.modes.push(1)
+      st.opens.push(pos)
+      emit(st, TkStringBegin, pos, pos + 1)
+    elsif b == 125
+      close_interpolation(st, pos)
+    elsif b == 35
+      skip_comment(st, pos)
+    elsif b >= 48 && b <= 57
+      scan_integer(st, pos)
+    elsif is_ident_start(b)
+      scan_identifier(st, pos)
+    else
+      scan_symbol(st, pos, b)
+    end
+  end
+
+  # LF は改行。CRLF は2バイトで1つ。単独の CR は改行として扱わない(L002)。補間の中の改行は文字列が閉じていない扱い(L003)。
+  def scan_newline(st: LexState, pos: Int, b: Int): Int
+    n = byte_length(st.bytes)
+    if b == 10
+      newline(st, pos, pos + 1)
+    elsif pos + 1 < n && bytes_get(st.bytes, pos + 1) == 10
+      newline(st, pos, pos + 2)
+    else
+      unexpected(st, pos)
+    end
+  end
+
+  def newline(st: LexState, start: Int, stop: Int): Int
+    if st.modes.len() > 1
+      unterminated(st)
+    else
+      emit(st, TkNewline, start, stop)
+    end
+  end
+
+  # `}` は補間の閉じのときだけ記号になる。それ以外は未導入の文字(L002)。
+  def close_interpolation(st: LexState, pos: Int): Int
+    if st.modes.len() > 1
+      drop(st.modes)
+      emit(st, TkInterpEnd, pos, pos + 1)
+    else
+      unexpected(st, pos)
+    end
+  end
+
+  # コメントは行末まで。改行自体は残す。CRLF の CR で止めて改行トークンにする(単独の CR はコメントに含む)。
+  def skip_comment(st: LexState, pos: Int): Int
+    n = byte_length(st.bytes)
+    p = pos + 1
+    done = false
+    while p < n && done == false
+      c = bytes_get(st.bytes, p)
+      if c == 10 || (c == 13 && p + 1 < n && bytes_get(st.bytes, p + 1) == 10)
+        done = true
+      else
+        p = p + 1
+      end
+    end
+    p
+  end
+
+  def scan_integer(st: LexState, pos: Int): Int
+    n = byte_length(st.bytes)
+    p = pos
+    while p < n && is_digit(bytes_get(st.bytes, p))
+      p = p + 1
+    end
+    emit(st, TkInteger, pos, p)
+  end
+
+  def is_digit(c: Int): Bool
+    c >= 48 && c <= 57
+  end
+
+  def is_ident_start(c: Int): Bool
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+  end
+
+  def is_ident_part(c: Int): Bool
+    is_ident_start(c) || is_digit(c)
+  end
+
+  # 識別子は ASCII の [A-Za-z_][A-Za-z0-9_]*(設計書3.1)。キーワードは完全一致のときだけ。
+  def scan_identifier(st: LexState, pos: Int): Int
+    n = byte_length(st.bytes)
+    p = pos + 1
+    while p < n && is_ident_part(bytes_get(st.bytes, p))
+      p = p + 1
+    end
+    emit(st, keyword_or_identifier(st.bytes, pos, p), pos, p)
+  end
+
+  # b[start, stop) が word と同じか(長さを先に比べる)。
+  def is_word(b: Bytes, start: Int, stop: Int, word: String): Bool
+    w = to_bytes(word)
+    stop - start == byte_length(w) && Std::Bytes.match_at(b, start, w)
+  end
+
+  def keyword_or_identifier(b: Bytes, start: Int, stop: Int): TokenType
+    if is_word(b, start, stop, "def")
+      TkDef
+    elsif is_word(b, start, stop, "if")
+      TkIf
+    elsif is_word(b, start, stop, "elsif")
+      TkElsif
+    elsif is_word(b, start, stop, "else")
+      TkElse
+    elsif is_word(b, start, stop, "while")
+      TkWhile
+    elsif is_word(b, start, stop, "end")
+      TkEnd
+    elsif is_word(b, start, stop, "return")
+      TkReturn
+    elsif is_word(b, start, stop, "true")
+      TkTrueLiteral
+    elsif is_word(b, start, stop, "false")
+      TkFalseLiteral
+    elsif is_word(b, start, stop, "struct")
+      TkStruct
+    elsif is_word(b, start, stop, "enum")
+      TkEnum
+    elsif is_word(b, start, stop, "case")
+      TkCase
+    elsif is_word(b, start, stop, "in")
+      TkIn
+    elsif is_word(b, start, stop, "try")
+      TkTry
+    elsif is_word(b, start, stop, "defer")
+      TkDefer
+    elsif is_word(b, start, stop, "do")
+      TkDo
+    elsif is_word(b, start, stop, "module")
+      TkModule
+    elsif is_word(b, start, stop, "require")
+      TkRequire
+    elsif is_word(b, start, stop, "interface")
+      TkInterface
+    elsif is_word(b, start, stop, "impl")
+      TkImpl
+    else
+      TkIdentifier
+    end
+  end
+
+  # 2文字の記号を先に(最長一致)、次に1文字。単独の `!` `&` `{` などは未導入(L002)。
+  def scan_symbol(st: LexState, pos: Int, b: Int): Int
+    n = byte_length(st.bytes)
+    two: Option[TokenType] = None
+    if pos + 1 < n
+      two = two_char_symbol(b, bytes_get(st.bytes, pos + 1))
+    end
+    case two
+    in Some(t)
+      emit(st, t, pos, pos + 2)
+    in None
+      case one_char_symbol(b)
+      in Some(t)
+        emit(st, t, pos, pos + 1)
+      in None
+        unexpected(st, pos)
+      end
+    end
+  end
+
+  def two_char_symbol(c0: Int, c1: Int): Option[TokenType]
+    if c0 == 61 && c1 == 61
+      Some(TkEq)
+    elsif c0 == 33 && c1 == 61
+      Some(TkNe)
+    elsif c0 == 60 && c1 == 61
+      Some(TkLe)
+    elsif c0 == 62 && c1 == 61
+      Some(TkGe)
+    elsif c0 == 38 && c1 == 38
+      Some(TkAndAnd)
+    elsif c0 == 124 && c1 == 124
+      Some(TkOrOr)
+    elsif c0 == 45 && c1 == 62
+      Some(TkArrow)
+    elsif c0 == 58 && c1 == 58
+      Some(TkColonColon)
+    else
+      None
+    end
+  end
+
+  def one_char_symbol(c: Int): Option[TokenType]
+    if c == 43
+      Some(TkPlus)
+    elsif c == 45
+      Some(TkMinus)
+    elsif c == 42
+      Some(TkStar)
+    elsif c == 47
+      Some(TkSlash)
+    elsif c == 37
+      Some(TkPercent)
+    elsif c == 40
+      Some(TkLParen)
+    elsif c == 41
+      Some(TkRParen)
+    elsif c == 59
+      Some(TkSemicolon)
+    elsif c == 58
+      Some(TkColon)
+    elsif c == 44
+      Some(TkComma)
+    elsif c == 61
+      Some(TkAssign)
+    elsif c == 60
+      Some(TkLt)
+    elsif c == 62
+      Some(TkGt)
+    elsif c == 46
+      Some(TkDot)
+    elsif c == 91
+      Some(TkLBracket)
+    elsif c == 93
+      Some(TkRBracket)
+    elsif c == 124
+      Some(TkPipe)
+    else
+      None
+    end
+  end
+
+  # --- 文字列の中(設計書3.6、ADR 0012) ---
+
+  # 引用符で終わり、`#{` で補間に入り、それ以外は次の区切りまでを1つのテキストにする。生の改行は許さない(L003)。
+  # エスケープは検証だけして、復号は Parser が行う。
+  def scan_string_part(st: LexState, pos: Int, b: Int): Int
+    n = byte_length(st.bytes)
+    if b == 34
+      drop(st.modes)
+      drop(st.opens)
+      emit(st, TkStringEnd, pos, pos + 1)
+    elsif b == 35 && pos + 1 < n && bytes_get(st.bytes, pos + 1) == 123
+      st.modes.push(0)
+      emit(st, TkInterpBegin, pos, pos + 2)
+    else
+      stop = text_run_end(st, pos)
+      if st.errs.len() > 0
+        stop
+      else
+        emit(st, TkStringText, pos, stop)
+      end
+    end
+  end
+
+  def text_run_end(st: LexState, pos: Int): Int
+    n = byte_length(st.bytes)
+    p = pos
+    done = false
+    while p < n && done == false && st.errs.len() == 0
+      c = bytes_get(st.bytes, p)
+      if c == 34 || (c == 35 && p + 1 < n && bytes_get(st.bytes, p + 1) == 123)
+        done = true
+      elsif c == 10 || c == 13
+        p = unterminated(st)
+      elsif c == 92
+        p = check_escape(st, p)
+      else
+        p = p + 1
+      end
+    end
+    p
+  end
+
+  # `\` の次が許されたエスケープ(n t r " \ #)なら2バイト進む。そうでなければ L004(範囲は `\` と次の1文字)。
+  # 本文の終わりが `\` なら L003。
+  def check_escape(st: LexState, pos: Int): Int
+    n = byte_length(st.bytes)
+    if pos + 1 >= n
+      unterminated(st)
+    else
+      nb = bytes_get(st.bytes, pos + 1)
+      if nb == 110 || nb == 116 || nb == 114 || nb == 34 || nb == 92 || nb == 35
+        pos + 2
+      else
+        width = 1
+        case Std::Text.decode_scalar(st.bytes, pos + 1)
+        in Some(d)
+          width = d.width
+        in None
+          width = 1
+        end
+        fail(st, "LUMA-L004", "invalid escape sequence in string literal", pos, pos + 1 + width)
+      end
+    end
+  end
+end

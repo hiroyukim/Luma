@@ -1,12 +1,16 @@
 # C1 の CLI(C0の lib/luma/cli.rb に対応。SH2、Issue #62)。引数は host_args() で受け取り、`run` が「C0なら返すはずの
 # 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
 # main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
-# tokens・ast は引数とソースの読込みまで。Lexer・Parser は後続の Issue なので、「未対応」と明示して非0を返す。
+# tokens は Lexer(lexer.lm、Issue #65)で C0 と同じ出力を返す。ast は引数とソースの読込みまで。Parser は後続の Issue なので、
+# 「未対応」と明示して非0を返す。
 require "std/error"
 require "std/bytes"
 require "std/file"
 require "source"
 require "out"
+require "lexer"
+require "token_print"
+require "diagnostic"
 
 module Luma::Cli
   def same(a: String, b: String): Bool
@@ -110,14 +114,56 @@ module Luma::Cli
     end
   end
 
+  # 字句エラーは stderr へ `path:line:col: error[CODE]: message`(C0 の `diagnostic.format(source)` を puts したもの)。終了コード2。
+  def report_diagnostic(d: Diagnostic, src: Source): Int
+    case Luma::Diagnostic.format(d, src)
+    in Some(text)
+      Luma::Out.err(text)
+    in None
+      Luma::Out.err("error[#{d.code}]: #{d.message}")
+    end
+    2
+  end
+
+  # tokens: C0 と同じく、全トークンを得てから出力する(字句エラーのとき stdout には何も出さない)。
+  def run_tokens(src: Source, json: Bool): Int
+    case Luma::Lexer.tokenize(src)
+    in LexOk(tokens)
+      if json
+        Luma::TokenPrint.print_json(src, tokens)
+      else
+        Luma::TokenPrint.print_text(src, tokens)
+      end
+      0
+    in LexFail(d)
+      report_diagnostic(d, src)
+    end
+  end
+
+  def has_json(args: Array[String]): Bool
+    found = false
+    i = 1
+    while i < args.len()
+      if same(args[i], "--json")
+        found = true
+      end
+      i = i + 1
+    end
+    found
+  end
+
   def with_source(command: String, args: Array[String]): Int
     rest = operands(args)
     if rest.len() != 1
       usage_error("expected exactly one source path")
     else
       case read_source(rest[0])
-      in Some(_)
-        unsupported(command, "Lexer・Parser は SH2 の後続Issueで実装する")
+      in Some(src)
+        if same(command, "tokens")
+          run_tokens(src, has_json(args))
+        else
+          unsupported(command, "Parser は SH2 の後続Issue(#66 以降)で実装する")
+        end
       in None
         2
       end

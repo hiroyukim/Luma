@@ -4,6 +4,8 @@ require "open3"
 require "rbconfig"
 require "tmpdir"
 require "fileutils"
+require_relative "diff_lexer_inputs"
+require_relative "diff_lexer_mutations"
 
 # Issue #64(SH2): C0(Ruby製)とC1(Luma製、compiler/main.lm)の観察結果を比べる差分テストの基盤。
 # 根拠: docs/spec/self_hosting.md 7節(SH2)・8節(差分テスト・変異テスト)、ADR 0076。
@@ -14,6 +16,9 @@ module DiffHarness
 
   # 比べる4形態(受け入れ条件2)。build/run の比較は SH3(範囲外)。
   MODES = [["tokens"], ["tokens", "--json"], ["ast"], ["ast", "--json"]].freeze
+
+  # Lexer だけの段階(Issue #65)の形態。Parser・AST は #66 以降なので、`ast` は含めない(未対応の比較で基準を汚さない)。
+  TOKEN_MODES = [["tokens"], ["tokens", "--json"]].freeze
 
   # 実行器が結果を得られない(C1が作れない、結果の形が違う等)。差分ではなく、比較できなかったこと。
   class LoadFailure < StandardError; end
@@ -63,6 +68,18 @@ module DiffHarness
       rng.rand(4).zero? ? "(#{l} #{op} #{r})" : "#{l} #{op} #{r}"
     end
 
+    # Lexer の差分テスト用(Issue #65): examples 全件、test のLumaソース全件、生成入力、診断入力、Lexer の境界入力。
+    def lexer(root:)
+      examples = Dir.glob("examples/**/*.lm", base: root).sort
+      build(root, examples, sources: nil, generated: 10, errors: ERROR_SOURCES.keys, edges: DiffLexerInputs::SOURCES)
+    end
+
+    # 変異テスト用(Issue #65): 短縮の examples と、Lexer の各経路を通る境界入力だけ(変異ごとに C1 を作り直すので小さく保つ)。
+    def mutation(root:)
+      edges = DiffLexerInputs::SOURCES.slice(*DiffLexerMutations::EDGES)
+      build(root, SHORT_EXAMPLES, sources: 0, generated: 0, errors: [], edges: edges)
+    end
+
     def short(root:) = build(root, SHORT_EXAMPLES, sources: 1, generated: 3, errors: ERROR_SOURCES.keys.first(4))
 
     def full(root:)
@@ -70,10 +87,11 @@ module DiffHarness
       build(root, examples, sources: nil, generated: 30, errors: ERROR_SOURCES.keys)
     end
 
-    def build(root, examples, sources:, generated:, errors:)
+    # plan: sources(test のLumaソースの上限。nil は全件)、generated(生成数)、errors(診断入力の名前)、edges(境界入力)。
+    def build(root, examples, **plan)
       out = examples.map { |n| Input.new(name: n, path: File.join(root, n), kind: :example) }
-      out += test_sources(root, sources)
-      out + materialize(generated(generated), errors)
+      out += test_sources(root, plan.fetch(:sources))
+      out + materialize(generated(plan.fetch(:generated)), plan.fetch(:errors), plan.fetch(:edges, {}))
     end
 
     def test_sources(root, limit)
@@ -85,7 +103,7 @@ module DiffHarness
     def generated(count) = generate(seed: SEED, count: count).each_with_index.to_a
 
     # 生成・エラー入力は一時ディレクトリへ書く(プロセス終了時に消す)。名前は固定で、パスは実行ごとに変わる。
-    def materialize(generated, errors)
+    def materialize(generated, errors, edges = {})
       dir = Dir.mktmpdir("luma-diff")
       at_exit { FileUtils.remove_entry(dir) if File.directory?(dir) }
       gen = generated.map do |text, i|
@@ -95,7 +113,8 @@ module DiffHarness
       err = errors.map do |n|
         write(dir, Input.new(name: "error/#{n}.lm", kind: :error), ERROR_SOURCES.fetch(n))
       end
-      gen + err
+      edge = edges.map { |n, text| write(dir, Input.new(name: "lexer/#{n}.lm", kind: :lexer_edge), text) }
+      gen + err + edge
     end
 
     def write(dir, input, text)
@@ -138,6 +157,9 @@ module DiffHarness
     end
   end
 
+  # 並列に走らせる別プロセスの数。固定(環境変数に依存させない)。出力の順序・内容は並列度に依存しない。
+  JOBS = 6
+
   UNSUPPORTED = /未対応/
   CANNOT_READ = /\Aluma: cannot read /
 
@@ -146,9 +168,31 @@ module DiffHarness
   module_function
 
   # inputs × modes を c0・c1 の実行器で比べる。実行器は call(mode_args, path) -> [stdout, stderr, exit_code]。
-  def compare(inputs, c0:, c1:, modes: MODES)
-    results = inputs.flat_map { |input| modes.map { |mode| compare_one(input, mode, c0, c1) } }
-    Report.new(results)
+  def compare(inputs, c0:, c1:, modes: MODES, jobs: JOBS)
+    pairs = inputs.flat_map { |input| modes.map { |mode| [input, mode] } }
+    Report.new(parallel_map(pairs, jobs) { |input, mode| compare_one(input, mode, c0, c1) })
+  end
+
+  # 別プロセスの起動が支配的なので、スレッドで並べて待つ(CPU並列ではなく、子プロセスの待ち時間の重なり)。
+  # 結果の順序は入力の順序のまま(固定)。例外は最初の1件を呼び出し元へ返す。
+  def parallel_map(items, jobs = JOBS, &block)
+    results = Array.new(items.size)
+    queue = Queue.new
+    items.each_index { |i| queue << i }
+    workers = Array.new([jobs, items.size].min) do
+      Thread.new do
+        loop do
+          i = begin
+            queue.pop(true)
+          rescue ThreadError
+            break
+          end
+          results[i] = block.call(*items[i])
+        end
+      end
+    end
+    workers.each(&:join)
+    results
   end
 
   def compare_one(input, mode, c0, c1)
@@ -210,9 +254,9 @@ module DiffHarness
       baseline.ok? && mutated.count(:mismatch) > baseline.count(:mismatch)
     end
 
-    # 登録済みの変異。C1にLexer・Parserが入ったら、そのソースへの変異をここへ足す(docs/lessons/sh2-diff-test.md)。
-    # 今は C1 に Lexer・Parser が無いので空。空のままでは `rake diff:mutate` は成功しない。
-    CATALOG = [].freeze
+    # 登録済みの変異(Lexer 分は Issue #65。Parser が入ったら、そのソースへの変異をここへ足す。docs/lessons/sh2-diff-test.md)。
+    # 空のままでは `rake diff:mutate` は成功しない。
+    CATALOG = DiffLexerMutations::LIST.map { |attrs| new(**attrs) }.freeze
   end
 
   # 実行器。別Rubyプロセス(--disable-gems)で bin/luma を呼ぶ。
@@ -220,6 +264,20 @@ module DiffHarness
     module_function
 
     def ruby_cmd = [RbConfig.ruby, "--disable-gems", "-I#{File.join(ROOT, 'lib')}", File.join(ROOT, "bin/luma")]
+
+    # 同じ入力・形態の結果を覚える(C0 は変異で変わらないので、変異ごとに走らせ直さない)。スレッドから呼ばれるので排他する。
+    def memoize(runner)
+      cache = {}
+      lock = Mutex.new
+      lambda do |mode, path|
+        key = [mode, path]
+        hit = lock.synchronize { cache[key] }
+        next hit if hit
+
+        result = runner.call(mode, path)
+        lock.synchronize { cache[key] = result }
+      end
+    end
 
     def c0
       lambda do |mode, path|

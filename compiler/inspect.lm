@@ -1,0 +1,146 @@
+# Ruby の String#inspect と同じ表示(C0 の `tokens` のテキスト出力と、診断 L002 の `unexpected character "…"` が使う。SH2、Issue #65)。
+# C0 の出力形式の一部なので、バイト一致のために同じ規則を書く。規則(UTF-8の文字列):
+#   `"` `\` は `\"` `\\`。`#` は直後が `{` `$` `@` のときだけ `\#`。
+#   \n \r \t \f \v \b \a \e は短い形。他の U+0000..U+001F と U+007F は `\uXXXX`(大文字16進4桁)。
+#   U+0080..U+009F、U+2028・U+2029 も `\uXXXX`。それ以外の割当て済みの文字は、そのまま(UTF-8のバイトを写す)。
+# 制約: 非文字(U+FDD0..FDEF、U+xFFFE・U+xFFFF)は escape するが、それ以外の未割当ての符号位置(Unicode 15.0 の Cn、約700区間。
+# Ruby 3.2.3 は `\u0378` のように出す)は、表を持たないのでそのまま写す。C0 と違う出力になる。docs/selfhost/status.md に記録した。入力が不正なUTF-8のときは使わない(Lexer が先に L001 にする)。
+require "std/text"
+require "std/bytes"
+
+module Luma::Inspect
+  def string(s: String): String
+    b = to_bytes(s)
+    n = byte_length(b)
+    out: Array[Int] = [34]
+    pos = 0
+    while pos < n
+      pos = one(b, n, pos, out)
+    end
+    out.push(34)
+    case string_from_utf8(bytes_from_array(out))
+    in Some(t)
+      t
+    in None
+      s
+    end
+  end
+
+  # pos の1文字を out へ書き、次の位置を返す。
+  def one(b: Bytes, n: Int, pos: Int, out: Array[Int]): Int
+    case Std::Text.decode_scalar(b, pos)
+    in Some(d)
+      write_scalar(b, n, pos, d, out)
+    in None
+      # 不正なバイト(Lexer が先に弾くので来ない)。Ruby と同じ `\xFF` の形にする。
+      out.push(92)
+      out.push(120)
+      push_hex(out, bytes_get(b, pos), 2)
+      pos + 1
+    end
+  end
+
+  def write_scalar(b: Bytes, n: Int, pos: Int, d: DecodedScalar, out: Array[Int]): Int
+    v = d.value
+    if v == 34 || v == 92
+      out.push(92)
+      out.push(v)
+    elsif v == 35
+      if pos + 1 < n && (bytes_get(b, pos + 1) == 123 || bytes_get(b, pos + 1) == 36 || bytes_get(b, pos + 1) == 64)
+        out.push(92)
+      end
+      out.push(35)
+    elsif v < 32 || v == 127
+      escape_control(v, out)
+    elsif (v >= 128 && v <= 159) || v == 8232 || v == 8233 || is_noncharacter(v)
+      u_escape(v, out)
+    else
+      i = 0
+      while i < d.width
+        out.push(bytes_get(b, pos + i))
+        i = i + 1
+      end
+    end
+    pos + d.width
+  end
+
+  # 非文字(U+FDD0..U+FDEF と、各面の末尾2つ U+xFFFE・U+xFFFF)。未割当てなので Ruby は escape する。
+  def is_noncharacter(v: Int): Bool
+    (v >= 64976 && v <= 65007) || v % 65536 >= 65534
+  end
+
+  def escape_control(v: Int, out: Array[Int]): Unit
+    short = short_escape(v)
+    if short > 0
+      out.push(92)
+      out.push(short)
+    else
+      u_escape(v, out)
+    end
+  end
+
+  # \n \r \t \f \v \b \a \e の、`\` の次の文字。無ければ 0。
+  def short_escape(v: Int): Int
+    if v == 10
+      110
+    elsif v == 13
+      114
+    elsif v == 9
+      116
+    elsif v == 12
+      102
+    elsif v == 11
+      118
+    elsif v == 8
+      98
+    elsif v == 7
+      97
+    elsif v == 27
+      101
+    else
+      0
+    end
+  end
+
+  # U+FFFF 以下は `\uXXXX`(4桁)、それより上は `\u{X...}`(桁数なりの大文字16進)。
+  def u_escape(v: Int, out: Array[Int]): Unit
+    out.push(92)
+    out.push(117)
+    if v > 65535
+      out.push(123)
+      push_hex(out, v, hex_width(v))
+      out.push(125)
+    else
+      push_hex(out, v, 4)
+    end
+  end
+
+  def hex_width(v: Int): Int
+    w = 1
+    rest = v / 16
+    while rest > 0
+      w = w + 1
+      rest = rest / 16
+    end
+    w
+  end
+
+  # 大文字16進を width 桁(上位は0埋め)。
+  def push_hex(out: Array[Int], v: Int, width: Int): Unit
+    shift = 1
+    k = 1
+    while k < width
+      shift = shift * 16
+      k = k + 1
+    end
+    while shift > 0
+      d = (v / shift) % 16
+      if d < 10
+        out.push(48 + d)
+      else
+        out.push(55 + d)
+      end
+      shift = shift / 16
+    end
+  end
+end

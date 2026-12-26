@@ -33,22 +33,22 @@ class SH2MainCLITest < Minitest::Test
 
   def sample_source = File.join(LumaTestHelper::ROOT, "examples/arithmetic.lm")
 
-  # 受け入れ条件1・5: tokens/ast は host_args から受け取り、ソースを読んだうえで「未対応」と明示して非0終了する。
-  # 成功を装わず、stdout には何も出さない。
-  def test_tokens_and_ast_report_unsupported_and_exit_nonzero
-    [%w[tokens], %w[ast], ["tokens", "--json"], ["ast", "--json"]].each do |cmd|
-      out, err, code = c1(*cmd.first(1), sample_source, *cmd.drop(1))
+  # 受け入れ条件1・5: ast は host_args から受け取り、ソースを読んだうえで「未対応」と明示して非0終了する(Parser は #66 以降)。
+  # 成功を装わず、stdout には何も出さない。tokens は Issue #65 で実装済み(test/integration/sh2_lexer_cli_test.rb)。
+  def test_ast_reports_unsupported_and_exits_nonzero
+    [%w[ast], ["ast", "--json"]].each do |cmd|
+      out, err, code = c1(cmd.first, sample_source, *cmd.drop(1))
       assert_equal "", out, cmd.inspect
       assert_match(UNSUPPORTED, err, cmd.inspect)
-      assert_match(/#{cmd.first}/, err)
       assert_equal 2, code, cmd.inspect
-      assert_equal "luma: #{cmd.first} は C1 では未対応です(Lexer・Parser は SH2 の後続Issueで実装する)\n", err
+      assert_equal "luma: ast は C1 では未対応です(Parser は SH2 の後続Issue(#66 以降)で実装する)\n", err
     end
   end
 
   # 受け入れ条件1: --json は位置によらず取り除かれる(C0は argv から delete する)。
   def test_json_flag_position_is_free
-    out, err, code = c1("tokens", "--json", sample_source)
+    assert_equal c1("tokens", "--json", sample_source), c1("tokens", sample_source, "--json")
+    out, err, code = c1("ast", "--json", sample_source)
     assert_equal "", out
     assert_match(UNSUPPORTED, err)
     assert_equal 2, code
@@ -115,7 +115,7 @@ class SH2MainCLITest < Minitest::Test
 
   # 受け入れ条件6(SH0の検査の維持): C1の exec 中に、Ruby製のLexer・Parser等を読み込まない。
   def test_exec_of_c1_does_not_load_compiler_parts
-    %w[tokens ast].each { |sub| assert_no_compiler_parts_loaded(sub) }
+    assert_no_compiler_parts_loaded("ast")
   end
 
   # Issue #71: 終了コードを host_exit で返す経路(tokens・ast、CLI不正)でも、Ruby製のコンパイラ部品を読み込まない。
