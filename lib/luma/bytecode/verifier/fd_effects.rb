@@ -13,7 +13,8 @@ module Luma
           FD_CLOSE: [[:Int], :Int],
           HOST_ARGS: [[], :"Array[String]"],
           HOST_TAKE_ERROR: [[], :String],
-          HOST_TAKE_BYTES: [[], :Bytes]
+          HOST_TAKE_BYTES: [[], :Bytes],
+          HOST_EXIT: [[:Int], :Unit] # ADR 0073
         }.freeze
         OPCODES = FD_SHAPES.keys.freeze
 

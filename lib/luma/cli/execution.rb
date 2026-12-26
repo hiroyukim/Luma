@@ -32,6 +32,7 @@ module Luma
         result, heap = execute(program, trace, gc_stress)
         print_gc_stats(heap) if gc_stats
         return trap_exit(source, result.trap) if result.trapped?
+        return result.exit_code if result.exited? # `host_exit`(ADR 0073)。値もerror行も出さない
 
         report_value(result.value, main_return_type(program))
       end

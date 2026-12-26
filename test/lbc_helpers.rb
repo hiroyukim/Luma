@@ -47,6 +47,7 @@ module LbcHelpers
     LUMA
     bytes_builtins: BytesBuiltinsPrograms::LBC_SOURCE, # BYTES_*・STR_FROM_BYTES(ADR 0062)
     host_fd: HostFdPrograms::LBC_SOURCE, # FD_*・HOST_ARGS・HOST_TAKE_ERROR・HOST_TAKE_BYTES(ADR 0066)
+    host_exit: "def main: Int\n  host_exit(2)\n  0\nend\n", # HOST_EXIT(ADR 0073・0074)
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
     blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)
