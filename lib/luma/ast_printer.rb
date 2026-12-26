@@ -75,7 +75,7 @@ module Luma
       when AST::Return then [node.value].compact
       when AST::Param then [node.type]
       when AST::TypeRef then node.args
-      when AST::Def then [*node.params, node.return_type, node.body]
+      when AST::Def then [*node.bounds.compact, *node.params, node.return_type, node.body]
       else block_children(node)
       end
     end
@@ -108,9 +108,18 @@ module Luma
       when AST::Bool, AST::Str then { value: node.value }
       when AST::Require then { value: node.path }
       when AST::EnumDef then { params: node.params }
+      when AST::Def then bounds_field(node)
       when AST::ImplDef then { interface: node.interface }
       else {}
       end
+    end
+
+    # 境界は、あるときだけ出す(境界のない既存の出力をバイト単位で変えない。ADR 0085)。
+    def bounds_field(node)
+      return {} unless node.bounded?
+
+      pairs = node.type_params.zip(node.bounds).select(&:last)
+      { bounds: pairs.to_h { |name, bound| [name, bound.name] } }
     end
 
     def type_name(node) = node.class.name.split("::").last
