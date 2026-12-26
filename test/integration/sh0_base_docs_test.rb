@@ -40,8 +40,9 @@ class SH0BaseDocsTest < Minitest::Test
     assert_match(/未対応と表示/, readme)
   end
 
-  # 4節: C0の機能(モジュール)単位の表。現状はすべて未移植、理由つき。
-  C0_MODULES = %w[Lexer Parser Resolver Loader TypeChecker Compiler Verifier Serializer VM Heap Evaluator HIR MIR
+  # 4節: C0の機能(モジュール)単位の表。Lexer だけが移植済み(Issue #65。差分テストで一致、制約を理由に記録)で、
+  # 残りは未移植、理由つき。
+  C0_MODULES = %w[Parser Resolver Loader TypeChecker Compiler Verifier Serializer VM Heap Evaluator HIR MIR
                   Host].freeze
 
   def status_rows
@@ -56,6 +57,17 @@ class SH0BaseDocsTest < Minitest::Test
       assert_includes row[1], "未移植", name
       refute_includes row[1], "移植済み", name
       assert_operator row[2].to_s.length, :>, 0, "reason for #{name}"
+    end
+  end
+
+  # 4節: 「移植済み」は差分テストで一致したときだけ。Lexer の行は、一致の根拠(差分テスト)と制約を持つ。
+  def test_status_table_marks_only_the_lexer_as_ported_with_its_constraint
+    row = status_rows.find { |r| r.first.start_with?("Lexer") }
+    assert_includes row[1], "移植済み"
+    assert_includes row[2], "差分テスト"
+    assert_includes row[2], "制約"
+    status_rows.reject { |r| r.first.start_with?("Lexer") }.each do |other|
+      refute_match(/\A移植済み/, other[1].to_s, other.first)
     end
   end
 

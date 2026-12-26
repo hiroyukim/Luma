@@ -1,15 +1,15 @@
 # セルフホストの進み具合(C0の機能ごと)
 
-根拠: `docs/spec/self_hosting.md` 4節・7節、ADR 0065・0068。更新日: 2026-12-26(SH2 の最初の単位)。
-「移植済み」は、Luma製コンパイラ(C1)で同じ機能が動き、C0と観察結果が一致した(8節の差分テスト)ことを指す。今は1つも無い。
+根拠: `docs/spec/self_hosting.md` 4節・7節、ADR 0065・0068。更新日: 2026-12-26(SH2: Lexer、Issue #65)。
+「移植済み」は、Luma製コンパイラ(C1)で同じ機能が動き、C0と観察結果が一致した(8節の差分テスト)ことを指す。今は Lexer の1つ(下表。ただし未割当て文字の制約つき)。
 
 ## C0 のモジュール
 
 | 機能(C0のモジュール) | 状態 | 理由・メモ |
 |---|---|---|
-| Lexer(`lib/luma/lexer*`) | 未移植 | SH2 の対象。Span はUTF-8バイト位置で一致させる。`Std::Text.decode_scalar` は用意済み(ADR 0063) |
+| Lexer(`lib/luma/lexer*`、`token.rb`) | 移植済み(2026-12-26、Issue #65、ADR 0077、暫定。ただし下の制約あり) | `compiler/{token,lexer,inspect,token_print}.lm`。`tokens`・`tokens --json` が、`examples/` 全件・字句エラー入力(L001〜L004)・生成入力・境界入力(空、末尾改行なし、CRLF、絵文字、不正UTF-8、未終端、巨大整数 ほか)でC0とバイト一致(stdout・stderr・終了コード、差分テストあり)。状態はフィールド書込み(#33)を使わない。**制約: 未割当ての符号位置(Unicode 15.0 の Cn)を含む文字列の `tokens` テキスト出力と L002 のメッセージは、C0(Ruby の `inspect`)と違う**(`inspect.lm` が表を持たない。JSON は影響なし)。`ast` は未対応 |
 | Parser / AST(`parser*`、`ast*`) | 未移植 | SH2 の対象。不変ASTをLumaの構造体と列挙型で書く。構造体のフィールド書込みは未決(spec 10節の1) |
-| 診断(`diagnostic`、`span`、`source`) | 部分的に移植(2026-12-26、Issue #62、ADR 0072) | `compiler/{span,source,diagnostic}.lm`。位置計算(UTF-8多バイト・CRLF・不正なUTF-8含む)と `format` はC0との差分テストで一致。終了コードはC0と一致(`compiler/main.lm` が `host_exit` で返す。Issue #71、差分テストあり)。読込み失敗の文言もC0と一致(Issue #70、ADR 0073 決定2、差分テストあり)。Lexer・Parser が未移植のうちは「移植済み」にしない |
+| 診断(`diagnostic`、`span`、`source`) | 部分的に移植(2026-12-26、Issue #62・#65、ADR 0072) | `compiler/{span,source,diagnostic}.lm`。位置計算(UTF-8多バイト・CRLF・不正なUTF-8含む)と `format` はC0との差分テストで一致。終了コードはC0と一致(`compiler/main.lm` が `host_exit` で返す。Issue #71、差分テストあり)。読込み失敗の文言もC0と一致(Issue #70、ADR 0073 決定2、差分テストあり)。Lexer の診断(L001〜L004)はC0と一致(Issue #65)。Parser が未移植のうちは「移植済み」にしない |
 | Resolver(`resolver*`) | 未移植 | SH3 の対象。`Map` は用意済み(ADR 0061)。MIR対応が未実装(H001) |
 | Loader(`loader`) | 未移植 | SH3 の対象。`File` 型(SH1)が前提 |
 | TypeChecker(`type_checker`、`typecheck/`) | 未移植 | SH3 の対象。サブセットで先行する |
@@ -21,9 +21,9 @@
 | VM(`vm*`) | 未移植(Ruby製のまま) | spec 1節: Luma製VMは範囲外 |
 | Heap / GC(`heap*`) | 未移植(Ruby製のまま) | spec 1節: 実行基盤はRuby |
 | Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067)。`host_exit(code)` も実装済み(Issue #69、ADR 0073・0074、暫定。C1 の入口は #71 で切替済み) |
-| 差分テスト基盤(C0/C1) | 用意(Issue #64、ADR 0076) | `test/diff_harness.rb`、`rake diff:short|full|mutate`。`tokens`・`tokens --json`・`ast`・`ast --json` の4形態。C1 の Lexer・Parser が無いので、現在は全件「未対応」(合格にしない)。変異の登録簿は空 |
-| JSON整形(`JSON.pretty_generate` の使用箇所、`cli.rb`・`ast_printer.rb`) | 部分的に移植(2026-12-26、Issue #63、ADR 0075、暫定) | `compiler/json.lm`(コンパイラ内部用の書出しのみ。パーサ・Std::JSON は範囲外)。C0の出力とバイト一致(差分テストあり)。空の配列・オブジェクトの書式が json gem の版で違うため、書式を引数で選ぶ。どちらを既定にするかは未決。`tokens --json`・`ast --json` 自体は未移植 |
-| CLI(`cli*`) | 入口のみ(Issue #62) | `compiler/{main,cli}.lm` が `tokens` と `ast`(`<file> [--json]`) の引数処理とソース読込みまで。中身は未対応と明示して非0。他のサブコマンドは未移植 |
+| 差分テスト基盤(C0/C1) | 用意(Issue #64、ADR 0076) | `test/diff_harness.rb`、`rake diff:short|full|mutate`。`tokens`・`tokens --json`・`ast`・`ast --json` の4形態。Lexer は一致、Parser が無いので `ast` 系は「未対応」(合格にしない)。変異の登録簿は Lexer の12件(Issue #65。全件検出。`rake diff:mutate`)。Lexer だけの比較は `TOKEN_MODES` |
+| JSON整形(`JSON.pretty_generate` の使用箇所、`cli.rb`・`ast_printer.rb`) | 部分的に移植(2026-12-26、Issue #63、ADR 0075、暫定) | `compiler/json.lm`(コンパイラ内部用の書出しのみ。パーサ・Std::JSON は範囲外)。C0の出力とバイト一致(差分テストあり)。空の配列・オブジェクトの書式が json gem の版で違うため、書式を引数で選ぶ。どちらを既定にするかは未決。`tokens --json` は Issue #65 でこれを使う(出力に空の配列・オブジェクトが現れないので、空の書式には依存しない。ADR 0075 は未承認のまま)。`ast --json` は未移植 |
+| CLI(`cli*`) | 入口のみ(Issue #62) | `compiler/{main,cli}.lm` が `tokens` と `ast`(`<file> [--json]`)の引数処理とソース読込み。`tokens` は Lexer(Issue #65)で実装済み、`ast` は未対応と明示して非0。他のサブコマンドは未移植 |
 
 ## 段階ごとの前提
 

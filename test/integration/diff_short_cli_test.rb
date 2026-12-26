@@ -36,18 +36,21 @@ class DiffShortCLITest < Minitest::Test
     assert_equal report.results.size.positive? && report.count(:match) == report.results.size, report.ok?
   end
 
-  # 受け入れ条件3: 今のC1(Lexer・Parser未移植)では、「不一致」ではなく「未対応」として数える。
-  # C1がLexer・Parserを持ったら、この期待が変わる(その時は未対応が減り、一致が増える)。
+  # 受け入れ条件3: C1は Lexer を持つ(Issue #65)ので tokens・tokens --json は「一致」。Parser は未移植(#66 以降)なので
+  # ast・ast --json は「不一致」ではなく「未対応」として数え、合格にしない。Parser が入ったら、この期待が変わる。
   def test_current_c1_lexer_parser_state_is_visible_in_counts
-    assert_equal report.count(:match) + report.count(:unsupported), report.results.size - report.count(:mismatch)
-    return unless report.count(:unsupported).positive?
-
+    assert_equal 0, report.count(:mismatch), report.to_s
+    assert_equal [:match], statuses_of("tokens")
+    assert_equal [:unsupported], statuses_of("ast")
     refute report.ok?
     assert_includes report.to_s, "未対応"
   end
 
+  def statuses_of(command) = report.results.select { |r| r.mode.first == command }.map(&:status).uniq
+
   # 受け入れ条件4(手順の確認): C1のソースへ変異を入れて作り直したC1が、実際に別の挙動になる。
-  # 変異を入れたコピーからビルドする経路(Mutation#apply + C1Build)の動作確認。Lexer・Parser が C1 に入った後は、
+  # 変異を入れたコピーからビルドする経路(Mutation#apply + C1Build)の動作確認(`ast` は未対応で終了コード2のまま。tokens は Issue #65 で成功する)。
+  # Lexer の実変異は test/integration/sh2_lexer_mutation_test.rb。Parser が C1 に入った後は、
   # `rake diff:mutate`(docs/lessons/sh2-diff-test.md)でそこへ変異を入れ、差分テストが不一致を出すことを確かめる。
   def test_mutated_c1_build_pipeline_changes_behaviour
     Dir.mktmpdir do |dir|
@@ -56,8 +59,8 @@ class DiffShortCLITest < Minitest::Test
       m.apply(COMPILER, dir)
       lbc = H::C1Build.build(dir, File.join(dir, "c1.lbc"))
       sample = File.join(ROOT, "examples/arithmetic.lm")
-      _o, _e, base = H::Runners.c1(H::C1Build.build(COMPILER, File.join(dir, "base.lbc"))).call(["tokens"], sample)
-      _o, _e, mutated = H::Runners.c1(lbc).call(["tokens"], sample)
+      _o, _e, base = H::Runners.c1(H::C1Build.build(COMPILER, File.join(dir, "base.lbc"))).call(["ast"], sample)
+      _o, _e, mutated = H::Runners.c1(lbc).call(["ast"], sample)
       assert_equal 2, base
       assert_equal 0, mutated
     end

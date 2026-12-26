@@ -1,0 +1,213 @@
+# Token と TokenType(C0の lib/luma/token.rb と Lexer の型の記号に対応。SH2、Issue #65)。
+# TokenType は列挙型で、C0 の Ruby の Symbol(:plus、:and_and ...)と1対1。変種名はプログラム全体で1つの名前空間(T005)
+# なので、Severity(SevError)・Json(JNull)と重ならないよう、すべて Tk で始める。
+# Token は不変の構造体(種別・元のUTF-8テキスト・Span)。lexeme は元のソースの部分文字列で、Span は半開区間のUTF-8バイト位置。
+# 行・列は持たない(表示のときだけ、位置から求める。CLAUDE.md 第6節)。
+require "std/bytes"
+require "span"
+
+enum TokenType
+  TkPlus
+  TkMinus
+  TkStar
+  TkSlash
+  TkPercent
+  TkLParen
+  TkRParen
+  TkSemicolon
+  TkColon
+  TkComma
+  TkAssign
+  TkLt
+  TkGt
+  TkDot
+  TkLBracket
+  TkRBracket
+  TkPipe
+  TkEq
+  TkNe
+  TkLe
+  TkGe
+  TkAndAnd
+  TkOrOr
+  TkArrow
+  TkColonColon
+  TkDef
+  TkIf
+  TkElsif
+  TkElse
+  TkWhile
+  TkEnd
+  TkReturn
+  TkTrueLiteral
+  TkFalseLiteral
+  TkStruct
+  TkEnum
+  TkCase
+  TkIn
+  TkTry
+  TkDefer
+  TkDo
+  TkModule
+  TkRequire
+  TkInterface
+  TkImpl
+  TkIdentifier
+  TkInteger
+  TkNewline
+  TkStringBegin
+  TkStringEnd
+  TkStringText
+  TkInterpBegin
+  TkInterpEnd
+  TkEof
+end
+
+struct Token
+  type: TokenType
+  lexeme: String
+  span: Span
+end
+
+module Luma::Token
+  def make(type: TokenType, lexeme: String, span: Span): Token
+    Token.new(type: type, lexeme: lexeme, span: span)
+  end
+
+  # C0 の `type.to_s`(`tokens --json` の "type")と同じ小文字の名前。
+  def name(t: TokenType): String
+    case t
+    in TkPlus
+      "plus"
+    in TkMinus
+      "minus"
+    in TkStar
+      "star"
+    in TkSlash
+      "slash"
+    in TkPercent
+      "percent"
+    in TkLParen
+      "lparen"
+    in TkRParen
+      "rparen"
+    in TkSemicolon
+      "semicolon"
+    in TkColon
+      "colon"
+    in TkComma
+      "comma"
+    in TkAssign
+      "assign"
+    in TkLt
+      "lt"
+    in TkGt
+      "gt"
+    in TkDot
+      "dot"
+    in TkLBracket
+      "lbracket"
+    in TkRBracket
+      "rbracket"
+    in TkPipe
+      "pipe"
+    in TkEq
+      "eq"
+    in TkNe
+      "ne"
+    in TkLe
+      "le"
+    in TkGe
+      "ge"
+    in TkAndAnd
+      "and_and"
+    in TkOrOr
+      "or_or"
+    in TkArrow
+      "arrow"
+    in TkColonColon
+      "colon_colon"
+    in TkDef
+      "def"
+    in TkIf
+      "if"
+    in TkElsif
+      "elsif"
+    in TkElse
+      "else"
+    in TkWhile
+      "while"
+    in TkEnd
+      "end"
+    in TkReturn
+      "return"
+    in TkTrueLiteral
+      "true_literal"
+    in TkFalseLiteral
+      "false_literal"
+    in TkStruct
+      "struct"
+    in TkEnum
+      "enum"
+    in TkCase
+      "case"
+    in TkIn
+      "in"
+    in TkTry
+      "try"
+    in TkDefer
+      "defer"
+    in TkDo
+      "do"
+    in TkModule
+      "module"
+    in TkRequire
+      "require"
+    in TkInterface
+      "interface"
+    in TkImpl
+      "impl"
+    in TkIdentifier
+      "identifier"
+    in TkInteger
+      "integer"
+    in TkNewline
+      "newline"
+    in TkStringBegin
+      "string_begin"
+    in TkStringEnd
+      "string_end"
+    in TkStringText
+      "string_text"
+    in TkInterpBegin
+      "interp_begin"
+    in TkInterpEnd
+      "interp_end"
+    in TkEof
+      "eof"
+    end
+  end
+
+  # C0 の `type.to_s.upcase`(`tokens` のテキスト出力)。名前は ASCII の小文字・`_` だけなので、a-z を 32 引く。
+  def upper_name(t: TokenType): String
+    b = to_bytes(name(t))
+    n = byte_length(b)
+    codes: Array[Int] = []
+    i = 0
+    while i < n
+      c = bytes_get(b, i)
+      if c >= 97 && c <= 122
+        codes.push(c - 32)
+      else
+        codes.push(c)
+      end
+      i = i + 1
+    end
+    case string_from_utf8(bytes_from_array(codes))
+    in Some(s)
+      s
+    in None
+      name(t)
+    end
+  end
+end

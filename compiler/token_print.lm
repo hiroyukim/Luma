@@ -1,0 +1,88 @@
+# `tokens` と `tokens --json` の出力(C0 の cli.rb の print_tokens_text・print_tokens_json に対応。SH2、Issue #65)。
+# 行・列は、トークンの開始バイト位置から求める(Span には持たせない。CLAUDE.md 第6節)。トークンごとに行頭から数え直すと
+# O(n^2) になるので、トークンは開始位置の昇順であることを使い、本文を先頭から1回だけ走査して全トークン分を求める。
+# 本文は Lexer を通ったので有効なUTF-8。列はUnicodeスカラー値の数(1始まり)、行は LF の数 + 1(CRLF の CR は前の行に含む)。
+# JSON の整形は Luma::Json(Issue #63)。この出力に空の配列・オブジェクトは現れない(トークン列は EOF を必ず含み、
+# オブジェクトは常に全キーを持つ)ので、空の書式(ADR 0075 の未決)には依存しない。引数 false は、空が無いので結果に効かない。
+require "std/text"
+require "std/io"
+require "source"
+require "token"
+require "json"
+
+module Luma::TokenPrint
+  # tokens[i] の開始位置の(行, 列)。
+  def locations(src: Source, tokens: Array[Token]): Array[Location]
+    out: Array[Location] = []
+    pos = 0
+    line = 1
+    column = 1
+    i = 0
+    while i < tokens.len()
+      target = tokens[i].span.start_byte
+      while pos < target
+        case Std::Text.decode_scalar(src.bytes, pos)
+        in Some(d)
+          if d.value == 10
+            line = line + 1
+            column = 1
+          else
+            column = column + 1
+          end
+          pos = pos + d.width
+        in None
+          pos = target
+        end
+      end
+      out.push(Location.new(line: line, column: column))
+      i = i + 1
+    end
+    out
+  end
+
+  # `%-9s %d:%d [%d,%d) %s`(種別の大文字名を9文字に右詰めの空白埋め、lexeme は Ruby の String#inspect の形)。
+  def line_text(t: Token, loc: Location): String
+    name = Luma::Token.upper_name(t.type)
+    pad = ""
+    k = byte_length(to_bytes(name))
+    while k < 9
+      pad = "#{pad} "
+      k = k + 1
+    end
+    "#{name}#{pad} #{loc.line}:#{loc.column} [#{t.span.start_byte},#{t.span.end_byte}) #{Luma::Inspect.string(t.lexeme)}"
+  end
+
+  # 標準出力へ1トークン1行(C0 の puts と同じ。書込みごとに Host へ渡す。ADR 0071)。
+  def print_text(src: Source, tokens: Array[Token]): Unit
+    locs = locations(src, tokens)
+    i = 0
+    while i < tokens.len()
+      Std::IO.puts(line_text(tokens[i], locs[i]))
+      i = i + 1
+    end
+  end
+
+  def member(key: String, value: Json): JMember
+    JMember.new(key: key, value: value)
+  end
+
+  # C0 の Token#to_h に line・column を足した形。キー順は type, lexeme, span{source_id, start_byte, end_byte}, line, column。
+  def token_json(t: Token, loc: Location): Json
+    span: Array[JMember] = [member("source_id", JInt(t.span.source_id)), member("start_byte", JInt(t.span.start_byte)),
+                            member("end_byte", JInt(t.span.end_byte))]
+    members: Array[JMember] = [member("type", JStr(Luma::Token.name(t.type))), member("lexeme", JStr(t.lexeme)),
+                               member("span", JObj(span)), member("line", JInt(loc.line)), member("column", JInt(loc.column))]
+    JObj(members)
+  end
+
+  def print_json(src: Source, tokens: Array[Token]): Unit
+    locs = locations(src, tokens)
+    items: Array[Json] = []
+    i = 0
+    while i < tokens.len()
+      items.push(token_json(tokens[i], locs[i]))
+      i = i + 1
+    end
+    Std::IO.puts(Luma::Json.pretty(JArr(items), false))
+  end
+end
