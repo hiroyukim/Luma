@@ -1,6 +1,6 @@
 # ADR 0077: LexerのLuma実装(Issue #65、SH2、暫定)
 
-日付: 2026-12-26 / 状態: 暫定(未承認。実装時の設計判断。後から覆せる)。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #65・#64、ADR 0072・0075・0076。仕様は書き換えない。
+日付: 2026-12-26 / 状態: 承認済み(2026-12-26、ユーザーが推奨どおりに決定。Unicode 制約の許容は ADR 0078)。**暫定判断**として後から覆せる。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #65・#64、ADR 0072・0075・0076。仕様は書き換えない。
 
 ## 決めたこと
 1. **ファイル**: `compiler/token.lm`(列挙型 `TokenType`、構造体 `Token`)、`lexer.lm`(`Luma::Lexer.tokenize`)、`inspect.lm`(Ruby の `String#inspect` と同じ表示)、`token_print.lm`(`tokens`・`tokens --json` の出力)。`cli.lm` は `tokens` をこれにつなぎ、`ast` は未対応のまま。
