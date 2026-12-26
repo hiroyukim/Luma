@@ -1,0 +1,182 @@
+# コンパイラ内部用の最小JSON整形器(Issue #63、SH2。C0の JSON.pretty_generate とバイト一致させる書出しだけ)。
+# 汎用の Std::JSON(M12)ではない。読込み(パーサ)も公開APIも持たない。`tokens --json`・`ast --json` の出力にだけ使う。
+# 値は不変の列挙型 Json。オブジェクトは JMember の配列で、キー順は挿入順に固定する(self_hosting.md 3節。走査順に依存しない)。
+# フィールドの書込みは使わない(ローカル変数のループと、新しい文字列を返す形だけで書く)。
+# 書式: 2空白の字下げ、`"key": value`、要素は `,\n` 区切り、末尾に改行を付けない(出力側が puts で1つだけ付ける)。
+# 空の配列・オブジェクトの書式は json gem のバージョンで違う(ADR 0075)ので、compact_empty で選ぶ:
+#   false: 旧形式(json 2.6.x。`[\n\n  ]` と `{\n  }`。Ruby 3.2 同梱で `ruby --disable-gems` のC0の出力)
+#   true : 新形式(json 2.10 以降。`[]` と `{}`)
+# 文字列は `"` `\` と U+0000..U+001F だけをエスケープする(`\b \f \n \r \t` は短い形、他は `\u00xx` の小文字16進)。
+# `/`・U+007F・非ASCIIはそのまま出す(C0の既定。script_safe は使わない)。
+# 列挙型の変種名はプログラム全体で1つの名前空間(T005)なので、Json の変種は J で始める。
+require "std/bytes"
+
+enum Json
+  JNull
+  JBool(Bool)
+  JInt(Int)
+  JStr(String)
+  JArr(Array[Json])
+  JObj(Array[JMember])
+end
+
+struct JMember
+  key: String
+  value: Json
+end
+
+module Luma::Json
+  # 値を整形した文字列。末尾の改行は付けない。
+  def pretty(v: Json, compact_empty: Bool): String
+    write(v, 0, compact_empty)
+  end
+
+  def write(v: Json, depth: Int, compact_empty: Bool): String
+    case v
+    in JNull
+      "null"
+    in JBool(b)
+      if b
+        "true"
+      else
+        "false"
+      end
+    in JInt(n)
+      "#{n}"
+    in JStr(t)
+      quote(t)
+    in JArr(items)
+      write_array(items, depth, compact_empty)
+    in JObj(members)
+      write_object(members, depth, compact_empty)
+    end
+  end
+
+  def write_array(items: Array[Json], depth: Int, compact_empty: Bool): String
+    if items.len() == 0
+      if compact_empty
+        "[]"
+      else
+        "[\n\n#{indent(depth)}]"
+      end
+    else
+      inner = indent(depth + 1)
+      text = "["
+      i = 0
+      while i < items.len()
+        sep = ",\n"
+        if i == 0
+          sep = "\n"
+        end
+        text = "#{text}#{sep}#{inner}#{write(items[i], depth + 1, compact_empty)}"
+        i = i + 1
+      end
+      "#{text}\n#{indent(depth)}]"
+    end
+  end
+
+  def write_object(members: Array[JMember], depth: Int, compact_empty: Bool): String
+    if members.len() == 0
+      if compact_empty
+        "{}"
+      else
+        "{\n#{indent(depth)}}"
+      end
+    else
+      inner = indent(depth + 1)
+      text = "{"
+      i = 0
+      while i < members.len()
+        sep = ",\n"
+        if i == 0
+          sep = "\n"
+        end
+        mem = members[i]
+        text = "#{text}#{sep}#{inner}#{quote(mem.key)}: #{write(mem.value, depth + 1, compact_empty)}"
+        i = i + 1
+      end
+      "#{text}\n#{indent(depth)}}"
+    end
+  end
+
+  def indent(depth: Int): String
+    text = ""
+    i = 0
+    while i < depth
+      text = "#{text}  "
+      i = i + 1
+    end
+    text
+  end
+
+  # 二重引用符で囲み、エスケープが要るバイトだけ置き換える。エスケープ対象はすべてASCIIなので、
+  # 多バイト文字の途中で切れることはなく、素通しする区間は常に有効なUTF-8になる。
+  def quote(t: String): String
+    b = to_bytes(t)
+    n = byte_length(b)
+    text = "\""
+    run_start = 0
+    i = 0
+    while i < n
+      c = bytes_get(b, i)
+      if c < 32 || c == 34 || c == 92
+        text = "#{text}#{plain(b, run_start, i)}#{escape(c)}"
+        run_start = i + 1
+      end
+      i = i + 1
+    end
+    "#{text}#{plain(b, run_start, n)}\""
+  end
+
+  # b[from, upto) をそのまま文字列にする(区間は有効なUTF-8。万一不正なら空にして成功を装わない代わりに目立つ印を出す)。
+  def plain(b: Bytes, from: Int, upto: Int): String
+    if upto <= from
+      ""
+    else
+      case string_from_utf8(bytes_slice(b, from, upto - from))
+      in Some(t)
+        t
+      in None
+        "\\uFFFD"
+      end
+    end
+  end
+
+  def escape(c: Int): String
+    if c == 34
+      "\\\""
+    elsif c == 92
+      "\\\\"
+    elsif c == 8
+      "\\b"
+    elsif c == 12
+      "\\f"
+    elsif c == 10
+      "\\n"
+    elsif c == 13
+      "\\r"
+    elsif c == 9
+      "\\t"
+    else
+      "\\u00#{hex_digit(c / 16)}#{hex_digit(c % 16)}"
+    end
+  end
+
+  def hex_digit(n: Int): String
+    if n < 10
+      "#{n}"
+    elsif n == 10
+      "a"
+    elsif n == 11
+      "b"
+    elsif n == 12
+      "c"
+    elsif n == 13
+      "d"
+    elsif n == 14
+      "e"
+    else
+      "f"
+    end
+  end
+end
