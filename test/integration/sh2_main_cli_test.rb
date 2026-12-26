@@ -6,7 +6,7 @@ require "tmpdir"
 
 # Issue #62(SH2): compiler/main.lm(C1の入口)のCLIを別Rubyプロセス(--disable-gems)で検査する。C0を基準に比べる。
 # 根拠: Issue #62 の受け入れ条件1・4・5・6、docs/spec/self_hosting.md 2節・7節(SH2)、6節(host_args)、ADR 0067。
-# 既知の差: C1は終了コードを選べない(Host ABI に exit が無い。self_hosting.md 6節)ので、C0が2を返す場面で1(main の Err)を返す。
+# 終了コードは host_exit(ADR 0073・0074、Issue #71)でC0と同じ2を返す。`error: exit status N` の行は出さない。
 class SH2MainCLITest < Minitest::Test
   include LumaTestHelper
 
@@ -41,7 +41,8 @@ class SH2MainCLITest < Minitest::Test
       assert_equal "", out, cmd.inspect
       assert_match(UNSUPPORTED, err, cmd.inspect)
       assert_match(/#{cmd.first}/, err)
-      refute_equal 0, code, cmd.inspect
+      assert_equal 2, code, cmd.inspect
+      assert_equal "luma: #{cmd.first} は C1 では未対応です(Lexer・Parser は SH2 の後続Issueで実装する)\n", err
     end
   end
 
@@ -50,18 +51,20 @@ class SH2MainCLITest < Minitest::Test
     out, err, code = c1("tokens", "--json", sample_source)
     assert_equal "", out
     assert_match(UNSUPPORTED, err)
-    refute_equal 0, code
+    assert_equal 2, code
   end
 
-  # 受け入れ条件1: 使い方の誤りは、C0と同じメッセージとUSAGEをstderrへ(終了コードは既知の差)。C1の最後に「error:」行が付く。
+  # Issue #71 / ADR 0073 決定1(self_hosting.md 7節): 使い方の誤りは、C0と同じメッセージとUSAGE(stderrは完全一致)と終了コード2。
+  # `error: exit status N` の行は出さない。
   def test_usage_errors_have_c0_message_on_stderr
     [[], ["bogus"], ["tokens"], ["tokens", "a.lm", "b.lm"], ["ast", "--json"]].each do |args|
       _o, c0_err, c0_code = c0(*args)
       out, err, code = c1(*args)
       assert_equal 2, c0_code
       assert_equal "", out, args.inspect
-      assert err.start_with?(c0_err), "#{args.inspect}\nC0: #{c0_err}\nC1: #{err}"
-      refute_equal 0, code, args.inspect
+      assert_equal c0_err, err, args.inspect
+      refute_includes err, "exit status"
+      assert_equal c0_code, code, args.inspect
     end
   end
 
@@ -70,8 +73,8 @@ class SH2MainCLITest < Minitest::Test
   def test_unreadable_source_is_reported_on_stderr
     out, err, code = c1("tokens", "/nonexistent/none.lm")
     assert_equal "", out
-    assert_match(%r{\Aluma: cannot read /nonexistent/none\.lm: No such file or directory\n}, err)
-    refute_equal 0, code
+    assert_equal "luma: cannot read /nonexistent/none.lm: No such file or directory\n", err
+    assert_equal 2, code
   end
 
   # 受け入れ条件4: エラー・診断は stdout に混ざらない(全ケースで stdout は空)。
@@ -88,7 +91,8 @@ class SH2MainCLITest < Minitest::Test
       out, err, code = c1(cmd, sample_source)
       assert_equal "", out, cmd
       assert_match(UNSUPPORTED, err, cmd)
-      refute_equal 0, code, cmd
+      assert_equal 2, code, cmd
+      refute_includes err, "exit status", cmd
     end
   end
 
@@ -101,8 +105,9 @@ class SH2MainCLITest < Minitest::Test
     require "luma"
     require "stringio"
     lbc, out, *args = ARGV
-    Luma::CLI.new(["exec", lbc, "--", *args], stdout: StringIO.new, stderr: StringIO.new, stdin: StringIO.new).run
+    code = Luma::CLI.new(["exec", lbc, "--", *args], stdout: StringIO.new, stderr: StringIO.new, stdin: StringIO.new).run
     File.write(out, $LOADED_FEATURES.join("\n"))
+    exit code
   RUBY
 
   COMPILER_PARTS = %r{\Aluma/(lexer|parser|resolver|resolver_names|type_checker|typecheck|compiler|loader|ast|
@@ -110,11 +115,20 @@ class SH2MainCLITest < Minitest::Test
 
   # 受け入れ条件6(SH0の検査の維持): C1の exec 中に、Ruby製のLexer・Parser等を読み込まない。
   def test_exec_of_c1_does_not_load_compiler_parts
+    %w[tokens ast].each { |sub| assert_no_compiler_parts_loaded(sub) }
+  end
+
+  # Issue #71: 終了コードを host_exit で返す経路(tokens・ast、CLI不正)でも、Ruby製のコンパイラ部品を読み込まない。
+  def test_exec_of_c1_usage_error_does_not_load_compiler_parts
+    assert_no_compiler_parts_loaded("bogus")
+  end
+
+  def assert_no_compiler_parts_loaded(*args)
     Dir.mktmpdir do |dir|
       list = File.join(dir, "features.txt")
       _o, err, status = Open3.capture3(RbConfig.ruby, "--disable-gems", "-I#{LIB}", "-e", FEATURE_SCRIPT,
-                                       self.class.c1_lbc, list, "tokens", sample_source)
-      assert_predicate status, :success?, err
+                                       self.class.c1_lbc, list, *args, sample_source)
+      assert_equal 2, status.exitstatus, "#{args}: #{err}"
       files = File.read(list).split("\n").select { |f| f.start_with?("#{LIB}/") }.map { |f| f.delete_prefix("#{LIB}/") }
       assert_empty files.grep(COMPILER_PARTS)
       assert_includes files, "luma/vm.rb"

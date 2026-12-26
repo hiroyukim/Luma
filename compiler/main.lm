@@ -1,15 +1,15 @@
-# C1(Luma製コンパイラ)の入口(Issue #62、SH2)。`luma exec c1.lbc -- tokens|ast <file> [--json]`。
-# 引数は host_args() で受け取る。実際の処理は cli.lm の Luma::Cli.run で、C0なら返すはずの終了コード(0, 2)を返す。
-# Host ABI に exit が無い(self_hosting.md 6節: `main` の Err が終了コード1)ので、非0は Err にして終了コード1にする。
-# C0 は CLI 不正・コンパイルエラーで 2 を返すので、ここは意図して一致していない(Issue にコメントで記録した未決)。
+# C1(Luma製コンパイラ)の入口(Issue #62・#71、SH2)。`luma exec c1.lbc -- tokens|ast <file> [--json]`。
+# 引数は host_args() で受け取る。実際の処理は cli.lm の Luma::Cli.run で、C0と同じ終了コード(0, 2)を返す。
+# 非0のときは host_exit(code) でその終了コードを返す(ADR 0073 決定1・ADR 0074)。main の Err(終了コード1と `error:` 行)には
+# 変換しない。stdout・stderr は書込みごとに Host へ渡す(ADR 0071)ので、host_exit の前に flush が要るバッファは無い。
+# host_exit は defer を走らせない。この入口は defer を使わない。
 require "std/error"
 require "cli"
 
 def main: Result[Unit, Error]
   code = Luma::Cli.run(host_args())
-  if code == 0
-    Ok(())
-  else
-    Err(Error.new(kind: Invalid, message: "exit status #{code} (C1 can not choose exit codes yet)"))
+  if code != 0
+    host_exit(code)
   end
+  Ok(())
 end

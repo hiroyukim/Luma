@@ -23,16 +23,10 @@ class SH2ReadFailureCLITest < Minitest::Test
                 "directory" => [dir, "Is a directory"], "empty path" => ["", "No such file or directory"] }
       cases["permission denied"] = [denied, "Permission denied"] unless Process.uid.zero?
       cases.each do |name, (path, reason)|
-        c0_out, c0_err, c0_code = c0("tokens", path)
-        c1_out, c1_err, = c1("tokens", path)
         expected = "luma: cannot read #{path}: #{reason}\n"
-        assert_equal expected, c0_err, "C0 #{name}"
-        assert_equal 2, c0_code, "C0 #{name}"
-        assert_equal "", c0_out, "C0 #{name}"
-        assert_equal "", c1_out, "C1 #{name}"
-        assert c1_err.start_with?(expected), "C1 #{name}: #{c1_err}"
-        refute_includes c0_err, "rb_sysopen"
-        refute_includes c0_err, "@ "
+        assert_equal ["", expected, 2], c0("tokens", path), "C0 #{name}"
+        assert_equal ["", expected, 2], c1("tokens", path), "C1 #{name}"
+        refute_includes expected, "rb_sysopen"
       end
     end
   end
