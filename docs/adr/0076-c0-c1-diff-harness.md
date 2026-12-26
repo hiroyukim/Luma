@@ -1,6 +1,6 @@
 # ADR 0076: C0/C1 差分テスト基盤の判断(Issue #64、暫定)
 
-日付: 2026-12-26 / 状態: 暫定(後から覆せる)。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #64、CLAUDE.md 4節。仕様は書き換えない。
+日付: 2026-12-26 / 状態: 承認済み(2026-12-26、luma-cycleが自動承認。ユーザー委任。テスト・RuboCop・性能比1.01を確認)。根拠: `docs/spec/self_hosting.md` 7節(SH2)・8節、Issue #64、CLAUDE.md 4節。仕様は書き換えない。
 
 ## 決めたこと
 1. **置き場所**: ハーネス `test/diff_harness.rb`、起動 `test/diff_main.rb`、Rakefile は `rake diff:short|full|mutate` の起動だけ。`bin/`・`lib/`・`compiler/` には触れない(テスト専用の道具)。
