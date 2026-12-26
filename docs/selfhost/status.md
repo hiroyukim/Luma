@@ -22,7 +22,7 @@
 | Heap / GC(`heap*`) | 未移植(Ruby製のまま) | spec 1節: 実行基盤はRuby |
 | Host(`host/`、Host ABI) | 未移植(Ruby製のまま) | spec 1節。fd 操作・`host_args` は実装済み(ADR 0066・0067)。`host_exit(code)` も実装済み(Issue #69、ADR 0073・0074、暫定。C1 の入口は #71 で切替済み) |
 | 差分テスト基盤(C0/C1) | 用意(Issue #64、ADR 0076) | `test/diff_harness.rb`、`rake diff:short|full|mutate`。`tokens`・`tokens --json`・`ast`・`ast --json` の4形態。Lexer は一致、Parser が無いので `ast` 系は「未対応」(合格にしない)。変異の登録簿は Lexer の12件(Issue #65。全件検出。`rake diff:mutate`)。Lexer だけの比較は `TOKEN_MODES` |
-| JSON整形(`JSON.pretty_generate` の使用箇所、`cli.rb`・`ast_printer.rb`) | 部分的に移植(2026-12-26、Issue #63、ADR 0075、暫定) | `compiler/json.lm`(コンパイラ内部用の書出しのみ。パーサ・Std::JSON は範囲外)。C0の出力とバイト一致(差分テストあり)。空の配列・オブジェクトの書式が json gem の版で違うため、書式を引数で選ぶ。どちらを既定にするかは未決。`tokens --json` は Issue #65 でこれを使う(出力に空の配列・オブジェクトが現れないので、空の書式には依存しない。ADR 0075 は未承認のまま)。`ast --json` は未移植 |
+| JSON整形(`JSON.pretty_generate` の使用箇所、`cli.rb`・`ast_printer.rb`) | 部分的に移植(2026-12-26、Issue #63、ADR 0075、暫定) | `compiler/json.lm`(コンパイラ内部用の書出しのみ。パーサ・Std::JSON は範囲外)。C0の出力とバイト一致(差分テストあり)。空の配列・オブジェクトの書式は `[]`・`{}` に固定(Issue #72、ADR 0078 決定1)。C0 の `tokens --json`・`ast --json` は自前整形 `Luma::JsonWriter`(`lib/luma/json_writer.rb`。json gem に依存せず、`--disable-gems`(json 2.6.3)と `bundle exec`(3.3.2)で同じバイト列)。C1 の `Luma::Json.pretty(v)` の既定は `[]`・`{}`、旧形式は `pretty_with(v, false)` の比較用のみ。`tokens --json` は Issue #65 でこれを使う。`ast --json` は未移植 |
 | CLI(`cli*`) | 入口のみ(Issue #62) | `compiler/{main,cli}.lm` が `tokens` と `ast`(`<file> [--json]`)の引数処理とソース読込み。`tokens` は Lexer(Issue #65)で実装済み、`ast` は未対応と明示して非0。他のサブコマンドは未移植 |
 
 ## 段階ごとの前提

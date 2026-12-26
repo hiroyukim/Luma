@@ -78,22 +78,28 @@ module SH2JsonHelpers
     "JObj([#{val.map { |k, x| "m(#{luma_str(k)}, #{luma_json(x)})" }.join(', ')}])"
   end
 
+  # style "default" は既定(ADR 0078。pretty(v)、空は `[]`・`{}`)、"compact"・"legacy" は引数付きの pretty_with。
+  def pretty_call(idx, style)
+    return "Luma::Json.pretty(v#{idx}())" if style == "default"
+
+    "Luma::Json.pretty_with(v#{idx}(), #{style == 'compact'})"
+  end
+
   # 値の一覧を1行ずつ(C0 の stdout.puts と同じ末尾改行)出すプログラムを作って実行し、stdout を返す。
   def run_luma_pretty(values, style)
     Dir.mktmpdir do |dir|
       Dir[File.join(COMPILER_DIR, "*.lm")].each { |p| FileUtils.cp(p, dir) unless File.basename(p) == "main.lm" }
       body = values.each_with_index.map { |v, i| "def v#{i}: Json\n  #{luma_json(v)}\nend\n" }.join("\n")
-      calls = values.each_index.map { |i| "  puts(Luma::Json.pretty(v#{i}(), compact))" }.join("\n")
+      calls = values.each_index.map { |i| "  puts(#{pretty_call(i, style)})" }.join("\n")
       File.write(File.join(dir, "main.lm"), <<~LUMA)
         #{PRELUDE}
         #{body}
         def main: Unit
-          compact = Std::Bytes.equals(to_bytes(host_args()[0]), to_bytes("compact"))
         #{calls}
           ()
         end
       LUMA
-      out, err, code = run_luma("run", File.join(dir, "main.lm"), "--", style)
+      out, err, code = run_luma("run", File.join(dir, "main.lm"))
       assert_equal "", err
       assert_equal 0, code
       out.b

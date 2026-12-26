@@ -83,6 +83,6 @@ module Luma::TokenPrint
       items.push(token_json(tokens[i], locs[i]))
       i = i + 1
     end
-    Std::IO.puts(Luma::Json.pretty(JArr(items), false))
+    Std::IO.puts(Luma::Json.pretty(JArr(items)))
   end
 end

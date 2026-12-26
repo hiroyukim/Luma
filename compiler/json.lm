@@ -3,9 +3,9 @@
 # 値は不変の列挙型 Json。オブジェクトは JMember の配列で、キー順は挿入順に固定する(self_hosting.md 3節。走査順に依存しない)。
 # フィールドの書込みは使わない(ローカル変数のループと、新しい文字列を返す形だけで書く)。
 # 書式: 2空白の字下げ、`"key": value`、要素は `,\n` 区切り、末尾に改行を付けない(出力側が puts で1つだけ付ける)。
-# 空の配列・オブジェクトの書式は json gem のバージョンで違う(ADR 0075)ので、compact_empty で選ぶ:
-#   false: 旧形式(json 2.6.x。`[\n\n  ]` と `{\n  }`。Ruby 3.2 同梱で `ruby --disable-gems` のC0の出力)
-#   true : 新形式(json 2.10 以降。`[]` と `{}`)
+# 空の配列・オブジェクトの書式は `[]` と `{}` に固定する(ADR 0078 決定1。C0も自前整形 Luma::JsonWriter で同じ書式)。
+# 既定は pretty(v)(compact_empty = true)。旧形式(json 2.6.x の `[\n\n  ]` と `{\n  }`)は既定にしない。
+# pretty_with(v, false) は、C0の旧版と比べるテストのためだけに残す引数付きの入口。
 # 文字列は `"` `\` と U+0000..U+001F だけをエスケープする(`\b \f \n \r \t` は短い形、他は `\u00xx` の小文字16進)。
 # `/`・U+007F・非ASCIIはそのまま出す(C0の既定。script_safe は使わない)。
 # 列挙型の変種名はプログラム全体で1つの名前空間(T005)なので、Json の変種は J で始める。
@@ -26,8 +26,13 @@ struct JMember
 end
 
 module Luma::Json
-  # 値を整形した文字列。末尾の改行は付けない。
-  def pretty(v: Json, compact_empty: Bool): String
+  # 値を整形した文字列。末尾の改行は付けない。空の配列・オブジェクトは `[]`・`{}`(ADR 0078)。
+  def pretty(v: Json): String
+    write(v, 0, true)
+  end
+
+  # 書式を選ぶ入口。compact_empty = false は旧形式(比較テスト用。既定にしない)。
+  def pretty_with(v: Json, compact_empty: Bool): String
     write(v, 0, compact_empty)
   end
 

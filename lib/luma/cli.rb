@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
 require_relative "host/file_system"
 require_relative "cli/lbc_commands"
 require_relative "cli/execution"
@@ -76,7 +75,7 @@ module Luma
 
     def run_ast(source, json)
       ast = Parser.new(Lexer.new(source).tokens).parse
-      @stdout.puts(json ? JSON.pretty_generate(ASTPrinter.new(source).to_h(ast)) : ast.to_s)
+      @stdout.puts(json ? JsonWriter.pretty(ASTPrinter.new(source).to_h(ast)) : ast.to_s)
       0
     rescue CompileError => e
       @stderr.puts(e.diagnostic.format(source))
@@ -96,7 +95,7 @@ module Luma
         loc = source.location(t.span.start_byte)
         t.to_h.merge(line: loc.line, column: loc.column)
       end
-      @stdout.puts(JSON.pretty_generate(list))
+      @stdout.puts(JsonWriter.pretty(list))
     end
 
     def usage_error(message)

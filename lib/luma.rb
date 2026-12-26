@@ -8,6 +8,7 @@ module Luma
   autoload :Lexer, File.join(__dir__, "luma/lexer")
   autoload :AST, File.join(__dir__, "luma/ast")
   autoload :ASTPrinter, File.join(__dir__, "luma/ast_printer")
+  autoload :JsonWriter, File.join(__dir__, "luma/json_writer")
   autoload :Parser, File.join(__dir__, "luma/parser")
   autoload :Interfaces, File.join(__dir__, "luma/interfaces")
   autoload :Resolver, File.join(__dir__, "luma/resolver")

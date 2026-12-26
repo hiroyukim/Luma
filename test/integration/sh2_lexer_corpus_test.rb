@@ -29,7 +29,7 @@ class SH2LexerCorpusTest < Minitest::Test
   end
 
   # ADR 0075(空の配列・オブジェクトの書式は未決): tokens --json の出力に空の配列・オブジェクトは現れない。
-  # 現れないので、Luma::Json.pretty の書式引数(既定の選択)に依存しない。この前提が崩れたら、このテストが落ちる。
+  # 現れないので、Luma::Json.pretty の空コンテナの書式(ADR 0078で固定済み)に依存しない。この前提が崩れたら、このテストが落ちる。
   def test_tokens_json_never_contains_empty_collections
     inputs = H::Corpus.lexer(root: ROOT)
     inputs.each do |input|

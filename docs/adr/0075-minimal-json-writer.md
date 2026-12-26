@@ -14,7 +14,7 @@ C0の `JSON.pretty_generate` は、**空の配列・オブジェクトの書式�
 `bin/luma` は gem を読まないので、利用者が実際に得るC0の出力は旧形式。テストと CI は `bundle exec` で新形式の json を読む。
 
 ## 決めたこと(暫定)
-1. `Luma::Json.pretty(v, compact_empty)` が書式を引数で選ぶ。`compact_empty=false` が旧形式、`true` が新形式。どちらか一方を「正」と決めない。
+1. (訂正: ADR 0078 決定1 / Issue #72)`Luma::Json.pretty(v)` の既定は `compact_empty=true`(新形式)。旧形式は `pretty_with(v, false)` で比較用に残す。当初は書式を引数で選び、どちらも「正」と決めなかった。
 2. 呼出し側(`tokens --json`・`ast --json` の実装、#64 の差分テスト)が、どちらのC0と比べるかを選ぶ。**どちらを既定にするかは未決**(人の判断。案: C0を `--disable-gems` で動かす基準なら旧形式)。
 3. C0側を直す案(`JSON.pretty_generate` を自前の整形に置き換えて、版に依存しない出力に固定する)は、この Issue の範囲外。差分テストの安定のために有力で、別 Issue 候補。
 4. 値の型は列挙型 `Json`(`JNull`・`JBool`・`JInt`・`JStr`・`JArr`・`JObj`)。オブジェクトは `JMember{key, value}` の配列で、キー順は挿入順。変種名は T005(変種名は全体で1つの名前空間)のため `J` で始める。
@@ -23,4 +23,4 @@ C0の `JSON.pretty_generate` は、**空の配列・オブジェクトの書式�
 
 ## 影響
 - `compiler/json.lm` を追加。公開API・Std::JSON(M12)ではない。
-- 未決2が決まるまで、`tokens --json` の実装(後続 Issue)は書式を決められない。
+- (訂正: Issue #72)既定の書式は ADR 0078 で決まり、C0 は自前整形 `Luma::JsonWriter` に置き換わった。`tokens --json` の実装は書式を決められる。
