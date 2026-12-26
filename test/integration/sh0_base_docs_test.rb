@@ -69,14 +69,16 @@ class SH0BaseDocsTest < Minitest::Test
     %w[差分テスト 制約 struct case #73 LUMA-R002].each { |word| assert_includes row[2], word }
   end
 
-  # 4節: 「移植済み」は差分テストで一致したときだけ。Lexer と Parser の行は、一致の根拠(差分テスト)と制約を持つ。他の行は移植済みと言わない。
-  def test_status_table_marks_only_the_lexer_and_the_parser_as_ported_with_their_constraints
-    ported = %w[Lexer Parser]
+  # 4節: 「移植済み」は差分テストで一致したときだけ。SH2 完了(Issue #67)で、フロントエンド(Lexer・Parser・診断・Span)の行が移植済みになった。
+  # どの行も一致の根拠(差分テスト)を持ち、Lexer と Parser の行は制約も持つ。それ以外(SH3 以降)の行は移植済みと言わない。
+  def test_status_table_marks_only_the_front_end_as_ported_with_their_evidence
+    ported = %w[Lexer Parser 診断 Span]
     ported.each do |name|
       row = status_rows.find { |r| r.first.start_with?(name) }
+      assert row, name
       assert_includes row[1], "移植済み", name
       assert_includes row[2], "差分テスト", name
-      assert_includes row[2], "制約", name
+      assert_includes row[2], "制約", name if %w[Lexer Parser].include?(name)
     end
     status_rows.reject { |r| ported.any? { |name| r.first.start_with?(name) } }.each do |other|
       refute_match(/\A移植済み/, other[1].to_s, other.first)

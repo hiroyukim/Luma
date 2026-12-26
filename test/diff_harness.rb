@@ -116,7 +116,8 @@ module DiffHarness
     def full(root:)
       examples = Dir.glob("examples/**/*.lm", base: root).sort
       build(root, examples, sources: nil, generated: 30, errors: ERROR_SOURCES.keys,
-                            parser: DiffParserInputs::SOURCES, unsupported: DiffParserInputs::UNSUPPORTED)
+                            parser: DiffParserInputs::SOURCES, unsupported: DiffParserInputs::UNSUPPORTED) +
+        SelfSources.of(root, SelfSources::SMALL + SelfSources::FULL)
     end
 
     # plan: sources(test のLumaソースの上限。nil は全件)、generated(生成数)、errors(診断入力の名前)、edges(Lexer の境界入力)、
@@ -171,6 +172,23 @@ module DiffHarness
       File.binwrite(input.path, text)
       input.scope = scope_of(text)
       input
+    end
+  end
+
+  # Luma 自身のソース(Issue #67)。小さい方(stdlib・bench)は通常テストに、compiler/(C1 自身。約4000行。parser.lm だけで C1 の ast が約35秒、
+  # ast --json が約85秒)は完全版(full)だけ。通常テストの時間を伸ばさない。examples・境界入力は Corpus.parser が比べるので重ねない。
+  module SelfSources
+    SMALL = %w[stdlib/*.lm bench/**/*.lm].freeze
+    FULL = %w[compiler/*.lm].freeze
+
+    module_function
+
+    # SH2 完了判定用: test・stdlib・bench の .lm。
+    def sh2_complete(root:) = Corpus.test_sources(root, nil) + of(root, SMALL)
+
+    def of(root, globs)
+      names = globs.flat_map { |g| Dir.glob(g, base: root) }.sort
+      names.map { |n| Corpus.with_scope(Input.new(name: n, path: File.join(root, n), kind: :self_source)) }
     end
   end
 
