@@ -20,6 +20,7 @@ module Luma
         check_type_argument_count(node, definition)
         reject_polymorphic_self_call(node, definition)
         args = node.type_args.map { |type_arg| resolve_type(type_arg) }
+        check_bounds_satisfied(definition, args, node.span)
         check_specialized_call(node, instantiate_function(definition, args, node.span))
       end
 
@@ -28,6 +29,21 @@ module Luma
 
         fail_at("LUMA-T024", "function '#{node.name}' takes #{definition.type_params.length} type argument(s), " \
                              "got #{node.type_args.length}; write #{node.name}[Type](...)", node.span)
+      end
+
+      # 境界つきの型パラメータの型引数が、境界のインターフェースを実装しているか(ADR 0080・0087)。呼出し全体のSpanでT071。
+      # 本体の検査中の不透明な型 `T` は、同じ境界を持つときに満たす。
+      def check_bounds_satisfied(definition, args, span)
+        definition.type_params.zip(definition.bounds, args).each do |param, bound, arg|
+          next if bound.nil? || implements_bound?(arg, bound.name)
+
+          fail_at("LUMA-T071", "type argument '#{arg}' for '#{param}' of '#{definition.name}' does not implement " \
+                               "interface '#{bound.name}'", span)
+        end
+      end
+
+      def implements_bound?(type, interface)
+        @impls.include?([type.to_s, interface]) || @opaque_bounds&.[](type.to_s) == interface
       end
 
       # 特殊化した関数への通常の呼出しとして、引数(とブロック)を検査する。型付きの木には特殊化の名前の呼出しを置く。

@@ -72,13 +72,12 @@ class BoundedTypeParamsParserTest < Minitest::Test
     assert_includes def_of("def f[T](x: T): Int\n  1\nend\n").to_s, "Def(f, T,"
   end
 
-  # --- 受け入れ条件5: 型検査は「未対応」と明示して拒否する(成功するスタブにしない) ---
+  # --- 受け入れ条件5: 型検査は、境界の名前を実際に検査する(Issue #74 で、未対応の拒否 T070 から置き換えた) ---
 
-  def test_type_checker_rejects_bounded_declaration_as_unsupported
+  def test_type_checker_checks_the_bound_name_instead_of_rejecting_as_unsupported
     text = header("T: Shape")
     error = assert_raises(Luma::CompileError) { Luma::TypeChecker.new.check(parse(text)) }
-    assert_equal "LUMA-T070", error.diagnostic.code
-    assert_includes error.diagnostic.message, "not supported yet"
+    assert_equal "LUMA-T060", error.diagnostic.code
     assert_equal text.index("Shape](x"), error.diagnostic.primary_span.start_byte
   end
 
