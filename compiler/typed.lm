@@ -1,0 +1,25 @@
+# 型付きの木(C0 の lib/luma/typecheck/typed_node.rb の TypedNode に対応。SH3、Issue #76、ADR 0093)。
+# 型検査が返し、コード生成(codegen.lm)が読む。元の AST ノードを変えず、ノードと型と型付きの子を対にする(AST に型の欄を足すと、不変の
+# AST の役割が混ざるため)。C0 と同じ約束で、子の並びはノードごとに決まっている:
+#   単項 [被演算子]、二項 [左, 右]、呼出し [引数...]、代入・宣言 [値]、if [条件, then, else?]、while [条件, 本体]、return [値?]、
+#   ブロック [文...]、補間 [部分...]、配列リテラル [要素...]、添字 [対象, 添字]、メソッド呼出し [対象, 引数...]、def [本体]、
+#   変数・リテラル [](空の配列リテラル `xs: Array[Int] = []` も、宣言の型を持つ葉)。
+# #75 では型で命令が変わらなかったので型付きの木を作らなかった(ADR 0088 決定2)。文字列の補間(TO_S)・配列/Map の型表・Option の
+# 列挙型表の添字は型で決まるので、この単位から作る。
+require "ast"
+require "ty"
+require "symbols"
+
+struct Typed
+  node: Node
+  ty: Ty
+  kids: Array[Typed]
+end
+
+# 型検査の結果。syms は関数の署名(関数表の型)、roots は、定義だけのプログラムなら各 `def` の Typed(定義順。子は本体だけ)、
+# 単一の式なら式の Typed 1つ。enums は、型検査が単相化した Option[T](`TyOption`)の列で、生成順(.lbc の列挙型表の順)。
+struct TProgram
+  syms: SymbolTable
+  roots: Array[Typed]
+  enums: Array[Ty]
+end

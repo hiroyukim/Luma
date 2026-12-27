@@ -6,6 +6,7 @@ require "tmpdir"
 require "fileutils"
 require "diff_harness"
 require "diff_sh3_inputs"
+require "diff_sh3_collections_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
@@ -68,6 +69,22 @@ module SH3Helpers
   def unsupported_inputs
     DiffSh3Inputs::UNSUPPORTED.map { |n, (text, _what)| input(n, text, scope: :out, kind: :sh3_out) }
   end
+
+  # Issue #76(String・Bytes・Array・Map)の入力。診断の入力の名前は t... で始まり、ERRORS・UNSUPPORTED は #75 の入力と名前が重ならない。
+  def collection_valid_inputs
+    DiffSh3CollectionInputs::VALID.map { |n, text| input(n, text, scope: :in, kind: :sh3_collections_valid) }
+  end
+
+  def collection_error_inputs
+    DiffSh3CollectionInputs::ERRORS.map { |n, (text, _code)| input(n, text, scope: :in, kind: :sh3_collections_error) }
+  end
+
+  def collection_unsupported_inputs
+    DiffSh3CollectionInputs::UNSUPPORTED.map { |n, (text, _what)| input(n, text, scope: :out, kind: :sh3_collections_out) }
+  end
+
+  # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。
+  def shared_c1_lbc = @shared_c1_lbc ||= build_c1
 
   def file_input(name, scope: :in)
     H::Input.new(name: name, path: File.join(ROOT, name), kind: :example, scope: scope)

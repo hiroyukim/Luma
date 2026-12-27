@@ -2,8 +2,9 @@
 # 決定的な出力(self_hosting.md 3節): キーの順序を固定する(format, format_version, top_locals, constants, structs, array_types, enums,
 # block_types, functions, instructions, source)。時刻・PID・乱数・絶対パスを入れない(ソースの識別は basename)。末尾に改行を1つ。
 # 整形は json.lm の Luma::Json.pretty(2空白の字下げ、空の配列は `[]`。C0 も ADR 0091 で同じ整形器 Luma::JsonWriter を使う)。
-# 任意精度の整数の定数は10進文字列(JSON の数値は double に丸める実装があるため)。この単位の範囲では、構造体表・配列型表・列挙型表・
-# ブロック型表は常に空(Map型表 `map_types` は、Map を使うときだけ書くキーで、書かない)。読込み(decode)はC0の `exec` の仕事で、C1 には無い。
+# 任意精度の整数の定数は10進文字列(JSON の数値は double に丸める実装があるため)。構造体表・ブロック型表は常に空。配列型表・列挙型表
+# (単相化した Option[T])は、使った型を使った順に書く。Map型表 `map_types` は、Map を使うときだけ書くキー(ブロック型表の後)で、使わない
+# プログラムの .lbc は変わらない(C0 の Encoder.map_type_table)。読込み(decode)はC0の `exec` の仕事で、C1 には無い。
 require "json"
 require "span"
 require "ty"
@@ -30,8 +31,53 @@ module Luma::Lbc
       members.push(member("value", JBool(b)))
     in ConstUnit
       members.push(member("type", JStr("unit")))
+    in ConstStr(v)
+      members.push(member("type", JStr("string")))
+      members.push(member("value", JStr(v)))
     end
     JObj(members)
+  end
+
+  def type_names(types: Array[Ty]): Json
+    names: Array[Json] = []
+    i = 0
+    while i < types.len()
+      names.push(JStr(Luma::Ty.name(types[i])))
+      i = i + 1
+    end
+    JArr(names)
+  end
+
+  # 列挙型表の項目(C0 の Encoder.enum_type)。単相化した Option[T] は Some(T) と None。
+  def enum_json(t: Ty): Json
+    some: Array[JMember] = []
+    none: Array[JMember] = []
+    fields: Array[Json] = []
+    case t
+    in TyOption(e)
+      fields.push(JStr(Luma::Ty.name(e)))
+    else
+      ()
+    end
+    some.push(member("name", JStr("Some")))
+    some.push(member("fields", JArr(fields)))
+    none.push(member("name", JStr("None")))
+    none.push(member("fields", empty_list()))
+    variants: Array[Json] = [JObj(some), JObj(none)]
+    members: Array[JMember] = []
+    members.push(member("name", JStr(Luma::Ty.name(t))))
+    members.push(member("variants", JArr(variants)))
+    JObj(members)
+  end
+
+  def enums_json(types: Array[Ty]): Json
+    out: Array[Json] = []
+    i = 0
+    while i < types.len()
+      out.push(enum_json(types[i]))
+      i = i + 1
+    end
+    JArr(out)
   end
 
   def function_json(f: FnEntry): Json
@@ -107,9 +153,12 @@ module Luma::Lbc
     doc.push(member("top_locals", JInt(p.top_locals)))
     doc.push(member("constants", JArr(consts)))
     doc.push(member("structs", empty_list()))
-    doc.push(member("array_types", empty_list()))
-    doc.push(member("enums", empty_list()))
+    doc.push(member("array_types", type_names(p.array_types)))
+    doc.push(member("enums", enums_json(p.enums)))
     doc.push(member("block_types", empty_list()))
+    if p.map_types.len() > 0
+      doc.push(member("map_types", type_names(p.map_types)))
+    end
     doc.push(member("functions", JArr(fns)))
     doc.push(member("instructions", JArr(instrs)))
     doc.push(member("source", JObj(source)))

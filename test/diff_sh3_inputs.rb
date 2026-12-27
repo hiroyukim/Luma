@@ -657,34 +657,10 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
     LUMA
   }.freeze
 
-  # 範囲外(C1 が「未対応」と表示して非0。stdout は空、成功を装わない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
+  # 範囲外(C1 が「未対応」と表示して非0。stdout は空、成功を装わない)。文字列・配列・Map・Bytes は #76(ADR 0093)で範囲内になったので、
+  # その入力は test/diff_sh3_collections_inputs.rb へ移した(ここには残っていない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
-    "string_literal" => [<<~LUMA, "文字列リテラル"],
-      def main: Int
-        s = "abc"
-        1
-      end
-    LUMA
-    "string_interpolation" => [<<~'LUMA', "文字列補間"],
-      def main: Int
-        n = 1
-        s = "a#{n}"
-        1
-      end
-    LUMA
-    "array_literal" => [<<~LUMA, "配列リテラル"],
-      def main: Int
-        xs = [1, 2]
-        1
-      end
-    LUMA
-    "array_type" => [<<~LUMA, "Array"],
-      def main: Int
-        xs: Array[Int] = []
-        1
-      end
-    LUMA
     "struct_definition" => [<<~LUMA, "struct"],
       struct P
         x: Int
@@ -782,8 +758,8 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1
       end
     LUMA
-    "string_parameter_type" => [<<~LUMA, "String"],
-      def f(s: String): Int
+    "result_parameter_type" => [<<~LUMA, "Result"],
+      def f(x: Result[Int, Error]): Int
         1
       end
       def main: Int
@@ -793,13 +769,6 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
     "main_returns_result" => [<<~LUMA, "Result"],
       def main: Result[Unit, Error]
         Ok(())
-      end
-    LUMA
-    "method_call" => [<<~LUMA, "メソッド呼出し"],
-      def main: Int
-        x = 1
-        x.foo()
-        1
       end
     LUMA
     "field_get" => [<<~LUMA, "フィールド参照"],
@@ -816,10 +785,10 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         f[Int](1)
       end
     LUMA
-    "first_unsupported_wins" => [<<~LUMA, "配列リテラル"]
+    "first_unsupported_wins" => [<<~LUMA, "コンストラクタ Some"]
       def main: Int
-        a = [1]
-        b = "x"
+        a = Some(1)
+        b = Ok(2)
         1
       end
     LUMA

@@ -2,7 +2,7 @@
 # 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
 # main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
 # tokens は Lexer(lexer.lm、Issue #65)、ast は Lexer と Parser(parser.lm・ast_print.lm、Issue #66 の前半・後半)で C0 と同じ出力を返す。
-# build は Int・Bool・Unit の範囲(SH3 の最初の縦スライス、Issue #75、ADR 0088)。範囲外の構文は「未対応」と表示して非0。
+# build は Int・Bool・Unit・String・Bytes・Array・Map の範囲(SH3 の縦スライス、Issue #75・#76、ADR 0088・0093)。範囲外の構文は「未対応」と表示して非0。
 # Parser が内部の目印(code `C1-UNSUPPORTED`)を返したときは、「未対応」と明示して非0を返す(成功を装わない)。Parser 後半(ADR 0084)で
 # C0 の文法は全部読めるので、今 Parser はこれを返さない(将来 C0 に構文が増えて C1 が追いつくまでの仕組みとして残す)。
 require "std/error"
@@ -210,7 +210,7 @@ module Luma::Cli
     in None
       src.path
     end
-    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit だけ")
+    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit・String・Bytes・Array・Map")
   end
 
   def report_build_error(src: Source, e: BuildError): Int
