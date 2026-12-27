@@ -28,6 +28,12 @@ struct PState
   reg: Array[Int]
 end
 
+# `[T, U: Iface]` の名前の列と、同じ長さの境界の列(境界なしは None。ADR 0085)。
+struct TypeParams
+  names: Array[String]
+  bounds: Array[Option[Node]]
+end
+
 # if の else 側: 腕(あれば)と、`end`(または入れ子の elsif の最後)の Span。
 struct ElseParts
   branch: Option[Node]
@@ -890,8 +896,11 @@ module Luma::Parser
     keyword = advance(st)
     name = try(expect(st, TkIdentifier, "function name"))
     type_params: Array[String] = []
+    bounds: Array[Option[Node]] = []
     if raw_is(st, 0, TkLBracket)
-      type_params = try(parse_type_params(st))
+      declared = try(parse_bounded_type_params(st))
+      type_params = declared.names
+      bounds = declared.bounds
     end
     params: Array[Node] = []
     if at(st, TkLParen)
@@ -902,10 +911,78 @@ module Luma::Parser
     try(require_separator(st, "after the function header"))
     body = try(parse_body_isolated(st))
     last = try(expect_end(st, "'def'", keyword))
-    Ok(NDef(name.lexeme, type_params, params, return_type, body, join(keyword.span, last.span)))
+    Ok(NDef(name.lexeme, type_params, bounds, params, return_type, body, join(keyword.span, last.span)))
   end
 
-  # `[T, U]`。型パラメータ名は大文字始まりの識別子(ADR 0016)。個数の上限は型検査が見る(T023)。
+  # `[T, U: Iface]`(ADR 0080・0085)。境界は型パラメータごとに1つ。`T: A + B` と `T: A, B` は初版では扱わない(P008)。
+  # `T: A, B` の `B` は境界とも次の型パラメータとも読めるので、境界の後の境界なしの型パラメータも同じ診断にする(境界なしを先に書く)。
+  def parse_bounded_type_params(st: PState): Result[TypeParams, Diagnostic]
+    advance(st)
+    set_depth(st, depth(st) + 1)
+    names: Array[String] = []
+    bounds: Array[Option[Node]] = []
+    previous_bounded = false
+    more = true
+    while more
+      if previous_bounded
+        try(reject_unbounded_after_bound(st))
+      end
+      name = try(parse_type_param(st))
+      names.push(name)
+      if accept(st, TkColon)
+        bound = try(parse_bound(st))
+        bounds.push(Some(bound))
+        previous_bounded = true
+      else
+        bounds.push(None)
+        previous_bounded = false
+      end
+      more = accept(st, TkComma)
+    end
+    if at(st, TkPlus)
+      t = peek(st)
+      return Err(error("LUMA-P008", "a type parameter takes only one bound in this version ('T: A + B' is not supported)", t))
+    end
+    try(close_bracket(st, "type parameters"))
+    Ok(TypeParams.new(names: names, bounds: bounds))
+  end
+
+  # 境界は型引数のない型名だけ(P009)。型の読み方は `parse_type` のまま(C0 と同じ)。
+  def parse_bound(st: PState): Result[Node, Diagnostic]
+    t = peek(st)
+    bound = try(parse_type(st))
+    if is_plain_type_ref(bound)
+      Ok(bound)
+    else
+      Err(error("LUMA-P009", "a bound must be a plain interface name, not a type with arguments or a function type", t))
+    end
+  end
+
+  def is_plain_type_ref(n: Node): Bool
+    case n
+    in NTypeRef(_, args, _)
+      args.len() == 0
+    else
+      false
+    end
+  end
+
+  # 型パラメータ名の次の(改行を除いた)トークンが `:` ならよい。C0 と同じく、`peek` の前の生の位置の次から数える
+  # (`,` の直後が改行のときは改行の次から)。無ければ(EOF の先)も P008。
+  def reject_unbounded_after_bound(st: PState): Result[Unit, Diagnostic]
+    j = pos(st) + 1
+    nl = Luma::Token.code(TkNewline)
+    while j < st.codes.len() && st.codes[j] == nl
+      j = j + 1
+    end
+    if j < st.codes.len() && st.codes[j] == Luma::Token.code(TkColon)
+      return Ok(())
+    end
+    t = peek(st)
+    Err(error("LUMA-P008", "a type parameter without a bound cannot follow a bounded one (it could be read as a second bound 'T: A, B', which is not supported); write the unbounded ones first", t))
+  end
+
+  # `[T, U]`(enum 用。境界は受け付けない)。型パラメータ名は大文字始まりの識別子(ADR 0016)。個数の上限は型検査が見る(T023)。
   def parse_type_params(st: PState): Result[Array[String], Diagnostic]
     advance(st)
     set_depth(st, depth(st) + 1)

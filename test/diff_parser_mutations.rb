@@ -7,7 +7,7 @@
 # elsif の形、型適用・関数型・型パラメータ、整数、診断(code・文言)、出力の形(JSON のキー順・値・表示)。
 # Parser 後半(ADR 0084): 構造体の生成・列挙型の型パラメータ・case の腕(else・空の腕・`_`・括弧の Span)・do ブロック(引数・Span)・
 # 修飾名(区切り・空白の検査・Span)・モジュール名・require の補間・impl の `for`・defer の `do`・後半の出力(params・interface・value・else の表示)。
-module DiffParserMutations
+module DiffParserMutations # rubocop:disable Metrics/ModuleLength -- 行数の大半は、変異の表(データ)
   FILES = %w[parser.lm ast.lm ast_print.lm].freeze
 
   LIST = [
@@ -97,7 +97,26 @@ module DiffParserMutations
     { name: "json-require-value-missing", file: "ast_print.lm",
       from: "in NRequire(path, _, _)\n      Some(JStr(path))", to: "in NRequire(path, _, _)\n      None" },
     { name: "text-case-else-label-changed", file: "ast_print.lm",
-      from: "in None\n      \"else\"", to: "in None\n      \"Else\"" }
+      from: "in None\n      \"else\"", to: "in None\n      \"Else\"" },
+    # 境界つき型パラメータ(Issue #83、ADR 0085)
+    { name: "bound-dropped-from-def", file: "parser.lm",
+      from: "bounds.push(Some(bound))", to: "bounds.push(None)" },
+    { name: "bound-plus-not-rejected", file: "parser.lm",
+      from: "    if at(st, TkPlus)\n", to: "    if at(st, TkPlus) && false\n" },
+    { name: "bound-unbounded-after-bound-accepted", file: "parser.lm",
+      from: "if previous_bounded\n        try(", to: "if previous_bounded && false\n        try(" },
+    { name: "bound-with-arguments-accepted", file: "parser.lm",
+      from: "if is_plain_type_ref(bound)", to: "if true" },
+    { name: "bound-lookahead-starts-at-current-token", file: "parser.lm",
+      from: "j = pos(st) + 1\n    nl =", to: "j = pos(st)\n    nl =" },
+    { name: "bound-children-omit-bound-type-ref", file: "ast_print.lm",
+      from: "out = concat(concat(present(bounds), params), [ret, body])", to: "out = concat(params, [ret, body])" },
+    { name: "text-bound-label-dropped", file: "ast_print.lm",
+      from: "out = \"\#{out}, \#{xs[i]}: \#{to_text(b)}\"", to: "out = \"\#{out}, \#{xs[i]}\"" },
+    { name: "json-bounds-never-emitted", file: "ast_print.lm",
+      from: "if keys.len() == 0\n      return None", to: "if keys.len() >= 0\n      return None" },
+    { name: "json-bounds-duplicate-name-keeps-first", file: "ast_print.lm",
+      from: "values.set(at, value)", to: "values.set(at, values[at])" }
   ].freeze
 
   BACK_NAMES = BACK_LIST.map { |attrs| attrs.fetch(:name) }.freeze
