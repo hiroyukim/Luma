@@ -8,6 +8,7 @@
 require "std/error"
 require "std/bytes"
 require "std/file"
+require "std/io"
 require "source"
 require "out"
 require "lexer"
@@ -16,6 +17,8 @@ require "parser"
 require "ast_print"
 require "diagnostic"
 require "build"
+require "lbc_read"
+require "verify"
 
 module Luma::Cli
   def same(a: String, b: String): Bool
@@ -32,6 +35,7 @@ module Luma::Cli
     Luma::Out.err("       luma build <source.lm> -o <program.lbc>")
     Luma::Out.err("       luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats] [-- args...]")
     Luma::Out.err("       luma disasm <program.lbc>")
+    Luma::Out.err("       luma verify <program.lbc>")
   end
 
   # C0 の usage_error: `luma: メッセージ` と USAGE を stderr へ。終了コード2。
@@ -267,6 +271,62 @@ module Luma::Cli
     end
   end
 
+  # --- verify(Issue #81、ADR 0096) ---
+
+  # 検証の診断を、埋め込みソースがあれば位置つきで、無ければ位置なしで stderr へ。終了コード2(C0 の verify_lbc・diagnostic_text)。
+  def report_verify_diagnostic(d: Diagnostic, source: Option[VSource]): Int
+    plain = Luma::Diagnostic.make(d.code, d.message, None)
+    case source
+    in Some(vs)
+      src = Luma::Source.make(0, vs.path, to_bytes(vs.text))
+      case Luma::Diagnostic.format(d, src)
+      in Some(text)
+        Luma::Out.err(text)
+      in None
+        # Span が埋め込みの本文の外(C0 は ArgumentError で落ちる実装バグ相当)。位置なしで code とメッセージだけを示す。
+        Luma::Out.err("error[#{plain.code}]: #{plain.message}")
+      end
+    in None
+      Luma::Out.err("error[#{plain.code}]: #{plain.message}")
+    end
+    2
+  end
+
+  # luma verify PROGRAM.lbc: 読込みと検証だけをして、実行しない。合格は stdout に1行、不合格は exec と同じ診断(終了コード2)。
+  def run_verify(args: Array[String]): Int
+    rest: Array[String] = []
+    i = 1
+    while i < args.len()
+      rest.push(args[i])
+      i = i + 1
+    end
+    if rest.len() != 1
+      return usage_error("expected exactly one .lbc path")
+    end
+    case read_source(rest[0])
+    in None
+      2
+    in Some(file)
+      case Luma::LbcRead.decode(file.bytes)
+      in Err(d)
+        report_verify_diagnostic(d, None)
+      in Ok(prog)
+        case Luma::Verify.verify(prog)
+        in Ok(_)
+          Std::IO.puts("ok: verified #{prog.instrs.len()} instructions, #{prog.fns.len()} functions")
+          0
+        in Err(fail)
+          case fail
+          in VerifyDiag(d)
+            report_verify_diagnostic(d, prog.source)
+          in VerifyUnsupported(why)
+            unsupported("verify", "#{why}。この単位の範囲は Int・Bool・Unit だけ")
+          end
+        end
+      end
+    end
+  end
+
   def has_json(args: Array[String]): Bool
     found = false
     i = 1
@@ -304,6 +364,8 @@ module Luma::Cli
       with_source(args[0], args)
     elsif same(args[0], "build")
       run_build(args)
+    elsif same(args[0], "verify")
+      run_verify(args)
     elsif is_c0_command(args[0])
       unsupported(args[0], "C1 のサブコマンドは tokens・ast の入口だけ")
     else

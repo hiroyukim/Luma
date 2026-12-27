@@ -1,0 +1,724 @@
+# Verifier(実行前のバイトコード検証。C0 の lib/luma/bytecode/verifier.rb・verifier/{structure,flow,effects,operands,function_table,
+# value_effects}.rb に対応。SH3、Issue #81、ADR 0096)。範囲は、C1 が出せる/扱える命令(Int・Bool・Unit。verify_ops.lm)。
+# 1. 構造検査: 関数表、未知の opcode、オペランドの形と範囲、分岐先が同じ関数内であること。到達可能性に関係なく全命令を見る。
+# 2. 流れ検査: コード領域ごとに、到達可能な命令を前向きに解析する。値スタックの高さと型、ローカルの初期化(分岐の合流は共通部分)、
+#    CALL の引数、RETURN/HALT の値。到達不能な命令は構造検査だけを受ける。無限ループは不正としない。
+# 失敗は最初の違反だけ(診断の code は LUMA-V0xx。検査の順序・文言・Span は C0 と同じ)。範囲外の表・命令・型を含む入力は、検証せず
+# 「未対応」にする(成功を装わない)。範囲外の入力に C0 が出す診断とは合わせない(ADR 0088 決定1と同じ扱い)。
+# 状態: 構造体のフィールドは書き換えない(ADR 0079)。流れ検査は命令ごとの状態(Array[Option[FState]])と待ち行列(Array[Int])を
+# 変更し、状態そのもの(FState)は不変で、分岐ごとに作り直す(C0 の dup)。
+require "std/error"
+require "std/bytes"
+require "span"
+require "diagnostic"
+require "ty"
+require "bytecode"
+require "strutil"
+require "inspect"
+require "vprog"
+require "rbinspect"
+require "verify_ops"
+
+enum VerifyFail
+  VerifyDiag(Diagnostic)
+  VerifyUnsupported(String)
+end
+
+# コード領域。入口コード(fn_index が -1)か、関数1つ分。finish は含まない。locals はその領域のローカル slot 数。
+struct Region
+  start: Int
+  finish: Int
+  fn_index: Int
+  locals: Int
+end
+
+# 流れ検査の状態。スタックの型の列と、ローカルの型(None は未初期化)の列。
+struct FState
+  stack: Array[Ty]
+  locals: Array[Option[Ty]]
+end
+
+struct Edge
+  target: Int
+  state: FState
+end
+
+module Luma::Verify
+  # --- 入口 ---
+
+  def verify(p: VProg): Result[Unit, VerifyFail]
+    case unsupported_reason(p)
+    in Some(why)
+      return Err(VerifyUnsupported(why))
+    in None
+      ()
+    end
+    case check(p)
+    in Ok(_)
+      Ok(())
+    in Err(d)
+      Err(VerifyDiag(d))
+    end
+  end
+
+  def check(p: VProg): Result[Unit, Diagnostic]
+    regions = try(check_structure(p))
+    i = 0
+    while i < regions.len()
+      try(check_flow(p, regions[i]))
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # --- 範囲外(未対応)の検出 ---
+
+  # 型の分類。0: この単位の型(Int・Bool・Unit)、1: C0 が知る型だが範囲外(文字列・Bytes・配列・Map・関数型)、2: 未知の型。
+  # 配列・Map・関数型の中身の検査はしない(中身が未知でも、C0 は LUMA-V011 とし、C1 は未対応とする。status.md に記録)。
+  def type_class(name: String, last_param: Bool): Int
+    if Luma::Str.same(name, "Int") || Luma::Str.same(name, "Bool") || Luma::Str.same(name, "Unit")
+      0
+    elsif Luma::Str.same(name, "String") || Luma::Str.same(name, "Bytes")
+      1
+    elsif has_bracket_form(name, "Array[") || has_bracket_form(name, "Map[")
+      1
+    elsif last_param && has_bracket_form(name, "Fn[")
+      1
+    else
+      2
+    end
+  end
+
+  # `Prefix[...]`(接頭辞で始まり、`]` で終わり、間が空でない)。
+  def has_bracket_form(name: String, prefix: String): Bool
+    b = to_bytes(name)
+    n = byte_length(b)
+    head = to_bytes(prefix)
+    Std::Bytes.starts_with(b, head) && n > byte_length(head) + 1 && bytes_get(b, n - 1) == 93
+  end
+
+  def unsupported_reason(p: VProg): Option[String]
+    if p.unsupported.len() > 0
+      return Some(p.unsupported[0])
+    end
+    i = 0
+    while i < p.fns.len()
+      f = p.fns[i]
+      if type_class(f.return_type, false) == 1
+        return Some("関数 #{f.name} の戻り型 #{f.return_type}")
+      end
+      k = 0
+      while k < f.params.len()
+        if type_class(f.params[k], k == f.params.len() - 1) == 1
+          return Some("関数 #{f.name} の引数の型 #{f.params[k]}")
+        end
+        k = k + 1
+      end
+      i = i + 1
+    end
+    i = 0
+    while i < p.instrs.len()
+      if Luma::VerifyOps.is_out_of_range(p.instrs[i].opcode)
+        return Some("命令 #{p.instrs[i].opcode}(#{i}番目)")
+      end
+      i = i + 1
+    end
+    None
+  end
+
+  # --- 診断 ---
+
+  def span_at(p: VProg, index: Int): Option[Span]
+    if index < 0 || index >= p.instrs.len()
+      None
+    else
+      p.instrs[index].span
+    end
+  end
+
+  # index が負なら命令に紐づかない違反(Span なし)。
+  def fail_at(p: VProg, index: Int, code: String, message: String): Diagnostic
+    Luma::Diagnostic.make(code, message, span_at(p, index))
+  end
+
+  # --- 構造検査(C0 の Structure) ---
+
+  def check_structure(p: VProg): Result[Array[Region], Diagnostic]
+    if p.instrs.len() == 0
+      return Err(fail_at(p, 0 - 1, "LUMA-V005", "bytecode is empty"))
+    end
+    try(check_function_table(p))
+    regions = build_regions(p)
+    ops = Luma::VerifyOps.table()
+    i = 0
+    while i < regions.len()
+      try(check_region(p, regions[i], ops))
+      i = i + 1
+    end
+    try(check_top_end(p))
+    Ok(regions)
+  end
+
+  def top_end(p: VProg): Int
+    if p.fns.len() == 0
+      p.instrs.len()
+    else
+      p.fns[0].entry
+    end
+  end
+
+  def build_regions(p: VProg): Array[Region]
+    regions: Array[Region] = [Region.new(start: 0, finish: top_end(p), fn_index: 0 - 1, locals: p.top_locals)]
+    i = 0
+    while i < p.fns.len()
+      finish = p.instrs.len()
+      if i + 1 < p.fns.len()
+        finish = p.fns[i + 1].entry
+      end
+      regions.push(Region.new(start: p.fns[i].entry, finish: finish, fn_index: i, locals: p.fns[i].locals))
+      i = i + 1
+    end
+    regions
+  end
+
+  # 関数表: 型が既知であること(関数型は末尾の引数だけ)、locals が引数の数以上、entry が昇順で入口の外。
+  def check_function_table(p: VProg): Result[Unit, Diagnostic]
+    previous = 0
+    i = 0
+    while i < p.fns.len()
+      f = p.fns[i]
+      try(check_function_shape(p, f, i))
+      if (f.entry > previous && f.entry < p.instrs.len()) == false
+        return Err(fail_at(p, 0 - 1, "LUMA-V011", "function #{Luma::Inspect.string(f.name)} entry #{f.entry} is out of order or out of range"))
+      end
+      previous = f.entry
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def check_function_shape(p: VProg, f: VFn, index: Int): Result[Unit, Diagnostic]
+    if type_class(f.return_type, false) == 2
+      return Err(unknown_type(p, index, f.return_type))
+    end
+    k = 0
+    while k < f.params.len()
+      if type_class(f.params[k], k == f.params.len() - 1) == 2
+        return Err(unknown_type(p, index, f.params[k]))
+      end
+      k = k + 1
+    end
+    if f.locals < f.params.len()
+      Err(fail_at(p, 0 - 1, "LUMA-V011", "function ##{index} has an invalid entry or locals count"))
+    else
+      Ok(())
+    end
+  end
+
+  def unknown_type(p: VProg, index: Int, name: String): Diagnostic
+    fail_at(p, 0 - 1, "LUMA-V011", "function ##{index} has unknown type #{Luma::RbInspect.symbol(name)}")
+  end
+
+  def check_region(p: VProg, r: Region, ops: Map[String, Vx]): Result[Unit, Diagnostic]
+    index = r.start
+    while index < r.finish
+      ins = p.instrs[index]
+      case ops.get(ins.opcode)
+      in None
+        return Err(fail_at(p, index, "LUMA-V001", "unknown opcode: #{Luma::RbInspect.symbol(ins.opcode)}"))
+      in Some(x)
+        try(check_operand(p, r, index, ins, x))
+        try(check_terminator(p, r, index, x))
+      end
+      index = index + 1
+    end
+    Ok(())
+  end
+
+  def check_operand(p: VProg, r: Region, index: Int, ins: VInstr, x: Vx): Result[Unit, Diagnostic]
+    kind = Luma::VerifyOps.kind_of(x)
+    case kind
+    in VkNone
+      case ins.operand
+      in VoNone
+        Ok(())
+      else
+        Err(fail_at(p, index, "LUMA-V002", "#{ins.opcode} takes no operand"))
+      end
+    in VkConstant
+      check_index(p, index, ins, p.consts.len(), "constants")
+    in VkSlot
+      check_index(p, index, ins, r.locals, "locals")
+    in VkTarget
+      check_target(p, r, index, ins.operand)
+    in VkCall
+      check_call_operand(p, index, ins.operand)
+    end
+  end
+
+  def check_index(p: VProg, index: Int, ins: VInstr, limit: Int, what: String): Result[Unit, Diagnostic]
+    case ins.operand
+    in VoInt(n)
+      if n >= 0 && n < limit
+        return Ok(())
+      end
+    else
+      ()
+    end
+    Err(fail_at(p, index, "LUMA-V002", "#{ins.opcode} operand #{Luma::RbInspect.operand(ins.operand)} is outside #{what}"))
+  end
+
+  # 分岐先は同じコード領域の命令番号だけ。
+  def check_target(p: VProg, r: Region, index: Int, operand: VOperand): Result[Unit, Diagnostic]
+    case operand
+    in VoInt(t)
+      if t >= r.start && t < r.finish
+        return Ok(())
+      end
+    else
+      ()
+    end
+    Err(fail_at(p, index, "LUMA-V007", "branch target #{Luma::RbInspect.operand(operand)} is not an instruction of the same function"))
+  end
+
+  # CALL は [関数表の添字, 引数の個数]。
+  def check_call_operand(p: VProg, index: Int, operand: VOperand): Result[Unit, Diagnostic]
+    case operand
+    in VoList(xs)
+      if xs.len() == 2
+        if xs[0] < 0 || xs[0] >= p.fns.len()
+          return Err(fail_at(p, index, "LUMA-V002", "CALL function #{xs[0]} is not in the function table"))
+        end
+        f = p.fns[xs[0]]
+        if xs[1] != f.params.len()
+          return Err(fail_at(p, index, "LUMA-V010", "CALL argc #{xs[1]} differs from #{Luma::Inspect.string(f.name)} arity #{f.params.len()}"))
+        end
+        return Ok(())
+      end
+    else
+      ()
+    end
+    Err(fail_at(p, index, "LUMA-V002", "CALL operand must be [function, argc]"))
+  end
+
+  # HALT は入口コードの最後だけ、RETURN は関数の中だけ。
+  def check_terminator(p: VProg, r: Region, index: Int, x: Vx): Result[Unit, Diagnostic]
+    case x
+    in VxHalt
+      if r.fn_index < 0 && index == r.finish - 1
+        Ok(())
+      elsif r.fn_index >= 0
+        Err(fail_at(p, index, "LUMA-V011", "HALT inside a function"))
+      else
+        Err(fail_at(p, index, "LUMA-V005", "instruction after HALT"))
+      end
+    in VxReturn
+      if r.fn_index < 0
+        Err(fail_at(p, index, "LUMA-V011", "RETURN outside a function"))
+      else
+        Ok(())
+      end
+    else
+      Ok(())
+    end
+  end
+
+  def check_top_end(p: VProg): Result[Unit, Diagnostic]
+    last = top_end(p) - 1
+    if Luma::Str.same(p.instrs[last].opcode, "HALT")
+      Ok(())
+    else
+      Err(fail_at(p, last, "LUMA-V005", "bytecode does not end with HALT"))
+    end
+  end
+
+  # --- 流れ検査(C0 の Flow・Effects) ---
+
+  def ty_of(name: String): Ty
+    if Luma::Str.same(name, "Int")
+      TyInt
+    elsif Luma::Str.same(name, "Bool")
+      TyBool
+    else
+      TyUnit
+    end
+  end
+
+  def copy_stack(xs: Array[Ty]): Array[Ty]
+    ys: Array[Ty] = []
+    i = 0
+    while i < xs.len()
+      ys.push(xs[i])
+      i = i + 1
+    end
+    ys
+  end
+
+  def copy_locals(xs: Array[Option[Ty]]): Array[Option[Ty]]
+    ys: Array[Option[Ty]] = []
+    i = 0
+    while i < xs.len()
+      ys.push(xs[i])
+      i = i + 1
+    end
+    ys
+  end
+
+  def same_stack(a: Array[Ty], b: Array[Ty]): Bool
+    if a.len() != b.len()
+      return false
+    end
+    ok = true
+    i = 0
+    while ok && i < a.len()
+      if Luma::Ty.same(a[i], b[i]) == false
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  def same_slot(a: Option[Ty], b: Option[Ty]): Bool
+    case a
+    in None
+      case b
+      in None
+        true
+      in Some(_)
+        false
+      end
+    in Some(x)
+      case b
+      in None
+        false
+      in Some(y)
+        Luma::Ty.same(x, y)
+      end
+    end
+  end
+
+  def stack_text(xs: Array[Ty]): String
+    names: Array[String] = []
+    i = 0
+    while i < xs.len()
+      names.push(Luma::Ty.name(xs[i]))
+      i = i + 1
+    end
+    Luma::RbInspect.symbols(names)
+  end
+
+  def check_flow(p: VProg, r: Region): Result[Unit, Diagnostic]
+    locals: Array[Option[Ty]] = []
+    none: Option[Ty] = None
+    i = 0
+    while i < r.locals
+      locals.push(none)
+      i = i + 1
+    end
+    if r.fn_index >= 0
+      f = p.fns[r.fn_index]
+      i = 0
+      while i < f.params.len()
+        locals.set(i, Some(ty_of(f.params[i])))
+        i = i + 1
+      end
+    end
+    states: Array[Option[FState]] = []
+    no_state: Option[FState] = None
+    i = 0
+    while i < p.instrs.len()
+      states.push(no_state)
+      i = i + 1
+    end
+    stack: Array[Ty] = []
+    states.set(r.start, Some(FState.new(stack: stack, locals: locals)))
+    pending: Array[Int] = [r.start]
+    while pending.len() > 0
+      index = min_of(pending)
+      pending = without(pending, index)
+      edges = try(successors(p, r, states, index))
+      k = 0
+      while k < edges.len()
+        if try(merge_changed(p, states, index, edges[k].target, edges[k].state))
+          if contains_int(pending, edges[k].target) == false
+            pending.push(edges[k].target)
+          end
+        end
+        k = k + 1
+      end
+    end
+    Ok(())
+  end
+
+  def min_of(xs: Array[Int]): Int
+    m = xs[0]
+    i = 1
+    while i < xs.len()
+      if xs[i] < m
+        m = xs[i]
+      end
+      i = i + 1
+    end
+    m
+  end
+
+  def without(xs: Array[Int], x: Int): Array[Int]
+    ys: Array[Int] = []
+    i = 0
+    while i < xs.len()
+      if xs[i] != x
+        ys.push(xs[i])
+      end
+      i = i + 1
+    end
+    ys
+  end
+
+  def contains_int(xs: Array[Int], x: Int): Bool
+    found = false
+    i = 0
+    while found == false && i < xs.len()
+      if xs[i] == x
+        found = true
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  # target の状態へ state を合流させる。状態が変わって再解析が要るなら true。
+  def merge_changed(p: VProg, states: Array[Option[FState]], from: Int, target: Int, state: FState): Result[Bool, Diagnostic]
+    case states[target]
+    in None
+      states.set(target, Some(state))
+      Ok(true)
+    in Some(known)
+      if same_stack(known.stack, state.stack) == false
+        return Err(fail_at(p, from, "LUMA-V008", "branch merge at #{target}: stack #{stack_text(known.stack)} vs #{stack_text(state.stack)}"))
+      end
+      merged: Array[Option[Ty]] = []
+      changed = false
+      i = 0
+      while i < known.locals.len()
+        a = known.locals[i]
+        b = state.locals[i]
+        if same_slot(a, b)
+          merged.push(a)
+        else
+          none: Option[Ty] = None
+          merged.push(none)
+          changed = true
+        end
+        i = i + 1
+      end
+      if changed
+        states.set(target, Some(FState.new(stack: known.stack, locals: merged)))
+      end
+      Ok(changed)
+    end
+  end
+
+  # index の命令を適用し、次に進む先(と、そのときの状態)を返す。
+  def successors(p: VProg, r: Region, states: Array[Option[FState]], index: Int): Result[Array[Edge], Diagnostic]
+    ins = p.instrs[index]
+    empty_stack: Array[Ty] = []
+    empty_locals: Array[Option[Ty]] = []
+    start = case states[index]
+    in Some(s)
+      s
+    in None
+      FState.new(stack: empty_stack, locals: empty_locals)
+    end
+    stack = copy_stack(start.stack)
+    locals = copy_locals(start.locals)
+    x = case Luma::VerifyOps.table().get(ins.opcode)
+    in Some(v)
+      v
+    in None
+      VxHalt
+    end
+    try(apply(p, r, index, ins, x, stack, locals))
+    state = FState.new(stack: stack, locals: locals)
+    edges: Array[Edge] = []
+    case x
+    in VxReturn
+      ()
+    in VxHalt
+      ()
+    in VxJump
+      edges.push(Edge.new(target: target_of(ins.operand), state: state))
+    in VxJumpIfFalse
+      try(fall_through(p, r, index, state, edges))
+      edges.push(Edge.new(target: target_of(ins.operand), state: state))
+    else
+      try(fall_through(p, r, index, state, edges))
+    end
+    Ok(edges)
+  end
+
+  def target_of(o: VOperand): Int
+    case o
+    in VoInt(n)
+      n
+    else
+      0
+    end
+  end
+
+  # 次の命令へ進む。領域の終端を越える(RETURN/HALT で終わらない)なら不正。
+  def fall_through(p: VProg, r: Region, index: Int, state: FState, edges: Array[Edge]): Result[Unit, Diagnostic]
+    if index + 1 < r.finish
+      edges.push(Edge.new(target: index + 1, state: state))
+      Ok(())
+    else
+      Err(fail_at(p, index, "LUMA-V005", "code may fall off its end without RETURN"))
+    end
+  end
+
+  def pop(p: VProg, index: Int, stack: Array[Ty], opcode: String): Result[Ty, Diagnostic]
+    case stack.pop()
+    in Some(t)
+      Ok(t)
+    in None
+      Err(fail_at(p, index, "LUMA-V003", "stack underflow at #{opcode}"))
+    end
+  end
+
+  def expect(p: VProg, index: Int, actual: Ty, expected: Ty, what: String): Result[Unit, Diagnostic]
+    if Luma::Ty.same(actual, expected)
+      Ok(())
+    else
+      Err(fail_at(p, index, "LUMA-V012", "#{what} must be #{Luma::Ty.name(expected)}, got #{Luma::Ty.name(actual)}"))
+    end
+  end
+
+  def apply(p: VProg, r: Region, index: Int, ins: VInstr, x: Vx, stack: Array[Ty], locals: Array[Option[Ty]]): Result[Unit, Diagnostic]
+    case x
+    in VxConst
+      stack.push(constant_type(p, ins))
+      Ok(())
+    in VxLoad
+      case locals[slot_of(ins.operand)]
+      in Some(t)
+        stack.push(t)
+        Ok(())
+      in None
+        Err(fail_at(p, index, "LUMA-V009", "local #{slot_of(ins.operand)} may be read before it is assigned"))
+      end
+    in VxStore
+      t = try(pop(p, index, stack, ins.opcode))
+      locals.set(slot_of(ins.operand), Some(t))
+      Ok(())
+    in VxPop
+      try(pop(p, index, stack, ins.opcode))
+      Ok(())
+    in VxJumpIfFalse
+      t = try(pop(p, index, stack, ins.opcode))
+      expect(p, index, t, TyBool, "branch condition")
+    in VxCall
+      apply_call(p, index, ins, stack)
+    in VxReturn
+      check_final(p, r, index, ins, stack)
+    in VxHalt
+      check_final(p, r, index, ins, stack)
+    in VxJump
+      Ok(())
+    in VxNeg
+      t = try(pop(p, index, stack, ins.opcode))
+      try(expect(p, index, t, TyInt, "operand of NEG"))
+      stack.push(TyInt)
+      Ok(())
+    else
+      apply_binary(p, index, ins, x, stack)
+    end
+  end
+
+  def slot_of(o: VOperand): Int
+    case o
+    in VoInt(n)
+      n
+    else
+      0
+    end
+  end
+
+  def constant_type(p: VProg, ins: VInstr): Ty
+    case p.consts[slot_of(ins.operand)]
+    in ConstInt(_)
+      TyInt
+    in ConstBool(_)
+      TyBool
+    in ConstUnit
+      TyUnit
+    in ConstStr(_)
+      # 文字列の定数は範囲外(unsupported_reason が先に未対応にする)。到達しない
+      TyInt
+    end
+  end
+
+  # 二項演算。右、左の順に取り出す。比較・等価は Bool、算術は Int を積む。== と != は Unit を比べられない。
+  def apply_binary(p: VProg, index: Int, ins: VInstr, x: Vx, stack: Array[Ty]): Result[Unit, Diagnostic]
+    right = try(pop(p, index, stack, ins.opcode))
+    left = try(pop(p, index, stack, ins.opcode))
+    case x
+    in VxEquality
+      comparable = Luma::Ty.same(left, right) && Luma::Ty.same(left, TyUnit) == false
+      if comparable == false
+        return Err(fail_at(p, index, "LUMA-V012", "#{ins.opcode} compares #{Luma::Ty.name(left)} with #{Luma::Ty.name(right)}"))
+      end
+      stack.push(TyBool)
+    else
+      try(expect(p, index, left, TyInt, "left operand of #{ins.opcode}"))
+      try(expect(p, index, right, TyInt, "right operand of #{ins.opcode}"))
+      case x
+      in VxCompare
+        stack.push(TyBool)
+      else
+        stack.push(TyInt)
+      end
+    end
+    Ok(())
+  end
+
+  # 引数を後ろから取り出して型を確かめ、戻り型を積む。
+  def apply_call(p: VProg, index: Int, ins: VInstr, stack: Array[Ty]): Result[Unit, Diagnostic]
+    f = p.fns[call_target(ins.operand)]
+    k = f.params.len() - 1
+    while k >= 0
+      t = try(pop(p, index, stack, ins.opcode))
+      try(expect(p, index, t, ty_of(f.params[k]), "argument of #{f.name}"))
+      k = k - 1
+    end
+    stack.push(ty_of(f.return_type))
+    Ok(())
+  end
+
+  def call_target(o: VOperand): Int
+    case o
+    in VoList(xs)
+      xs[0]
+    else
+      0
+    end
+  end
+
+  # RETURN/HALT の時点で値スタックにちょうど1個(関数ならその型が戻り型)。
+  def check_final(p: VProg, r: Region, index: Int, ins: VInstr, stack: Array[Ty]): Result[Unit, Diagnostic]
+    if stack.len() == 0
+      if Luma::Str.same(ins.opcode, "HALT")
+        return Err(fail_at(p, index, "LUMA-V004", "#{ins.opcode} needs a value, stack is empty"))
+      end
+      return Err(fail_at(p, index, "LUMA-V003", "#{ins.opcode} needs a value, stack is empty"))
+    end
+    if stack.len() != 1
+      return Err(fail_at(p, index, "LUMA-V004", "#{ins.opcode} expects exactly one value, got #{stack.len()}"))
+    end
+    if Luma::Str.same(ins.opcode, "RETURN")
+      f = p.fns[r.fn_index]
+      expect(p, index, stack[0], ty_of(f.return_type), "return value of #{f.name}")
+    else
+      Ok(())
+    end
+  end
+end

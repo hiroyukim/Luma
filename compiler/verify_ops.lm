@@ -1,0 +1,101 @@
+# Verifier の命令の表(C0 の lib/luma/bytecode/verifier/structure.rb の SHAPES に対応。SH3、Issue #81、ADR 0096)。
+# `known_names` は C0 が知っている opcode の全部(test が C0 の SHAPES のキーと同じことを検査する)。そのうち、この単位の範囲
+# (Int・Bool・Unit)の命令が `in_range_names`、残りは C0 が受理するが C1 の検証が扱わない(未対応と表示する)。
+# 範囲外の命令を検証することは、`opcode` を足して verify.lm の flow に効果を書く別の単位(#77〜#80)。
+# 変種名はプログラム全体で1つの名前空間(T005)なので、命令の種類は Vx で始める。
+require "strutil"
+
+enum Vx
+  VxConst
+  VxNeg
+  VxArith
+  VxCompare
+  VxEquality
+  VxLoad
+  VxStore
+  VxPop
+  VxJump
+  VxJumpIfFalse
+  VxCall
+  VxReturn
+  VxHalt
+end
+
+# オペランドの種別(C0 の SHAPES の第1要素)。
+enum Vk
+  VkNone
+  VkConstant
+  VkSlot
+  VkTarget
+  VkCall
+end
+
+module Luma::VerifyOps
+  # BEGIN OPCODES
+  # この単位で検証する(Int・Bool・Unit の範囲)。
+  def in_range_names: Array[String]
+    ["CONST", "NEG", "ADD", "SUB", "MUL", "DIV", "REM", "EQ", "NE", "LT", "LE", "GT", "GE", "LOAD_LOCAL", "STORE_LOCAL", "POP",
+     "JUMP", "JUMP_IF_FALSE", "CALL", "RETURN", "HALT"]
+  end
+
+  # C0 は知っているが、この単位では検証しない(文字列・構造体・列挙型・配列・Map・Bytes・fd・Host・defer・ブロック)。
+  def out_of_range_names: Array[String]
+    ["TO_S", "CONCAT", "STR_BYTESIZE", "STR_SCALARS", "STR_TO_BYTES", "BYTES_SIZE", "NEW_STRUCT", "GET_FIELD", "NEW_VARIANT",
+     "IS_VARIANT", "GET_VARIANT_FIELD", "NEW_ARRAY", "INDEX_GET", "ARRAY_PUSH", "ARRAY_SET", "RETURN_UNWIND", "DEFER",
+     "DEFER_END", "RES_OPEN", "RES_CLOSE", "BYTES_TO_ARRAY", "FD_OPEN", "FD_READ", "FD_WRITE", "FD_CLOSE", "HOST_ARGS",
+     "HOST_TAKE_ERROR", "HOST_TAKE_BYTES", "HOST_EXIT", "MAKE_BLOCK", "BLOCK_END", "CALL_BLOCK", "ARRAY_LEN", "ARRAY_POP",
+     "BYTES_GET", "BYTES_SLICE", "BYTES_CONCAT", "BYTES_FROM_ARRAY", "STR_FROM_BYTES", "NEW_MAP", "MAP_SET", "MAP_GET",
+     "MAP_HAS", "MAP_REMOVE", "MAP_LEN", "MAP_KEYS"]
+  end
+  # END OPCODES
+
+  def is_out_of_range(name: String): Bool
+    Luma::Str.contains(out_of_range_names(), name)
+  end
+
+  # 範囲内の opcode の名前 → 種類。無ければ None(C0 の LUMA-V001 `unknown opcode` か、範囲外)。
+  def table: Map[String, Vx]
+    m = Map[String, Vx]()
+    m.set("CONST", VxConst)
+    m.set("NEG", VxNeg)
+    m.set("ADD", VxArith)
+    m.set("SUB", VxArith)
+    m.set("MUL", VxArith)
+    m.set("DIV", VxArith)
+    m.set("REM", VxArith)
+    m.set("EQ", VxEquality)
+    m.set("NE", VxEquality)
+    m.set("LT", VxCompare)
+    m.set("LE", VxCompare)
+    m.set("GT", VxCompare)
+    m.set("GE", VxCompare)
+    m.set("LOAD_LOCAL", VxLoad)
+    m.set("STORE_LOCAL", VxStore)
+    m.set("POP", VxPop)
+    m.set("JUMP", VxJump)
+    m.set("JUMP_IF_FALSE", VxJumpIfFalse)
+    m.set("CALL", VxCall)
+    m.set("RETURN", VxReturn)
+    m.set("HALT", VxHalt)
+    m
+  end
+
+  def kind_of(x: Vx): Vk
+    case x
+    in VxConst
+      VkConstant
+    in VxLoad
+      VkSlot
+    in VxStore
+      VkSlot
+    in VxJump
+      VkTarget
+    in VxJumpIfFalse
+      VkTarget
+    in VxCall
+      VkCall
+    else
+      VkNone
+    end
+  end
+end

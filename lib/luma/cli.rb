@@ -23,6 +23,7 @@ module Luma
              luma build <source.lm> -o <program.lbc>
              luma exec <program.lbc> [--trace] [--gc-stress] [--gc-stats] [-- args...]
              luma disasm <program.lbc>
+             luma verify <program.lbc>
     TEXT
 
     def initialize(argv, stdout: $stdout, stderr: $stderr, file_system: Host::FileSystem.new, stdin: $stdin)
@@ -41,14 +42,22 @@ module Luma
       when "ast" then with_source { |source, json| run_ast(source, json) }
       when "hir", "ir" then ir_command(command)
       when "run" then run_command
-      when "build" then run_build
-      when "exec" then run_exec
-      when "disasm" then run_disasm
+      when "build", "exec", "disasm", "verify" then lbc_command(command)
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
     end
 
     private
+
+    # .lbc を扱うコマンド(build・exec・disasm・verify。ADR 0015・0096)。
+    def lbc_command(command)
+      case command
+      when "build" then run_build
+      when "exec" then run_exec
+      when "disasm" then run_disasm
+      else run_verify
+      end
+    end
 
     def with_source
       json = !@argv.delete("--json").nil?

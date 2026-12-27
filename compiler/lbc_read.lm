@@ -1,0 +1,419 @@
+# Serializer の読込み側(C0 の lib/luma/bytecode/serializer/decoder.rb・fields.rb に対応。SH3、Issue #81、ADR 0096)。
+# JSON の `.lbc` を VProg にする。形の検査(LUMA-B001〜B004)だけで、意味(範囲・型・スタック)は verify.lm が見る。検査の順序・文言は
+# C0 の Decoder と同じ: UTF-8 → JSON → 見出し(B002・B003)→ instructions → constants → spans → functions → top_locals → 型の表 → source。
+# 範囲(Int・Bool・Unit)の外の表(構造体・配列型・Map型・列挙型・ブロック型が空でない)と文字列の定数は、読込みは続けるが
+# `unsupported` に理由を溜める(成功を装わない。要素の形の検査は C0 と違い、行わない)。
+# 制約: B001 の文言は C1 独自(C0 は Ruby の json のメッセージで、版で変わる)。JSON のコメント・対のないサロゲートは拒否する(jread.lm)。
+require "std/error"
+require "std/bytes"
+require "std/text"
+require "span"
+require "strutil"
+require "diagnostic"
+require "bytecode"
+require "jread"
+require "vprog"
+require "rbinspect"
+
+module Luma::LbcRead
+  def malformed(message: String): Diagnostic
+    Luma::Diagnostic.make("LUMA-B004", "malformed bytecode: #{message}", None)
+  end
+
+  def failure(code: String, message: String): Diagnostic
+    Luma::Diagnostic.make(code, message, None)
+  end
+
+  # 文書全体。Ok は検証の前の VProg。
+  def decode(text: Bytes): Result[VProg, Diagnostic]
+    case string_from_utf8(text)
+    in None
+      Err(failure("LUMA-B001", "bytecode is not valid JSON: invalid UTF-8"))
+    in Some(_)
+      case Luma::Jread.parse(text)
+      in Err(reason)
+        Err(failure("LUMA-B001", "bytecode is not valid JSON: #{reason}"))
+      in Ok(doc)
+        decode_document(doc)
+      end
+    end
+  end
+
+  def decode_document(doc: Jv): Result[VProg, Diagnostic]
+    case doc
+    in JvObj(members)
+      try(check_header(members))
+      program = try(build_program(members))
+      source = try(decode_source(member_of(members, "source")))
+      Ok(VProg.new(instrs: program.instrs, consts: program.consts, fns: program.fns, top_locals: program.top_locals,
+                   source: source, unsupported: program.unsupported))
+    else
+      Err(failure("LUMA-B002", "bytecode must be a JSON object"))
+    end
+  end
+
+  def check_header(members: Array[JvMember]): Result[Unit, Diagnostic]
+    marker = case member_of(members, "format")
+    in JvStr(s)
+      Luma::Str.same(s, "luma-bytecode")
+    else
+      false
+    end
+    if marker == false
+      return Err(failure("LUMA-B002", "not a luma-bytecode file (format marker missing)"))
+    end
+    case member_of(members, "format_version")
+    in JvInt(v)
+      if v == 1
+        Ok(())
+      else
+        Err(failure("LUMA-B003", "unsupported format_version #{v} (this luma reads 1)"))
+      end
+    else
+      Err(failure("LUMA-B002", "format_version is required and must be an integer"))
+    end
+  end
+
+  # --- 値の形(C0 の Fields) ---
+
+  def member_of(members: Array[JvMember], key: String): Jv
+    case Luma::Jread.get(members, key)
+    in Some(v)
+      v
+    in None
+      JvNull
+    end
+  end
+
+  def list(members: Array[JvMember], key: String): Result[Array[Jv], Diagnostic]
+    case member_of(members, key)
+    in JvArr(items)
+      Ok(items)
+    else
+      Err(malformed("#{key} must be an array"))
+    end
+  end
+
+  def object(v: Jv, what: String): Result[Array[JvMember], Diagnostic]
+    case v
+    in JvObj(members)
+      Ok(members)
+    else
+      Err(malformed("#{what} must be an object"))
+    end
+  end
+
+  def natural(members: Array[JvMember], key: String, what: String): Result[Int, Diagnostic]
+    case member_of(members, key)
+    in JvInt(n)
+      if n >= 0
+        Ok(n)
+      else
+        Err(malformed("#{what} must be a non-negative integer"))
+      end
+    else
+      Err(malformed("#{what} must be a non-negative integer"))
+    end
+  end
+
+  def string(members: Array[JvMember], key: String, what: String): Result[String, Diagnostic]
+    case member_of(members, key)
+    in JvStr(s)
+      Ok(s)
+    else
+      Err(malformed("#{what} must be a string"))
+    end
+  end
+
+  # C0 の INTEGER_FORMAT `\A(?:0|-?[1-9][0-9]*)\z`。
+  def is_decimal(text: String): Bool
+    b = to_bytes(text)
+    n = byte_length(b)
+    i = 0
+    if n > 0 && bytes_get(b, 0) == 45
+      i = 1
+    end
+    if i >= n
+      return false
+    end
+    if bytes_get(b, i) == 48
+      return n == 1
+    end
+    ok = bytes_get(b, i) >= 49 && bytes_get(b, i) <= 57
+    i = i + 1
+    while ok && i < n
+      if bytes_get(b, i) < 48 || bytes_get(b, i) > 57
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  # C0 の OPCODE_FORMAT `\A[A-Z][A-Z_]{0,31}\z`。
+  def is_opcode_name(text: String): Bool
+    b = to_bytes(text)
+    n = byte_length(b)
+    if n < 1 || n > 32 || bytes_get(b, 0) < 65 || bytes_get(b, 0) > 90
+      return false
+    end
+    ok = true
+    i = 1
+    while ok && i < n
+      c = bytes_get(b, i)
+      if (c >= 65 && c <= 90) == false && c != 95
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  # C0 の TYPE_NAME_FORMAT `\A[A-Za-z_][A-Za-z0-9_\[\],]{0,127}\z`。
+  def is_type_name(text: String): Bool
+    b = to_bytes(text)
+    n = byte_length(b)
+    if n < 1 || n > 128
+      return false
+    end
+    c0 = bytes_get(b, 0)
+    if (c0 >= 65 && c0 <= 90) == false && (c0 >= 97 && c0 <= 122) == false && c0 != 95
+      return false
+    end
+    ok = true
+    i = 1
+    while ok && i < n
+      c = bytes_get(b, i)
+      letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)
+      if letter == false && c != 95 && c != 91 && c != 93 && c != 44
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  def type_name(name: String): Result[String, Diagnostic]
+    if is_type_name(name)
+      Ok(name)
+    else
+      Err(malformed("type name #{Luma::Inspect.string(Luma::RbInspect.first_chars(name, 40))} is not an identifier"))
+    end
+  end
+
+  # --- プログラム ---
+
+  def build_program(members: Array[JvMember]): Result[VProg, Diagnostic]
+    raw = try(list(members, "instructions"))
+    instrs: Array[VInstr] = []
+    i = 0
+    while i < raw.len()
+      instrs.push(try(decode_instruction(raw[i], i)))
+      i = i + 1
+    end
+    unsupported: Array[String] = []
+    consts = try(decode_constants(members, unsupported))
+    i = 0
+    while i < raw.len()
+      span = try(decode_span(raw[i]))
+      instrs.set(i, VInstr.new(opcode: instrs[i].opcode, operand: instrs[i].operand, span: span))
+      i = i + 1
+    end
+    fns = try(decode_functions(members))
+    top_locals = try(natural(members, "top_locals", "top_locals"))
+    try(decode_tables(members, unsupported))
+    Ok(VProg.new(instrs: instrs, consts: consts, fns: fns, top_locals: top_locals, source: None, unsupported: unsupported))
+  end
+
+  def decode_instruction(v: Jv, index: Int): Result[VInstr, Diagnostic]
+    entry = try(object(v, "instruction #{index}"))
+    opcode = try(string(entry, "op", "instruction #{index} op"))
+    if is_opcode_name(opcode) == false
+      return Err(malformed("instruction #{index} has a malformed opcode name"))
+    end
+    operand = try(decode_operand(member_of(entry, "operand"), index))
+    Ok(VInstr.new(opcode: opcode, operand: operand, span: None))
+  end
+
+  # nil・整数・整数2〜3個の配列。範囲(意味)は verify.lm が見る。
+  def decode_operand(v: Jv, index: Int): Result[VOperand, Diagnostic]
+    case v
+    in JvNull
+      Ok(VoNone)
+    in JvInt(n)
+      Ok(VoInt(n))
+    in JvArr(items)
+      xs: Array[Int] = []
+      ok = items.len() == 2 || items.len() == 3
+      i = 0
+      while ok && i < items.len()
+        case items[i]
+        in JvInt(n)
+          xs.push(n)
+        else
+          ok = false
+        end
+        i = i + 1
+      end
+      if ok
+        Ok(VoList(xs))
+      else
+        Err(malformed("instruction #{index} operand must be null, an integer or a list of two or three integers"))
+      end
+    else
+      Err(malformed("instruction #{index} operand must be null, an integer or a list of two or three integers"))
+    end
+  end
+
+  def decode_constants(members: Array[JvMember], unsupported: Array[String]): Result[Array[Const], Diagnostic]
+    raw = try(list(members, "constants"))
+    consts: Array[Const] = []
+    i = 0
+    while i < raw.len()
+      consts.push(try(decode_constant(raw[i], i, unsupported)))
+      i = i + 1
+    end
+    Ok(consts)
+  end
+
+  def decode_constant(v: Jv, index: Int, unsupported: Array[String]): Result[Const, Diagnostic]
+    entry = try(object(v, "constant #{index}"))
+    kind = member_of(entry, "type")
+    case kind
+    in JvStr(name)
+      if Luma::Str.same(name, "int")
+        text = try(string(entry, "value", "constant #{index} value"))
+        if is_decimal(text) == false
+          return Err(malformed("constant #{index} is not a decimal integer string"))
+        end
+        case Std::Text.parse_int(text)
+        in Some(n)
+          return Ok(ConstInt(n))
+        in None
+          return Err(malformed("constant #{index} is not a decimal integer string"))
+        end
+      elsif Luma::Str.same(name, "bool")
+        case member_of(entry, "value")
+        in JvBool(b)
+          return Ok(ConstBool(b))
+        else
+          return Err(malformed("constant #{index} bool value must be true or false"))
+        end
+      elsif Luma::Str.same(name, "unit")
+        return Ok(ConstUnit)
+      elsif Luma::Str.same(name, "string")
+        try(string(entry, "value", "constant #{index} value"))
+        unsupported.push("文字列の定数")
+        return Ok(ConstUnit)
+      end
+    else
+      ()
+    end
+    Err(malformed("constant #{index} has unknown type #{Luma::RbInspect.first_chars(Luma::RbInspect.jv(kind), 40)}"))
+  end
+
+  # 命令の span。キー `span` が無ければ不正。null は Span なし。
+  def decode_span(v: Jv): Result[Option[Span], Diagnostic]
+    entry = try(object(v, "instruction"))
+    if has_key(entry, "span") == false
+      return Err(malformed("instruction without span key"))
+    end
+    case member_of(entry, "span")
+    in JvNull
+      Ok(None)
+    in JvObj(fields)
+      source_id = try(natural(fields, "source_id", "span source_id"))
+      first = try(natural(fields, "start_byte", "span start_byte"))
+      last = try(natural(fields, "end_byte", "span end_byte"))
+      if last < first
+        Err(malformed("span end precedes start"))
+      else
+        Ok(Some(Span.new(source_id: source_id, start_byte: first, end_byte: last)))
+      end
+    else
+      Err(malformed("span must be an object"))
+    end
+  end
+
+  def has_key(members: Array[JvMember], key: String): Bool
+    case Luma::Jread.get(members, key)
+    in Some(_)
+      true
+    in None
+      false
+    end
+  end
+
+  def decode_functions(members: Array[JvMember]): Result[Array[VFn], Diagnostic]
+    raw = try(list(members, "functions"))
+    fns: Array[VFn] = []
+    i = 0
+    while i < raw.len()
+      fns.push(try(decode_function(raw[i], i)))
+      i = i + 1
+    end
+    Ok(fns)
+  end
+
+  def decode_function(v: Jv, index: Int): Result[VFn, Diagnostic]
+    entry = try(object(v, "function #{index}"))
+    raw_params = try(list(entry, "params"))
+    names: Array[String] = []
+    i = 0
+    while i < raw_params.len()
+      case raw_params[i]
+      in JvStr(s)
+        names.push(s)
+      else
+        return Err(malformed("function #{index} params must be strings"))
+      end
+      i = i + 1
+    end
+    name = try(string(entry, "name", "function #{index} name"))
+    params: Array[String] = []
+    i = 0
+    while i < names.len()
+      params.push(try(type_name(names[i])))
+      i = i + 1
+    end
+    ret_text = try(string(entry, "return_type", "function #{index} return_type"))
+    ret = try(type_name(ret_text))
+    locals = try(natural(entry, "locals", "function #{index} locals"))
+    first = try(natural(entry, "entry", "function #{index} entry"))
+    Ok(VFn.new(name: name, params: params, return_type: ret, locals: locals, entry: first))
+  end
+
+  # 型の表。この単位の範囲では、すべて空であること。空でなければ読込みは続け、未対応の理由に足す。`structs` は必須、
+  # 他の4つ(array_types・map_types・enums・block_types)はキーが無ければ空の表(C0 の後から足した互換の項目)。
+  def decode_tables(members: Array[JvMember], unsupported: Array[String]): Result[Unit, Diagnostic]
+    try(table_size(members, "structs", true, unsupported, "構造体表"))
+    try(table_size(members, "array_types", false, unsupported, "配列型表"))
+    try(table_size(members, "map_types", false, unsupported, "Map型表"))
+    try(table_size(members, "enums", false, unsupported, "列挙型表"))
+    try(table_size(members, "block_types", false, unsupported, "ブロック型表"))
+    Ok(())
+  end
+
+  def table_size(members: Array[JvMember], key: String, required: Bool, unsupported: Array[String], label: String): Result[Unit, Diagnostic]
+    if required == false && has_key(members, key) == false
+      return Ok(())
+    end
+    items = try(list(members, key))
+    if items.len() > 0
+      unsupported.push(label)
+    end
+    Ok(())
+  end
+
+  def decode_source(v: Jv): Result[Option[VSource], Diagnostic]
+    case v
+    in JvNull
+      Ok(None)
+    else
+      entry = try(object(v, "source"))
+      text = try(string(entry, "text", "source text"))
+      path = try(string(entry, "path", "source path"))
+      Ok(Some(VSource.new(path: path, text: text)))
+    end
+  end
+end
