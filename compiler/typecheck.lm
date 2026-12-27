@@ -1,7 +1,9 @@
-# TypeChecker(C0 の lib/luma/type_checker.rb・typecheck/{statements,expressions,arrays,maps}.rb と、lib/luma/entry.rb の find_main に対応。
-# SH3、Issue #75・#76、ADR 0088・0093)。範囲は Int・Bool・Unit・String・Bytes・Array[T]・Map[K, V]・Never(return で終わるブロックの内部型)と、
-# それらのメソッドの結果として単相化される Option[T]。診断の code・Span・文言は C0 と同じにし、最初の診断で止める(Result の Err)。
-# 検査の順序も C0 と同じ: 関数の名前の検査(T005 の予約名)→ 全関数の署名(重複・未定義の型)→ 各関数の本体(定義順)→ main(T012)。
+# TypeChecker(C0 の lib/luma/type_checker.rb・typecheck/{statements,expressions,arrays,maps,structs,enums,generics,instantiation,inference,
+# cases,patterns,try}.rb と、lib/luma/entry.rb の find_main に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。範囲は Int・Bool・Unit・
+# String・Bytes・Array[T]・Map[K, V]・Never(return で終わるブロックの内部型)・構造体・ジェネリックでないユーザーの列挙型・Option[T]・Result[T, E]
+# と、case/in・try。診断の code・Span・文言は C0 と同じにし、最初の診断で止める(Result の Err)。警告(W001・W002)は止めずに集める。
+# 検査の順序も C0 と同じ: 型の宣言(列挙型の名前とコンストラクタ → 構造体の名前 → ユーザーの列挙型の具体化 → 構造体のフィールド)→ 関数の名前の
+# 検査(T005 の予約名)→ 全関数の署名(重複・未定義の型)→ 各関数の本体(定義順)→ main(T012)。
 # 式モードは式を1つ検査する。#76 から C0 と同じ型付きの木(typed.lm の Typed)を作る: 文字列の補間(TO_S)・配列/Map の型表・Option の
 # 列挙型表の添字は型で決まるので、codegen.lm がこの木を読む(ADR 0093)。
 #
@@ -18,19 +20,35 @@ require "strutil"
 require "symbols"
 require "ast_access"
 require "typed"
+require "decls"
 
 enum Flow
   FlowDead
   FlowLive(Array[String])
 end
 
+# case の1つの腕の検査結果: 本体の型付きの木と、腕の終わりの Flow(束縛を外した後)。
+struct ArmResult
+  body: Typed
+  flow: Flow
+end
+
+# 腕の束縛が隠した外側の名前の元の状態(C0 の bind_pattern の saved)。old は元の型(無ければ None)、had_flow は元の代入済みの状態。
+struct SavedBinding
+  name: String
+  old: Option[Ty]
+  had_flow: Bool
+end
+
 struct TcState
   syms: SymbolTable
+  decls: Decls
   vars: Map[String, Ty]
   flow: Array[Flow]
   ret: Option[Ty]
   enums: Array[Ty]
   enum_names: Map[String, Bool]
+  warnings: Array[Diagnostic]
 end
 
 
@@ -129,23 +147,53 @@ module Luma::TypeChecker
     flow_set(st, flow_add(flow_get(st), name))
   end
 
-  def new_state(syms: SymbolTable, enums: Array[Ty], enum_names: Map[String, Bool], ret: Option[Ty]): TcState
+  # 状態の共有: 型の宣言の表(decls)・単相化した列挙型の表(enums・enum_names)・警告は、プログラム全体で1つを共有する。変数の型と Flow は関数ごと。
+  def new_state(syms: SymbolTable, shared: TcState, ret: Option[Ty]): TcState
     vars = Map[String, Ty]()
     names: Array[String] = []
     cell: Array[Flow] = [FlowLive(names)]
-    TcState.new(syms: syms, vars: vars, flow: cell, ret: ret, enums: enums, enum_names: enum_names)
+    TcState.new(syms: syms, decls: shared.decls, vars: vars, flow: cell, ret: ret, enums: shared.enums, enum_names: shared.enum_names,
+                warnings: shared.warnings)
   end
 
-  # --- Option[T] の単相化(C0 の instantiate。メソッド・組込みの結果の型として、その場で列挙型表に載せる) ---
+  def root_state(syms: SymbolTable): TcState
+    vars = Map[String, Ty]()
+    names: Array[String] = []
+    cell: Array[Flow] = [FlowLive(names)]
+    enums: Array[Ty] = []
+    enum_names = Map[String, Bool]()
+    warnings: Array[Diagnostic] = []
+    TcState.new(syms: syms, decls: Luma::Decls.empty(), vars: vars, flow: cell, ret: None, enums: enums, enum_names: enum_names,
+                warnings: warnings)
+  end
 
-  # 無ければ列挙型表の末尾に足す。上限(128)を超える1個目で T022(C0 の check_instance_limit)。
-  def instantiate_option(st: TcState, element: Ty, s: Span): Result[Ty, Diagnostic]
-    t = TyOption(element)
+  def warn_at(st: TcState, code: String, message: String, s: Span): Unit
+    d = Luma::Diagnostic.make(code, message, Some(s))
+    st.warnings.push(Luma::Diagnostic.with_severity(d, SevWarning))
+  end
+
+  # --- Option[T]・Result[T, E] の単相化(C0 の instantiate。メソッド・組込みの結果の型、型注釈、コンストラクタの型として、その場で列挙型表に載せる) ---
+
+  # ジェネリックな具体的な型(Option・Result)の個数。ユーザーの列挙型は数えない(C0 の check_instance_limit は雛形に型パラメータがあるときだけ数える)。
+  def generic_count(enums: Array[Ty]): Int
+    n = 0
+    i = 0
+    while i < enums.len()
+      if Luma::Ty.is_option(enums[i]) || Luma::Ty.is_result(enums[i])
+        n = n + 1
+      end
+      i = i + 1
+    end
+    n
+  end
+
+  # 無ければ列挙型表の末尾に足す。上限(128)を超える1個目で T022(C0 の check_instance_limit)。template は雛形の名前(診断の文言)。
+  def instantiate_generic(st: TcState, t: Ty, template: String, s: Span): Result[Ty, Diagnostic]
     key = Luma::Ty.name(t)
     if st.enum_names.has(key)
       Ok(t)
-    elsif st.enums.len() + 1 > max_instances()
-      Err(diag("LUMA-T022", "monomorphization limit exceeded: more than #{max_instances()} generic instances (polymorphic recursion?) while expanding 'Option'", s))
+    elsif generic_count(st.enums) + 1 > max_instances()
+      Err(diag("LUMA-T022", "monomorphization limit exceeded: more than #{max_instances()} generic instances (polymorphic recursion?) while expanding '#{template}'", s))
     else
       st.enums.push(t)
       st.enum_names.set(key, true)
@@ -153,42 +201,219 @@ module Luma::TypeChecker
     end
   end
 
+  def instantiate_option(st: TcState, element: Ty, s: Span): Result[Ty, Diagnostic]
+    instantiate_generic(st, TyOption(element), "Option", s)
+  end
+
+  def instantiate_result(st: TcState, ok: Ty, err: Ty, s: Span): Result[Ty, Diagnostic]
+    instantiate_generic(st, TyResult(ok, err), "Result", s)
+  end
+
+  # ジェネリックでないユーザーの列挙型 `name` を、まだ無ければ列挙型表に足して変種を解決する(C0 の instantiate_plain_enums。名前を先に登録するので、
+  # 自分自身・先に登録した型への参照は解決できる)。変種の payload の型は、この時点で解決する(その中の Option[T] などはここで作られる)。
+  def instantiate_user_enum(st: TcState, name: String, s: Span): Result[Ty, Diagnostic]
+    t = TyEnum(name)
+    if st.enum_names.has(name)
+      return Ok(t)
+    end
+    st.enums.push(t)
+    st.enum_names.set(name, true)
+    nodes = case st.decls.enum_nodes.get(name)
+    in Some(ns)
+      ns
+    in None
+      none: Array[Node] = []
+      none
+    end
+    variants: Array[VariantInfo] = []
+    i = 0
+    while i < nodes.len()
+      case nodes[i]
+      in NVariantDecl(vname, type_nodes, _)
+        types: Array[Ty] = []
+        k = 0
+        while k < type_nodes.len()
+          types.push(try(resolve_type(st, type_nodes[k])))
+          k = k + 1
+        end
+        variants.push(VariantInfo.new(name: vname, types: types))
+      else
+        ()
+      end
+      i = i + 1
+    end
+    st.decls.enums.set(name, variants)
+    Ok(t)
+  end
+
   # --- プログラム全体 ---
 
-  # 構文が正しく、範囲内(subset.lm)で、修飾名の呼出しを含まない(resolver.lm)プログラムを検査する。
+  # 構文が正しく、範囲内(subset.lm)で、修飾名の呼出しを含まない(resolver.lm)プログラムを検査する。main の検査(T012)は、警告を出した後に
+  # check_entry が行う(C0 は型検査の後に警告を出し、その後 Entry.find_main)。
   def check_program(program: Node): Result[TProgram, Diagnostic]
     items = Luma::AstAccess.items(program)
-    enums: Array[Ty] = []
-    enum_names = Map[String, Bool]()
     if Luma::AstAccess.all_defs(items)
-      syms = try(collect_signatures(items))
-      roots = try(check_bodies(syms, enums, enum_names, items))
-      try(find_main(program, items))
-      Ok(TProgram.new(syms: syms, roots: roots, enums: enums))
+      st = root_state(Luma::Symbols.empty())
+      try(collect_declarations(st, items))
+      syms = try(collect_signatures(st, items))
+      roots = try(check_bodies(syms, st, items))
+      Ok(TProgram.new(syms: syms, roots: roots, enums: st.enums, decls: st.decls, warnings: st.warnings))
     else
       syms = Luma::Symbols.empty()
-      st = new_state(syms, enums, enum_names, None)
-      t = try(check_expr(st, items[0]))
+      st = root_state(syms)
+      t = try(check_expr(st, items[0], None))
       single: Array[Typed] = [t]
-      Ok(TProgram.new(syms: syms, roots: single, enums: enums))
+      Ok(TProgram.new(syms: syms, roots: single, enums: st.enums, decls: st.decls, warnings: st.warnings))
     end
   end
 
-  # コンストラクタ名の関数は T005(C0 の collect_declarations)。続けて、定義順に署名を集める(C0 の collect_signatures):
-  # 組込み関数・先に定義された関数・`Map` と同名なら T005、仮引数の型(順に)・戻り型の名前が未定義なら T002。
-  def collect_signatures(items: Array[Node]): Result[SymbolTable, Diagnostic]
+  # 定義だけのプログラムなら main の規則(C0 の Entry.find_main)。式モードは検査しない。
+  def check_entry(program: Node): Result[Unit, Diagnostic]
+    items = Luma::AstAccess.items(program)
+    if Luma::AstAccess.all_defs(items)
+      find_main(program, items)
+    else
+      Ok(())
+    end
+  end
+
+  # --- 型の宣言(C0 の collect_declarations。typecheck/enums.rb・structs.rb・generics.rb) ---
+
+  def reserved_type_names: Array[String]
+    ["Int", "Bool", "Unit", "String", "Bytes", "Never", "Array", "Map", "Fn", "Option", "Result"]
+  end
+
+  # 型の宣言を、列挙型の名前とコンストラクタ → 構造体の名前 → ユーザーの列挙型の具体化 → 構造体のフィールドの順に集める(互いに前方参照できる)。
+  # 続けて、関数名がコンストラクタ名と衝突しないこと(T005)。
+  def collect_declarations(st: TcState, items: Array[Node]): Result[Unit, Diagnostic]
+    try(register_enums(st, items))
+    try(register_structs(st, items))
+    i = 0
+    while i < st.decls.enum_names.len()
+      try(instantiate_user_enum(st, st.decls.enum_names[i], Luma::Span.make(0, 0, 0)))
+      i = i + 1
+    end
+    try(resolve_struct_fields(st, items))
     i = 0
     while i < items.len()
       case Luma::AstAccess.def_view(items[i])
       in Some(d)
-        if Luma::Symbols.is_constructor(d.name)
-          return Err(diag("LUMA-T005", "'#{d.name}' is a constructor name and cannot name a variable or function", d.span))
-        end
+        try(reject_constructor(st, d.name, d.span))
       in None
         ()
       end
       i = i + 1
     end
+    Ok(())
+  end
+
+  def struct_names_of(items: Array[Node]): Array[String]
+    names: Array[String] = []
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NStructDef(name, _, _)
+        names.push(name)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    names
+  end
+
+  # 宣言順に、列挙型の名前(予約名・構造体・先に宣言した列挙型と重複すると T005)と、そのコンストラクタ(重複すると T005。prelude の
+  # Some・None・Ok・Err も含む)を登録する(C0 の register_templates)。ジェネリックな列挙型は範囲外(subset.lm)。
+  def register_enums(st: TcState, items: Array[Node]): Result[Unit, Diagnostic]
+    taken = struct_names_of(items)
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NEnumDef(name, _, variants, s)
+        if Luma::Str.contains(reserved_type_names(), name) || Luma::Str.contains(taken, name)
+          return Err(diag("LUMA-T005", "enum '#{name}' is already defined or is a built-in type name", s))
+        end
+        taken.push(name)
+        st.decls.enum_names.push(name)
+        st.decls.enum_nodes.set(name, variants)
+        try(register_constructors(st, name, variants))
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def register_constructors(st: TcState, owner: String, variants: Array[Node]): Result[Unit, Diagnostic]
+    k = 0
+    while k < variants.len()
+      case variants[k]
+      in NVariantDecl(vname, _, vs)
+        if st.decls.ctors.has(vname)
+          return Err(diag("LUMA-T005", "constructor '#{vname}' is already defined", vs))
+        end
+        st.decls.ctors.set(vname, CtorRef.new(owner: owner, index: k))
+      else
+        ()
+      end
+      k = k + 1
+    end
+    Ok(())
+  end
+
+  # 構造体の名前を宣言順に登録する(予約名・重複は T005)。フィールドの型は、あとで解決する。
+  def register_structs(st: TcState, items: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NStructDef(name, _, s)
+        if Luma::Str.contains(reserved_type_names(), name) || st.decls.structs.has(name)
+          return Err(diag("LUMA-T005", "struct '#{name}' is already defined or is a built-in type name", s))
+        end
+        st.decls.structs.set(name, Luma::Decls.empty_fields())
+        st.decls.struct_names.push(name)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # フィールドを宣言順に解決する。同名のフィールドと、予約名 `new` は T013(型の解決より先)。
+  def resolve_struct_fields(st: TcState, items: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NStructDef(name, fields, _)
+        fs = Luma::Decls.empty_fields()
+        k = 0
+        while k < fields.len()
+          case fields[k]
+          in NFieldDecl(fname, type_node, fs_span)
+            if Luma::Decls.field_index(fs, fname) >= 0 || Luma::Str.same(fname, "new")
+              return Err(diag("LUMA-T013", "field '#{fname}' is duplicated or reserved in struct '#{name}'", fs_span))
+            end
+            t = try(resolve_type(st, type_node))
+            fs.push(FieldInfo.new(name: fname, ty: t))
+          else
+            ()
+          end
+          k = k + 1
+        end
+        st.decls.structs.set(name, fs)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # 定義順に署名を集める(C0 の collect_signatures): 組込み関数・先に定義された関数・`Map` と同名なら T005、仮引数の型(順に)・戻り型の名前が
+  # 未定義なら T002。
+  def collect_signatures(st: TcState, items: Array[Node]): Result[SymbolTable, Diagnostic]
     syms = Luma::Symbols.empty()
     i = 0
     while i < items.len()
@@ -197,8 +422,8 @@ module Luma::TypeChecker
         if Luma::Symbols.taken(syms, d.name)
           return Err(diag("LUMA-T005", "function '#{d.name}' is already defined or is a built-in type name", d.span))
         end
-        params = try(resolve_params(d.params))
-        ret = try(resolve_type(d.return_type))
+        params = try(resolve_params(st, d.params))
+        ret = try(resolve_type(st, d.return_type))
         Luma::Symbols.add(syms, FnSig.new(name: d.name, params: params, ret: ret))
       in None
         ()
@@ -208,13 +433,13 @@ module Luma::TypeChecker
     Ok(syms)
   end
 
-  def resolve_params(params: Array[Node]): Result[Array[Ty], Diagnostic]
+  def resolve_params(st: TcState, params: Array[Node]): Result[Array[Ty], Diagnostic]
     out: Array[Ty] = []
     i = 0
     while i < params.len()
       case Luma::AstAccess.param_view(params[i])
       in Some(p)
-        t = try(resolve_type(p.type))
+        t = try(resolve_type(st, p.type))
         out.push(t)
       in None
         ()
@@ -224,23 +449,30 @@ module Luma::TypeChecker
     Ok(out)
   end
 
-  # 型注釈。C0 の resolve_type: `Array[T]`(型引数はちょうど1個)・`Map[K, V]`(2個。キーは Int・String・Bool)・String・Bytes・
-  # Int・Bool・Unit。型引数を持つ他の名前は T024、未定義の名前は T002。Option・Result・関数型は subset.lm が先に拒否する。
-  def resolve_type(node: Node): Result[Ty, Diagnostic]
+  # 型注釈。C0 の resolve_type: `Array[T]`(型引数はちょうど1個)・`Map[K, V]`(2個。キーは Int・String・Bool)・Option[T]・Result[T, E]・ユーザーの
+  # 列挙型(型引数なし)・構造体・String・Bytes・Int・Bool・Unit。型引数の個数が合わない列挙型は T024、型引数を持つ他の名前も T024、未定義の名前は T002。
+  # 関数型は subset.lm が先に拒否する。
+  def resolve_type(st: TcState, node: Node): Result[Ty, Diagnostic]
     case node
     in NTypeRef(name, args, s)
       if Luma::Str.same(name, "Array")
-        resolve_array_type(name, args, s)
+        resolve_array_type(st, name, args, s)
       elsif Luma::Str.same(name, "Map")
-        resolve_map_type(args, s)
+        resolve_map_type(st, args, s)
+      elsif Luma::Str.same(name, "Option") || Luma::Str.same(name, "Result") || st.decls.enum_nodes.has(name)
+        resolve_applied(st, name, args, s)
       elsif args.len() > 0
-        resolve_array_type(name, args, s)
+        resolve_array_type(st, name, args, s)
       else
         case Luma::Ty.of_name(name)
         in Some(t)
           Ok(t)
         in None
-          Err(diag("LUMA-T002", "undefined type '#{name}'", s))
+          if st.decls.structs.has(name)
+            Ok(TyStruct(name))
+          else
+            Err(diag("LUMA-T002", "undefined type '#{name}'", s))
+          end
         end
       end
     else
@@ -248,28 +480,52 @@ module Luma::TypeChecker
     end
   end
 
+  # ジェネリックな雛形(Option・Result)とユーザーの列挙型への型適用(C0 の resolve_applied)。個数が合わなければ T024、合えば型引数を左から
+  # 解決して単相化する。
+  def resolve_applied(st: TcState, name: String, args: Array[Node], s: Span): Result[Ty, Diagnostic]
+    wanted = 0
+    if Luma::Str.same(name, "Option")
+      wanted = 1
+    elsif Luma::Str.same(name, "Result")
+      wanted = 2
+    end
+    if args.len() != wanted
+      return Err(diag("LUMA-T024", "type '#{name}' takes #{wanted} type argument(s), got #{args.len()}", s))
+    end
+    if Luma::Str.same(name, "Option")
+      e = try(resolve_type(st, args[0]))
+      instantiate_option(st, e, s)
+    elsif Luma::Str.same(name, "Result")
+      a = try(resolve_type(st, args[0]))
+      e = try(resolve_type(st, args[1]))
+      instantiate_result(st, a, e, s)
+    else
+      instantiate_user_enum(st, name, s)
+    end
+  end
+
   # `Array` ちょうど1個の型引数だけ。他の名前に型引数が付いた場合(`String[Int]`)も、C0 は同じ T024 の文面(名前だけ違う)。
-  def resolve_array_type(name: String, args: Array[Node], s: Span): Result[Ty, Diagnostic]
+  def resolve_array_type(st: TcState, name: String, args: Array[Node], s: Span): Result[Ty, Diagnostic]
     if Luma::Str.same(name, "Array") == false || args.len() != 1
       Err(diag("LUMA-T024", "type '#{name}' does not take #{args.len()} type argument(s); only Array[T] takes exactly one", s))
     else
-      e = try(resolve_type(args[0]))
+      e = try(resolve_type(st, args[0]))
       Ok(TyArray(e))
     end
   end
 
-  def resolve_map_type(args: Array[Node], s: Span): Result[Ty, Diagnostic]
+  def resolve_map_type(st: TcState, args: Array[Node], s: Span): Result[Ty, Diagnostic]
     if args.len() != 2
       Err(diag("LUMA-T024", "type 'Map' takes 2 type arguments (key and value), got #{args.len()}", s))
     else
-      resolve_map_arguments(args)
+      resolve_map_arguments(st, args)
     end
   end
 
   # キー・値の順に解決してから、キーが Int・String・Bool であることを見る(C0 の resolve_map_arguments。T069 の位置はキーの型注釈)。
-  def resolve_map_arguments(args: Array[Node]): Result[Ty, Diagnostic]
-    key = try(resolve_type(args[0]))
-    value = try(resolve_type(args[1]))
+  def resolve_map_arguments(st: TcState, args: Array[Node]): Result[Ty, Diagnostic]
+    key = try(resolve_type(st, args[0]))
+    value = try(resolve_type(st, args[1]))
     if Luma::Ty.is_map_key(key)
       Ok(TyMap(key, value))
     else
@@ -277,13 +533,13 @@ module Luma::TypeChecker
     end
   end
 
-  def check_bodies(syms: SymbolTable, enums: Array[Ty], enum_names: Map[String, Bool], items: Array[Node]): Result[Array[Typed], Diagnostic]
+  def check_bodies(syms: SymbolTable, shared: TcState, items: Array[Node]): Result[Array[Typed], Diagnostic]
     out: Array[Typed] = []
     i = 0
     while i < items.len()
       case Luma::AstAccess.def_view(items[i])
       in Some(d)
-        t = try(check_def(syms, enums, enum_names, items[i], d))
+        t = try(check_def(syms, shared, items[i], d))
         out.push(t)
       in None
         ()
@@ -293,14 +549,14 @@ module Luma::TypeChecker
     Ok(out)
   end
 
-  def check_def(syms: SymbolTable, enums: Array[Ty], enum_names: Map[String, Bool], node: Node, d: DefView): Result[Typed, Diagnostic]
+  def check_def(syms: SymbolTable, shared: TcState, node: Node, d: DefView): Result[Typed, Diagnostic]
     sig = case Luma::Symbols.find(syms, d.name)
     in Some(s)
       s
     in None
       return Err(diag("C1-INTERNAL", "signature of '#{d.name}' is missing", d.span))
     end
-    st = new_state(syms, enums, enum_names, Some(sig.ret))
+    st = new_state(syms, shared, Some(sig.ret))
     i = 0
     while i < d.params.len()
       case Luma::AstAccess.param_view(d.params[i])
@@ -308,16 +564,14 @@ module Luma::TypeChecker
         if st.vars.has(p.name)
           return Err(diag("LUMA-T005", "parameter '#{p.name}' is already declared", p.span))
         end
-        if Luma::Symbols.is_constructor(p.name)
-          return Err(diag("LUMA-T005", "'#{p.name}' is a constructor name and cannot name a variable or function", p.span))
-        end
+        try(reject_constructor(st, p.name, p.span))
         bind(st, p.name, sig.params[i])
       in None
         ()
       end
       i = i + 1
     end
-    body = try(check_expr(st, d.body))
+    body = try(check_expr(st, d.body, Some(sig.ret)))
     if Luma::Ty.compatible(body.ty, sig.ret)
       kids: Array[Typed] = [body]
       Ok(mk(node, sig.ret, kids))
@@ -340,8 +594,8 @@ module Luma::TypeChecker
     end
   end
 
-  # main の規則(C0 の Entry.find_main、T012): 無い・引数がある・戻り型が Int か Unit(か Result[Unit, Error])でない。
-  # 型パラメータを持つ main は subset.lm が先に範囲外にする。Result の戻り型も範囲外。
+  # main の規則(C0 の Entry.find_main、T012): 無い・引数がある・戻り型が Int・Unit・Result[Unit, Error] でない。
+  # 型パラメータを持つ main は subset.lm が先に範囲外にする。
   def find_main(program: Node, items: Array[Node]): Result[Unit, Diagnostic]
     found: Option[DefView] = None
     i = 0
@@ -374,16 +628,34 @@ module Luma::TypeChecker
     end
   end
 
+  # `Int`・`Unit`・`Result[Unit, Error]`(引数の型の名前が Unit と Error)。型注釈の名前だけを見る(C0 の Entry.main_return_type)。
   def check_main_return(node: Node): Result[Unit, Diagnostic]
     case node
-    in NTypeRef(name, _, s)
-      if Luma::Str.same(name, "Int") || Luma::Str.same(name, "Unit")
+    in NTypeRef(name, args, s)
+      if Luma::Str.same(name, "Int") || Luma::Str.same(name, "Unit") || is_result_unit_error(name, args)
         Ok(())
       else
         Err(diag("LUMA-T012", "'main' must return Int, Unit or Result[Unit, Error], got #{name}", s))
       end
     else
       Err(diag("C1-INTERNAL", "unexpected main return type", sp(node)))
+    end
+  end
+
+  def is_result_unit_error(name: String, args: Array[Node]): Bool
+    if Luma::Str.same(name, "Result") && args.len() == 2
+      Luma::Str.same(type_ref_name(args[0]), "Unit") && Luma::Str.same(type_ref_name(args[1]), "Error")
+    else
+      false
+    end
+  end
+
+  def type_ref_name(n: Node): String
+    case n
+    in NTypeRef(name, _, _)
+      name
+    else
+      ""
     end
   end
 
@@ -397,7 +669,9 @@ module Luma::TypeChecker
     end
   end
 
-  def check_expr(st: TcState, node: Node): Result[Typed, Diagnostic]
+  # expected は、その位置で期待される型(宣言・引数・戻り型・フィールドの型など)か、無ければ None。引数のない `None` など、式だけでは型が
+  # 決まらないコンストラクタが使う(C0 の check_expr(node, expected)。ADR 0019)。
+  def check_expr(st: TcState, node: Node, expected: Option[Ty]): Result[Typed, Diagnostic]
     case node
     in NInt(_, _)
       Ok(leaf(node, TyInt))
@@ -410,40 +684,51 @@ module Luma::TypeChecker
     in NInterp(parts, _)
       check_interpolation(st, node, parts)
     in NVar(name, s)
-      check_var(st, node, name, s)
+      check_var(st, node, name, s, expected)
     in NUnary(_, operand, _)
-      t = try(check_expr(st, operand))
+      t = try(check_expr(st, operand, None))
       try(expect(t, TyInt, "operand of unary operator"))
       kids: Array[Typed] = [t]
       Ok(mk(node, TyInt, kids))
     in NBinary(op, l, r, _)
       check_binary(st, node, op, l, r)
     in NCall(name, type_args, args, _, s)
-      check_call(st, node, name, type_args, args, s)
+      check_call(st, node, name, type_args, args, s, expected)
     in NAssign(name, value, s)
       check_assign(st, node, name, value, s)
     in NDeclare(name, annotation, value, s)
       check_declare(st, node, name, annotation, value, s)
     in NIf(condition, then_branch, else_branch, s)
-      check_if(st, node, condition, then_branch, else_branch, s)
+      check_if(st, node, condition, then_branch, else_branch, s, expected)
     in NWhile(condition, body, _)
       check_while(st, node, condition, body)
     in NReturn(value, s)
       check_return(st, node, value, s)
     in NBlock(statements, _)
-      check_block(st, node, statements)
+      check_block(st, node, statements, expected)
     in NArrayLit(elements, s)
-      check_array_literal(st, node, elements, s)
+      check_array_literal(st, node, elements, s, expected)
     in NIndex(object, index, _)
       check_index(st, node, object, index)
     in NMethodCall(object, name, args, _, s)
       check_method_call(st, node, object, name, args, s)
+    in NStructNew(name, inits, s)
+      check_struct_new(st, node, name, inits, s)
+    in NFieldGet(object, name, s)
+      check_field_get(st, node, object, name, s)
+    in NCase(subject, arms, s)
+      check_case(st, node, subject, arms, s, expected)
+    in NTry(operand, s)
+      check_try(st, node, operand, s)
     else
       Err(diag("C1-INTERNAL", "unexpected node (outside of the supported subset)", sp(node)))
     end
   end
 
-  def check_var(st: TcState, node: Node, name: String, s: Span): Result[Typed, Diagnostic]
+  def check_var(st: TcState, node: Node, name: String, s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    if Luma::Decls.is_ctor(st.decls, name)
+      return check_ctor_var(st, node, name, s, expected)
+    end
     case st.vars.get(name)
     in None
       Err(diag("LUMA-T002", "undefined variable '#{name}'", s))
@@ -461,7 +746,7 @@ module Luma::TypeChecker
     kids: Array[Typed] = []
     i = 0
     while i < parts.len()
-      t = try(check_expr(st, parts[i]))
+      t = try(check_expr(st, parts[i], None))
       if is_displayable(t.ty) == false
         return Err(diag("LUMA-T001", "interpolated value must be Int, Bool, Unit or String, got #{tname(t)}", sp(parts[i])))
       end
@@ -531,9 +816,9 @@ module Luma::TypeChecker
     elsif is_equality(op)
       check_equality(st, node, l, r)
     else
-      lt = try(check_expr(st, l))
+      lt = try(check_expr(st, l, None))
       try(expect(lt, TyInt, "left operand"))
-      rt = try(check_expr(st, r))
+      rt = try(check_expr(st, r, None))
       try(expect(rt, TyInt, "right operand"))
       kids: Array[Typed] = [lt, rt]
       if is_ordering(op)
@@ -546,10 +831,10 @@ module Luma::TypeChecker
 
   # 右辺は条件つきで評価される(短絡)ので、右辺の中の代入は、後ろへ持ち越さない(左辺の後の Flow に戻す)。
   def check_logical(st: TcState, node: Node, l: Node, r: Node): Result[Typed, Diagnostic]
-    lt = try(check_expr(st, l))
+    lt = try(check_expr(st, l, None))
     try(expect(lt, TyBool, "left operand"))
     after_left = flow_get(st)
-    rt = try(check_expr(st, r))
+    rt = try(check_expr(st, r, None))
     try(expect(rt, TyBool, "right operand"))
     flow_set(st, after_left)
     kids: Array[Typed] = [lt, rt]
@@ -558,8 +843,8 @@ module Luma::TypeChecker
 
   # 両辺を先に検査してから、左辺は Int か Bool、右辺は左辺と同じ型であることを見る(C0 の check_equality)。
   def check_equality(st: TcState, node: Node, l: Node, r: Node): Result[Typed, Diagnostic]
-    lt = try(check_expr(st, l))
-    rt = try(check_expr(st, r))
+    lt = try(check_expr(st, l, None))
+    rt = try(check_expr(st, r, None))
     case lt.ty
     in TyInt
       ()
@@ -576,9 +861,12 @@ module Luma::TypeChecker
 
   # 呼出し。`Map[K, V]()`(空の Map の作り方。ADR 0061)・組込み関数・利用者の関数。型引数つきの呼出しは `Map` だけが範囲内
   # (ジェネリック関数は範囲外。subset.lm が先に拒否する)。
-  def check_call(st: TcState, node: Node, name: String, type_args: Array[Node], args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_call(st: TcState, node: Node, name: String, type_args: Array[Node], args: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    if Luma::Decls.is_ctor(st.decls, name)
+      return check_ctor_call(st, node, name, args, s, expected)
+    end
     if Luma::Str.same(name, "Map")
-      return check_map_new(node, type_args, args, s)
+      return check_map_new(st, node, type_args, args, s)
     end
     sig = case Luma::Symbols.find(st.syms, name)
     in Some(x)
@@ -592,13 +880,14 @@ module Luma::TypeChecker
     kids: Array[Typed] = []
     i = 0
     while i < args.len()
-      t = try(check_expr(st, args[i]))
+      t = try(check_expr(st, args[i], Some(sig.params[i])))
       try(expect(t, sig.params[i], "argument"))
       kids.push(t)
       i = i + 1
     end
-    # 組込み string_from_utf8 の Option[String] は、引数の検査の後で単相化する(C0 の call_result_type)。
-    if Luma::Ty.is_option(sig.ret)
+    # 組込み string_from_utf8 の Option[String] は、引数の検査の後で単相化する(C0 の call_result_type。結果が Option[String] の関数なら、
+    # 署名の時点で作ってあるので何も起きない)。
+    if Luma::Ty.same(sig.ret, TyOption(TyString))
       result = try(instantiate_option(st, TyString, s))
       Ok(mk(node, result, kids))
     else
@@ -607,19 +896,19 @@ module Luma::TypeChecker
   end
 
   # `Map[K, V]()`: 型引数はちょうど2個(T024)、引数なし(T009)。キーは Int・String・Bool(T069)。
-  def check_map_new(node: Node, type_args: Array[Node], args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_map_new(st: TcState, node: Node, type_args: Array[Node], args: Array[Node], s: Span): Result[Typed, Diagnostic]
     if type_args.len() != 2
       return Err(diag("LUMA-T024", "'Map' takes 2 type arguments (key and value); write Map[K, V](), got #{type_args.len()}", s))
     end
     if args.len() > 0
       return Err(diag("LUMA-T009", "Map[K, V]() takes no arguments, got #{args.len()}", s))
     end
-    t = try(resolve_map_arguments(type_args))
+    t = try(resolve_map_arguments(st, type_args))
     Ok(leaf(node, t))
   end
 
-  def reject_constructor(name: String, s: Span): Result[Unit, Diagnostic]
-    if Luma::Symbols.is_constructor(name)
+  def reject_constructor(st: TcState, name: String, s: Span): Result[Unit, Diagnostic]
+    if Luma::Decls.is_ctor(st.decls, name)
       Err(diag("LUMA-T005", "'#{name}' is a constructor name and cannot name a variable or function", s))
     else
       Ok(())
@@ -628,8 +917,8 @@ module Luma::TypeChecker
 
   # 右辺の型が Never(return で終わる)なら Unit として束縛する。既に別の型で束縛されていれば T004。
   def check_assign(st: TcState, node: Node, name: String, value: Node, s: Span): Result[Typed, Diagnostic]
-    try(reject_constructor(name, s))
-    vt = try(check_expr(st, value))
+    try(reject_constructor(st, name, s))
+    vt = try(check_expr(st, value, st.vars.get(name)))
     t = case vt.ty
     in TyNever
       TyUnit
@@ -650,8 +939,8 @@ module Luma::TypeChecker
   end
 
   def check_declare(st: TcState, node: Node, name: String, annotation: Node, value: Node, s: Span): Result[Typed, Diagnostic]
-    try(reject_constructor(name, s))
-    declared = try(resolve_type(annotation))
+    try(reject_constructor(st, name, s))
+    declared = try(resolve_type(st, annotation))
     if st.vars.has(name)
       return Err(diag("LUMA-T005", "'#{name}' is already declared in this scope", s))
     end
@@ -673,16 +962,16 @@ module Luma::TypeChecker
           Err(diag("LUMA-T001", "an empty array cannot initialize a value of type #{Luma::Ty.name(declared)}", s))
         end
       else
-        check_expr(st, value)
+        check_expr(st, value, Some(declared))
       end
     else
-      check_expr(st, value)
+      check_expr(st, value, Some(declared))
     end
   end
 
   # 条件は Bool(return で終わる Never も通る)。診断の位置は条件の式。
   def check_condition(st: TcState, keyword: String, condition: Node): Result[Typed, Diagnostic]
-    t = try(check_expr(st, condition))
+    t = try(check_expr(st, condition, None))
     if Luma::Ty.compatible(t.ty, TyBool)
       Ok(t)
     else
@@ -690,17 +979,17 @@ module Luma::TypeChecker
     end
   end
 
-  def check_if(st: TcState, node: Node, condition: Node, then_branch: Node, else_branch: Option[Node], s: Span): Result[Typed, Diagnostic]
+  def check_if(st: TcState, node: Node, condition: Node, then_branch: Node, else_branch: Option[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
     cond = try(check_condition(st, "if", condition))
     entry = flow_get(st)
-    then_t = try(check_expr(st, then_branch))
+    then_t = try(check_expr(st, then_branch, expected))
     then_flow = flow_get(st)
     else_t: Option[Typed] = None
     else_flow = entry
     case else_branch
     in Some(e)
       flow_set(st, entry)
-      et = try(check_expr(st, e))
+      et = try(check_expr(st, e, expected))
       else_t = Some(et)
       else_flow = flow_get(st)
     in None
@@ -744,7 +1033,7 @@ module Luma::TypeChecker
   def check_while(st: TcState, node: Node, condition: Node, body: Node): Result[Typed, Diagnostic]
     cond = try(check_condition(st, "while", condition))
     entry = flow_get(st)
-    b = try(check_expr(st, body))
+    b = try(check_expr(st, body, None))
     flow_set(st, entry)
     kids: Array[Typed] = [cond, b]
     Ok(mk(node, TyUnit, kids))
@@ -760,7 +1049,7 @@ module Luma::TypeChecker
       kids: Array[Typed] = []
       case value
       in Some(v)
-        vt = try(check_expr(st, v))
+        vt = try(check_expr(st, v, Some(rt)))
         actual = vt.ty
         place = sp(v)
         kids.push(vt)
@@ -775,36 +1064,63 @@ module Luma::TypeChecker
     end
   end
 
-  # 最後の文の型がブロックの型。空のブロックは Unit。
-  def check_block(st: TcState, node: Node, statements: Array[Node]): Result[Typed, Diagnostic]
+  # 最後の文の型がブロックの型。空のブロックは Unit。期待される型を受けるのは、最後の文だけ(C0 の check_block)。全文の検査の後で、文として使う
+  # case(末尾以外)が Unit(か Never)の腕だけであること(T008)を見る(C0 の check_statement_cases)。
+  def check_block(st: TcState, node: Node, statements: Array[Node], expected: Option[Ty]): Result[Typed, Diagnostic]
     last = TyUnit
     kids: Array[Typed] = []
     i = 0
     while i < statements.len()
-      t = try(check_expr(st, statements[i]))
+      hint: Option[Ty] = None
+      if i == statements.len() - 1
+        hint = expected
+      end
+      t = try(check_expr(st, statements[i], hint))
       last = t.ty
       kids.push(t)
       i = i + 1
     end
+    try(check_statement_cases(statements, kids))
     Ok(mk(node, last, kids))
+  end
+
+  def check_statement_cases(statements: Array[Node], kids: Array[Typed]): Result[Unit, Diagnostic]
+    i = 0
+    while i < statements.len() - 1
+      case statements[i]
+      in NCase(_, _, s)
+        case kids[i].ty
+        in TyUnit
+          ()
+        in TyNever
+          ()
+        else
+          return Err(diag("LUMA-T008", "a 'case' used as a statement must have Unit arms, got #{tname(kids[i])}", s))
+        end
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
   end
 
   # --- 配列(C0 の typecheck/arrays.rb。ADR 0016 第1節・0017・0059) ---
 
   # 要素は1個以上。最初の要素の型が配列の要素型で、残りは同じ型(Never の最初の要素は値が無いので T001)。空の `[]` は宣言の初期値だけ
   # (check_initial_value)で、ここに来たら要素型が決まらない(T025)。
-  def check_array_literal(st: TcState, node: Node, elements: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_array_literal(st: TcState, node: Node, elements: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
     if elements.len() == 0
       return Err(diag("LUMA-T025", "cannot infer the element type of an empty array; declare it, e.g. `xs: Array[Int] = []`", s))
     end
-    first = try(check_expr(st, elements[0]))
+    first = try(check_expr(st, elements[0], element_hint(expected)))
     if Luma::Ty.same(first.ty, TyNever)
       return Err(diag("LUMA-T001", "array element has no value", sp(first.node)))
     end
     kids: Array[Typed] = [first]
     i = 1
     while i < elements.len()
-      t = try(check_expr(st, elements[i]))
+      t = try(check_expr(st, elements[i], Some(first.ty)))
       try(expect(t, first.ty, "array element"))
       kids.push(t)
       i = i + 1
@@ -812,15 +1128,25 @@ module Luma::TypeChecker
     Ok(mk(node, TyArray(first.ty), kids))
   end
 
+  # 期待される型が配列型なら、その要素型(C0 の Types.element(expected))。
+  def element_hint(expected: Option[Ty]): Option[Ty]
+    case expected
+    in Some(t)
+      Luma::Ty.element(t)
+    in None
+      None
+    end
+  end
+
   def check_index(st: TcState, node: Node, object: Node, index: Node): Result[Typed, Diagnostic]
-    target = try(check_expr(st, object))
+    target = try(check_expr(st, object, None))
     element = case Luma::Ty.element(target.ty)
     in Some(e)
       e
     in None
       return Err(diag("LUMA-T001", "index needs an Array value, got #{tname(target)}", sp(object)))
     end
-    it = try(check_expr(st, index))
+    it = try(check_expr(st, index, None))
     try(expect(it, TyInt, "array index"))
     kids: Array[Typed] = [target, it]
     Ok(mk(node, element, kids))
@@ -828,7 +1154,7 @@ module Luma::TypeChecker
 
   # メソッド呼出し。対象が Map なら Map のメソッド(ADR 0061)、Array なら配列のメソッド、どちらでもなければ T001。
   def check_method_call(st: TcState, node: Node, object: Node, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
-    target = try(check_expr(st, object))
+    target = try(check_expr(st, object, None))
     case target.ty
     in TyMap(k, v)
       check_map_method(st, node, target, k, v, name, args, s)
@@ -889,7 +1215,7 @@ module Luma::TypeChecker
     kids: Array[Typed] = [target]
     i = 0
     while i < args.len()
-      t = try(check_expr(st, args[i]))
+      t = try(check_expr(st, args[i], Some(params[i])))
       try(expect(t, params[i], "argument of '#{name}'"))
       kids.push(t)
       i = i + 1
@@ -932,5 +1258,635 @@ module Luma::TypeChecker
     end
     kids = try(check_method_args(st, target, name, params, args))
     Ok(mk(node, result, kids))
+  end
+
+  # --- コンストラクタ(C0 の typecheck/enums.rb・inference.rb。ADR 0016・0018・0019) ---
+
+  def ctor_ref(st: TcState, name: String): Result[CtorRef, Diagnostic]
+    case st.decls.ctors.get(name)
+    in Some(r)
+      Ok(r)
+    in None
+      Err(diag("C1-INTERNAL", "constructor '#{name}' is missing", Luma::Span.make(0, 0, 0)))
+    end
+  end
+
+  # コンストラクタの引数の個数(C0 の CtorDecl#type_refs.length)。Some・Ok・Err は1個、None は0個。ユーザーの列挙型は payload の個数。
+  def ctor_arity(st: TcState, ref: CtorRef): Int
+    if Luma::Str.same(ref.owner, "Option")
+      if ref.index == 0
+        1
+      else
+        0
+      end
+    elsif Luma::Str.same(ref.owner, "Result")
+      1
+    else
+      case st.decls.enums.get(ref.owner)
+      in Some(vs)
+        vs[ref.index].types.len()
+      in None
+        0
+      end
+    end
+  end
+
+  # 括弧のない `Name`。引数を取るコンストラクタなら T009(`Name(...)` と書く)。
+  def check_ctor_var(st: TcState, node: Node, name: String, s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    ref = try(ctor_ref(st, name))
+    n = ctor_arity(st, ref)
+    if n > 0
+      return Err(diag("LUMA-T009", "constructor '#{name}' takes #{n} argument(s); write #{name}(...)", s))
+    end
+    no_args: Array[Node] = []
+    check_ctor_args(st, node, name, ref, no_args, s, expected)
+  end
+
+  def check_ctor_call(st: TcState, node: Node, name: String, args: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    ref = try(ctor_ref(st, name))
+    n = ctor_arity(st, ref)
+    if args.len() != n
+      return Err(diag("LUMA-T009", "constructor '#{name}' takes #{n} argument(s), got #{args.len()}", s))
+    end
+    check_ctor_args(st, node, name, ref, args, s, expected)
+  end
+
+  # ジェネリックな雛形の型パラメータの名前(診断の文言)。
+  def template_params(owner: String): Array[String]
+    if Luma::Str.same(owner, "Option")
+      ["T"]
+    else
+      ["T", "E"]
+    end
+  end
+
+  # コンストラクタの payload が使う型パラメータの添字(Some・Ok は 0、Err は 1)。payload の無い None は -1。
+  def payload_param(ref: CtorRef): Int
+    if Luma::Str.same(ref.owner, "Option")
+      if ref.index == 0
+        0
+      else
+        0 - 1
+      end
+    else
+      ref.index
+    end
+  end
+
+  # 期待される型が同じ雛形の具体的な型なら、その型引数(C0 の expected_bindings)。そうでなければ、すべて未束縛。
+  def expected_params(owner: String, expected: Option[Ty]): Array[Option[Ty]]
+    out: Array[Option[Ty]] = []
+    if Luma::Str.same(owner, "Option")
+      out.push(None)
+    else
+      out.push(None)
+      out.push(None)
+    end
+    case expected
+    in Some(t)
+      case t
+      in TyOption(e)
+        if Luma::Str.same(owner, "Option")
+          out.set(0, Some(e))
+        end
+      in TyResult(a, e)
+        if Luma::Str.same(owner, "Result")
+          out.set(0, Some(a))
+          out.set(1, Some(e))
+        end
+      else
+        ()
+      end
+    in None
+      ()
+    end
+    out
+  end
+
+  def bound_count(bs: Array[Option[Ty]]): Int
+    n = 0
+    i = 0
+    while i < bs.len()
+      case bs[i]
+      in Some(_)
+        n = n + 1
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    n
+  end
+
+  def unbound_names(owner: String, bs: Array[Option[Ty]]): String
+    names = template_params(owner)
+    text = ""
+    i = 0
+    while i < bs.len()
+      case bs[i]
+      in None
+        if Luma::Str.same(text, "")
+          text = names[i]
+        else
+          text = "#{text}, #{names[i]}"
+        end
+      in Some(_)
+        ()
+      end
+      i = i + 1
+    end
+    text
+  end
+
+  def unwrap_ty(o: Option[Ty]): Ty
+    case o
+    in Some(t)
+      t
+    in None
+      TyUnit
+    end
+  end
+
+  # 束縛した型引数から具体的な型を作って単相化する(上限の T022 は、コンストラクタの Span)。
+  def instantiate_ctor_type(st: TcState, owner: String, bs: Array[Option[Ty]], s: Span): Result[Ty, Diagnostic]
+    if Luma::Str.same(owner, "Option")
+      instantiate_option(st, unwrap_ty(bs[0]), s)
+    else
+      instantiate_result(st, unwrap_ty(bs[0]), unwrap_ty(bs[1]), s)
+    end
+  end
+
+  # C0 の check_ctor_args。型パラメータは、期待される型(同じ雛形の型のとき)か、引数の型から決める。決まらなければ T026(ADR 0019)。
+  # 期待される型から全部決まるときは、単相化してから引数を検査する。引数から決めるときは、引数を検査してから単相化する(列挙型表の順序が C0 と同じになる)。
+  def check_ctor_args(st: TcState, node: Node, name: String, ref: CtorRef, arg_nodes: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    if Luma::Str.same(ref.owner, "Option") == false && Luma::Str.same(ref.owner, "Result") == false
+      return check_plain_ctor_args(st, node, name, ref, arg_nodes)
+    end
+    bs = expected_params(ref.owner, expected)
+    p = payload_param(ref)
+    if bound_count(bs) == bs.len()
+      instance = try(instantiate_ctor_type(st, ref.owner, bs, s))
+      kids: Array[Typed] = []
+      i = 0
+      while i < arg_nodes.len()
+        want = unwrap_ty(bs[p])
+        t = try(check_expr(st, arg_nodes[i], Some(want)))
+        try(expect(t, want, "argument of #{name}"))
+        kids.push(t)
+        i = i + 1
+      end
+      Ok(mk(node, instance, kids))
+    else
+      typed: Array[Typed] = []
+      i = 0
+      while i < arg_nodes.len()
+        t = try(check_expr(st, arg_nodes[i], None))
+        if Luma::Ty.same(t.ty, TyNever) == false
+          case bs[p]
+          in None
+            bs.set(p, Some(t.ty))
+          in Some(_)
+            ()
+          end
+        end
+        typed.push(t)
+        i = i + 1
+      end
+      if bound_count(bs) != bs.len()
+        return Err(diag("LUMA-T026", "cannot infer type parameter(s) #{unbound_names(ref.owner, bs)} of #{ref.owner} for '#{name}'; give the type with a declaration or a typed position", s))
+      end
+      instance = try(instantiate_ctor_type(st, ref.owner, bs, s))
+      i = 0
+      while i < typed.len()
+        try(expect(typed[i], unwrap_ty(bs[p]), "argument of #{name}"))
+        i = i + 1
+      end
+      Ok(mk(node, instance, typed))
+    end
+  end
+
+  # ユーザーの列挙型のコンストラクタ: 型パラメータが無いので、引数を payload の型で左から検査する。
+  def check_plain_ctor_args(st: TcState, node: Node, name: String, ref: CtorRef, arg_nodes: Array[Node]): Result[Typed, Diagnostic]
+    types = case st.decls.enums.get(ref.owner)
+    in Some(vs)
+      vs[ref.index].types
+    in None
+      Luma::Decls.no_types()
+    end
+    kids: Array[Typed] = []
+    i = 0
+    while i < arg_nodes.len()
+      t = try(check_expr(st, arg_nodes[i], Some(types[i])))
+      try(expect(t, types[i], "argument of #{name}"))
+      kids.push(t)
+      i = i + 1
+    end
+    Ok(mk(node, TyEnum(ref.owner), kids))
+  end
+
+  # --- 構造体(C0 の typecheck/structs.rb。ADR 0013・0079) ---
+
+  def field_init_name(n: Node): String
+    case n
+    in NFieldInit(name, _, _)
+      name
+    else
+      ""
+    end
+  end
+
+  def field_names(fields: Array[FieldInfo]): Array[String]
+    out: Array[String] = []
+    i = 0
+    while i < fields.len()
+      out.push(fields[i].name)
+      i = i + 1
+    end
+    out
+  end
+
+  def check_struct_new(st: TcState, node: Node, name: String, inits: Array[Node], s: Span): Result[Typed, Diagnostic]
+    fields = case st.decls.structs.get(name)
+    in Some(f)
+      f
+    in None
+      return Err(diag("LUMA-T002", "undefined struct '#{name}'", s))
+    end
+    try(check_init_names(name, inits, field_names(fields), s))
+    kids: Array[Typed] = []
+    i = 0
+    while i < inits.len()
+      case inits[i]
+      in NFieldInit(iname, value, _)
+        t = fields[i].ty
+        vt = try(check_expr(st, value, Some(t)))
+        try(expect(vt, t, "field '#{iname}' of #{name}"))
+        kids.push(vt)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(mk(node, TyStruct(name), kids))
+  end
+
+  # 名前の検査は型検査より先。ソース順=評価順を保つため、宣言順での指定を要求する(ADR 0013)。
+  def check_init_names(name: String, inits: Array[Node], declared: Array[String], s: Span): Result[Unit, Diagnostic]
+    given: Array[String] = []
+    i = 0
+    while i < inits.len()
+      iname = field_init_name(inits[i])
+      if Luma::Str.contains(declared, iname) == false
+        return Err(diag("LUMA-T014", "struct '#{name}' has no field '#{iname}'", sp(inits[i])))
+      end
+      if Luma::Str.contains(given, iname)
+        return Err(diag("LUMA-T014", "field '#{iname}' is given twice", sp(inits[i])))
+      end
+      given.push(iname)
+      i = i + 1
+    end
+    missing = ""
+    i = 0
+    while i < declared.len()
+      if Luma::Str.contains(given, declared[i]) == false
+        if Luma::Str.same(missing, "")
+          missing = declared[i]
+        else
+          missing = "#{missing}, #{declared[i]}"
+        end
+      end
+      i = i + 1
+    end
+    if Luma::Str.same(missing, "") == false
+      return Err(diag("LUMA-T014", "missing field(s): #{missing}", s))
+    end
+    i = 0
+    while i < inits.len()
+      if Luma::Str.same(field_init_name(inits[i]), declared[i]) == false
+        return Err(diag("LUMA-T014", "fields must be given in declaration order (#{join_names(declared)})", sp(inits[i])))
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def join_names(names: Array[String]): String
+    text = ""
+    i = 0
+    while i < names.len()
+      if i == 0
+        text = names[i]
+      else
+        text = "#{text}, #{names[i]}"
+      end
+      i = i + 1
+    end
+    text
+  end
+
+  def check_field_get(st: TcState, node: Node, object: Node, name: String, s: Span): Result[Typed, Diagnostic]
+    obj = try(check_expr(st, object, None))
+    case obj.ty
+    in TyStruct(sname)
+      fields = case st.decls.structs.get(sname)
+      in Some(f)
+        f
+      in None
+        Luma::Decls.empty_fields()
+      end
+      idx = Luma::Decls.field_index(fields, name)
+      if idx < 0
+        Err(diag("LUMA-T015", "struct '#{sname}' has no field '#{name}'", s))
+      else
+        kids: Array[Typed] = [obj]
+        Ok(mk(node, fields[idx].ty, kids))
+      end
+    else
+      Err(diag("LUMA-T001", "field access needs a struct value, got #{tname(obj)}", sp(object)))
+    end
+  end
+
+  # --- case/in(C0 の typecheck/cases.rb・patterns.rb。ADR 0016・0018) ---
+
+  def check_case(st: TcState, node: Node, subject: Node, arms: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+    subj = try(check_expr(st, subject, None))
+    vs = case Luma::Decls.variants_of(st.decls, subj.ty)
+    in Some(v)
+      v
+    in None
+      return Err(diag("LUMA-T018", "case subject must be an enum value, got #{tname(subj)}", sp(subject)))
+    end
+    owner = case Luma::Decls.owner_of(subj.ty)
+    in Some(o)
+      o
+    in None
+      ""
+    end
+    entry = flow_get(st)
+    seen: Array[String] = []
+    bodies: Array[Typed] = []
+    joined = entry
+    first_arm = true
+    i = 0
+    while i < arms.len()
+      r = try(check_arm(st, arms[i], subj.ty, vs, owner, seen, entry, expected))
+      bodies.push(r.body)
+      if first_arm
+        joined = r.flow
+        first_arm = false
+      else
+        joined = flow_join(joined, r.flow)
+      end
+      i = i + 1
+    end
+    try(check_exhaustive(arms, vs, seen, s))
+    flow_set(st, joined)
+    ty = try(case_type(arms, bodies))
+    kids: Array[Typed] = [subj]
+    i = 0
+    while i < bodies.len()
+      kids.push(bodies[i])
+      i = i + 1
+    end
+    Ok(mk(node, ty, kids))
+  end
+
+  def arm_is_else(arm: Node): Bool
+    case arm
+    in NCaseArm(pattern, _, _)
+      case pattern
+      in None
+        true
+      in Some(_)
+        false
+      end
+    else
+      false
+    end
+  end
+
+  # else があれば網羅の代わりになる。無ければ、全コンストラクタが現れること(T016)。
+  def check_exhaustive(arms: Array[Node], vs: Array[VariantInfo], seen: Array[String], s: Span): Result[Unit, Diagnostic]
+    i = 0
+    while i < arms.len()
+      if arm_is_else(arms[i])
+        return Ok(())
+      end
+      i = i + 1
+    end
+    missing = ""
+    i = 0
+    while i < vs.len()
+      if Luma::Str.contains(seen, vs[i].name) == false
+        if Luma::Str.same(missing, "")
+          missing = vs[i].name
+        else
+          missing = "#{missing}, #{vs[i].name}"
+        end
+      end
+      i = i + 1
+    end
+    if Luma::Str.same(missing, "")
+      Ok(())
+    else
+      Err(diag("LUMA-T016", "case is not exhaustive; missing #{missing}", s))
+    end
+  end
+
+  # 各腕は case の対象を評価した直後の状態(entry)から始める。
+  def check_arm(st: TcState, arm: Node, subject_ty: Ty, vs: Array[VariantInfo], owner: String, seen: Array[String], entry: Flow, expected: Option[Ty]): Result[ArmResult, Diagnostic]
+    flow_set(st, entry)
+    case arm
+    in NCaseArm(pattern, body, arm_span)
+      case pattern
+      in None
+        warn_redundant_else(st, arm_span, subject_ty, vs, seen)
+        b = try(check_expr(st, body, expected))
+        Ok(ArmResult.new(body: b, flow: flow_get(st)))
+      in Some(p)
+        case p
+        in NPattern(pname, bindings, pspan)
+          index = try(resolve_pattern(st, pname, bindings.len(), pspan, owner, vs, seen))
+          seen.push(pname)
+          saved = try(bind_pattern(st, bindings, vs[index].types))
+          b = try(check_expr(st, body, expected))
+          restore_bindings(st, saved)
+          Ok(ArmResult.new(body: b, flow: flow_get(st)))
+        else
+          Err(diag("C1-INTERNAL", "unexpected pattern", sp(p)))
+        end
+      end
+    else
+      Err(diag("C1-INTERNAL", "unexpected case arm", sp(arm)))
+    end
+  end
+
+  def warn_redundant_else(st: TcState, arm_span: Span, subject_ty: Ty, vs: Array[VariantInfo], seen: Array[String]): Unit
+    all_seen = true
+    i = 0
+    while i < vs.len()
+      if Luma::Str.contains(seen, vs[i].name) == false
+        all_seen = false
+      end
+      i = i + 1
+    end
+    if all_seen
+      warn_at(st, "LUMA-W002", "'else' is unreachable because every constructor of #{Luma::Ty.name(subject_ty)} is already matched", arm_span)
+    end
+  end
+
+  # パターンのコンストラクタを解決して、その変種の添字を返す(C0 の resolve_pattern・pattern_ctor)。未知の名前・別の列挙型・個数違いは T018、
+  # 同じコンストラクタの2回目は T017。
+  def resolve_pattern(st: TcState, pname: String, nbind: Int, pspan: Span, owner: String, vs: Array[VariantInfo], seen: Array[String]): Result[Int, Diagnostic]
+    ref = case st.decls.ctors.get(pname)
+    in Some(r)
+      r
+    in None
+      return Err(diag("LUMA-T018", "unknown constructor '#{pname}'", pspan))
+    end
+    if Luma::Str.same(ref.owner, owner) == false
+      return Err(diag("LUMA-T018", "constructor '#{pname}' belongs to #{ref.owner}, not #{owner}", pspan))
+    end
+    if Luma::Str.contains(seen, pname)
+      return Err(diag("LUMA-T017", "unreachable arm: '#{pname}' is already matched", pspan))
+    end
+    n = vs[ref.index].types.len()
+    if nbind != n
+      return Err(diag("LUMA-T018", "constructor '#{pname}' has #{n} argument(s), the pattern names #{nbind}", pspan))
+    end
+    Ok(ref.index)
+  end
+
+  # 束縛はその腕の中だけで有効。外側の同名ローカルは腕の間だけ隠し、終わったら元の型と代入状態に戻す(C0 の with_bindings)。
+  def bind_pattern(st: TcState, bindings: Array[Node], types: Array[Ty]): Result[Array[SavedBinding], Diagnostic]
+    names: Array[String] = []
+    saved: Array[SavedBinding] = []
+    i = 0
+    while i < bindings.len()
+      case bindings[i]
+      in NBinding(bname, bspan)
+        if Luma::Str.same(bname, "_") == false
+          try(reject_constructor(st, bname, bspan))
+          if Luma::Str.contains(names, bname)
+            return Err(diag("LUMA-T005", "'#{bname}' is bound twice in this pattern", bspan))
+          end
+          if st.vars.has(bname)
+            warn_at(st, "LUMA-W001", "pattern binding '#{bname}' hides a local of the same name", bspan)
+          end
+          names.push(bname)
+          saved.push(SavedBinding.new(name: bname, old: st.vars.get(bname), had_flow: flow_live_has(flow_get(st), bname)))
+          bind(st, bname, types[i])
+        end
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(saved)
+  end
+
+  def restore_bindings(st: TcState, saved: Array[SavedBinding]): Unit
+    i = saved.len() - 1
+    while i >= 0
+      b = saved[i]
+      case b.old
+      in Some(t)
+        st.vars.set(b.name, t)
+      in None
+        st.vars.remove(b.name)
+        ()
+      end
+      if b.had_flow == false
+        flow_set(st, flow_remove(flow_get(st), b.name))
+      end
+      i = i - 1
+    end
+  end
+
+  # 到達可能で、名前が代入済みか(C0 の `@flow&.include?`。到達不能なら nil で偽)。
+  def flow_live_has(f: Flow, name: String): Bool
+    case f
+    in FlowDead
+      false
+    in FlowLive(names)
+      Luma::Str.contains(names, name)
+    end
+  end
+
+  def flow_remove(f: Flow, name: String): Flow
+    case f
+    in FlowDead
+      FlowDead
+    in FlowLive(names)
+      kept: Array[String] = []
+      i = 0
+      while i < names.len()
+        if Luma::Str.same(names[i], name) == false
+          kept.push(names[i])
+        end
+        i = i + 1
+      end
+      FlowLive(kept)
+    end
+  end
+
+  # 全腕の型を一致させる。return で終わる腕(Never)は型を縛らない(C0 の case_type)。
+  def case_type(arms: Array[Node], bodies: Array[Typed]): Result[Ty, Diagnostic]
+    first = TyNever
+    found = false
+    i = 0
+    while found == false && i < bodies.len()
+      if Luma::Ty.same(bodies[i].ty, TyNever) == false
+        first = bodies[i].ty
+        found = true
+      end
+      i = i + 1
+    end
+    if found == false
+      return Ok(TyNever)
+    end
+    i = 0
+    while i < bodies.len()
+      if Luma::Ty.same(bodies[i].ty, TyNever) == false && Luma::Ty.same(bodies[i].ty, first) == false
+        return Err(diag("LUMA-T008", "'case' arms have different types: #{Luma::Ty.name(first)} and #{tname(bodies[i])}", sp(arms[i])))
+      end
+      i = i + 1
+    end
+    Ok(first)
+  end
+
+  # --- try(C0 の typecheck/try.rb。設計書3.6、ADR 0016・0019) ---
+
+  # Result を返す関数の中だけで使え、Ok なら中身の型の値になり、Err ならその関数から返る。エラー型は完全一致が必要で、暗黙の変換はしない。
+  def check_try(st: TcState, node: Node, operand: Node, s: Span): Result[Typed, Diagnostic]
+    function_error: Option[Ty] = None
+    case st.ret
+    in Some(rt)
+      case rt
+      in TyResult(_, e)
+        function_error = Some(e)
+      else
+        ()
+      end
+    in None
+      ()
+    end
+    case function_error
+    in None
+      Err(diag("LUMA-T019", "'try' can only be used in a function that returns a Result", s))
+    in Some(fe)
+      o = try(check_expr(st, operand, None))
+      case o.ty
+      in TyResult(ok, e)
+        if Luma::Ty.same(e, fe)
+          kids: Array[Typed] = [o]
+          Ok(mk(node, ok, kids))
+        else
+          Err(diag("LUMA-T021", "'try' error type #{Luma::Ty.name(e)} does not match the function's error type #{Luma::Ty.name(fe)}", sp(operand)))
+        end
+      else
+        Err(diag("LUMA-T001", "'try' needs a Result value, got #{tname(o)}", sp(operand)))
+      end
+    end
   end
 end

@@ -210,7 +210,7 @@ module Luma::Cli
     in None
       src.path
     end
-    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit・String・Bytes・Array・Map")
+    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit・String・Bytes・Array・Map・構造体・列挙型・Option・Result・case・try")
   end
 
   def report_build_error(src: Source, e: BuildError): Int

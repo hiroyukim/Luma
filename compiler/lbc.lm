@@ -2,8 +2,8 @@
 # 決定的な出力(self_hosting.md 3節): キーの順序を固定する(format, format_version, top_locals, constants, structs, array_types, enums,
 # block_types, functions, instructions, source)。時刻・PID・乱数・絶対パスを入れない(ソースの識別は basename)。末尾に改行を1つ。
 # 整形は json.lm の Luma::Json.pretty(2空白の字下げ、空の配列は `[]`。C0 も ADR 0091 で同じ整形器 Luma::JsonWriter を使う)。
-# 任意精度の整数の定数は10進文字列(JSON の数値は double に丸める実装があるため)。構造体表・ブロック型表は常に空。配列型表・列挙型表
-# (単相化した Option[T])は、使った型を使った順に書く。Map型表 `map_types` は、Map を使うときだけ書くキー(ブロック型表の後)で、使わない
+# 任意精度の整数の定数は10進文字列(JSON の数値は double に丸める実装があるため)。ブロック型表は常に空。構造体表は宣言順、配列型表・列挙型表
+# (ユーザーの列挙型と、単相化した Option[T]・Result[T,E])は、C0 が作った順に書く(Issue #77、ADR 0100)。Map型表 `map_types` は、Map を使うときだけ書くキー(ブロック型表の後)で、使わない
 # プログラムの .lbc は変わらない(C0 の Encoder.map_type_table)。読込み(decode)はC0の `exec` の仕事で、C1 には無い。
 require "json"
 require "span"
@@ -48,33 +48,57 @@ module Luma::Lbc
     JArr(names)
   end
 
-  # 列挙型表の項目(C0 の Encoder.enum_type)。単相化した Option[T] は Some(T) と None。
-  def enum_json(t: Ty): Json
-    some: Array[JMember] = []
-    none: Array[JMember] = []
-    fields: Array[Json] = []
-    case t
-    in TyOption(e)
-      fields.push(JStr(Luma::Ty.name(e)))
-    else
-      ()
+  # 列挙型表の項目(C0 の Encoder.enum_type): 名前と、宣言順の変種(名前と payload の型の名前)。単相化した Option[T] は Some(T) と None。
+  def enum_json(e: EnumType): Json
+    variants: Array[Json] = []
+    i = 0
+    while i < e.variants.len()
+      v = e.variants[i]
+      variant: Array[JMember] = []
+      variant.push(member("name", JStr(v.name)))
+      variant.push(member("fields", type_names(v.types)))
+      variants.push(JObj(variant))
+      i = i + 1
     end
-    some.push(member("name", JStr("Some")))
-    some.push(member("fields", JArr(fields)))
-    none.push(member("name", JStr("None")))
-    none.push(member("fields", empty_list()))
-    variants: Array[Json] = [JObj(some), JObj(none)]
     members: Array[JMember] = []
-    members.push(member("name", JStr(Luma::Ty.name(t))))
+    members.push(member("name", JStr(e.name)))
     members.push(member("variants", JArr(variants)))
     JObj(members)
   end
 
-  def enums_json(types: Array[Ty]): Json
+  def enums_json(types: Array[EnumType]): Json
     out: Array[Json] = []
     i = 0
     while i < types.len()
       out.push(enum_json(types[i]))
+      i = i + 1
+    end
+    JArr(out)
+  end
+
+  # 構造体表の項目(C0 の Encoder.struct_type): 名前と、宣言順のフィールド(名前と型の名前)。
+  def struct_json(s: StructType): Json
+    fields: Array[Json] = []
+    i = 0
+    while i < s.fields.len()
+      f = s.fields[i]
+      field: Array[JMember] = []
+      field.push(member("name", JStr(f.name)))
+      field.push(member("type", JStr(Luma::Ty.name(f.ty))))
+      fields.push(JObj(field))
+      i = i + 1
+    end
+    members: Array[JMember] = []
+    members.push(member("name", JStr(s.name)))
+    members.push(member("fields", JArr(fields)))
+    JObj(members)
+  end
+
+  def structs_json(types: Array[StructType]): Json
+    out: Array[Json] = []
+    i = 0
+    while i < types.len()
+      out.push(struct_json(types[i]))
       i = i + 1
     end
     JArr(out)
@@ -105,6 +129,9 @@ module Luma::Lbc
     in OperPair(a, b)
       pair: Array[Json] = [JInt(a), JInt(b)]
       JArr(pair)
+    in OperTriple(a, b, c)
+      triple: Array[Json] = [JInt(a), JInt(b), JInt(c)]
+      JArr(triple)
     end
   end
 
@@ -152,7 +179,7 @@ module Luma::Lbc
     doc.push(member("format_version", JInt(1)))
     doc.push(member("top_locals", JInt(p.top_locals)))
     doc.push(member("constants", JArr(consts)))
-    doc.push(member("structs", empty_list()))
+    doc.push(member("structs", structs_json(p.structs)))
     doc.push(member("array_types", type_names(p.array_types)))
     doc.push(member("enums", enums_json(p.enums)))
     doc.push(member("block_types", empty_list()))

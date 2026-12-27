@@ -661,23 +661,6 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
   # その入力は test/diff_sh3_collections_inputs.rb へ移した(ここには残っていない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
-    "struct_definition" => [<<~LUMA, "struct"],
-      struct P
-        x: Int
-      end
-      def main: Int
-        1
-      end
-    LUMA
-    "enum_definition" => [<<~LUMA, "enum"],
-      enum E
-        A
-        B
-      end
-      def main: Int
-        1
-      end
-    LUMA
     "module_definition" => [<<~LUMA, "module"],
       module M
         def f: Int
@@ -710,30 +693,6 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         id[Int](1)
       end
     LUMA
-    "case_expression" => [<<~LUMA, "case"],
-      def main: Int
-        case Some(1)
-        in Some(x)
-          x
-        in None
-          0
-        end
-      end
-    LUMA
-    "constructor_call" => [<<~LUMA, "コンストラクタ"],
-      def main: Int
-        x = Some(1)
-        1
-      end
-    LUMA
-    "result_return_type" => [<<~LUMA, "Result"],
-      def f: Result[Int, Error]
-        Ok(1)
-      end
-      def main: Int
-        1
-      end
-    LUMA
     "defer_statement" => [<<~LUMA, "defer"],
       def main: Int
         defer do
@@ -758,38 +717,19 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1
       end
     LUMA
-    "result_parameter_type" => [<<~LUMA, "Result"],
-      def f(x: Result[Int, Error]): Int
+    "first_unsupported_wins" => [<<~LUMA, "組込み関数 open_resource"],
+      def main: Int
+        a = open_resource("x")
+        b = close_resource(1)
         1
       end
-      def main: Int
-        1
-      end
     LUMA
-    "main_returns_result" => [<<~LUMA, "Result"],
-      def main: Result[Unit, Error]
-        Ok(())
-      end
-    LUMA
-    "field_get" => [<<~LUMA, "フィールド参照"],
-      def main: Int
-        x = 1
-        x.foo
-      end
-    LUMA
-    "type_application" => [<<~LUMA, "型適用"],
+    "type_application" => [<<~LUMA, "型適用"]
       def f(x: Int): Int
         x
       end
       def main: Int
         f[Int](1)
-      end
-    LUMA
-    "first_unsupported_wins" => [<<~LUMA, "コンストラクタ Some"]
-      def main: Int
-        a = Some(1)
-        b = Ok(2)
-        1
       end
     LUMA
   }.freeze

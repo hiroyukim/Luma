@@ -1,8 +1,9 @@
-# 型(C0 の型の記号 :Int :Bool :Unit :String :Bytes、配列 :"Array[T]"、Map :"Map[K,V]"、単相化した Option :"Option[T]"、return で終わる
-# ブロックの内部型 :Never に対応。SH3、Issue #75・#76、ADR 0088・0093)。C0 は型を記号(文字列)で表し、名前から構造を取り出す(Types)。
-# C1 は構造を持つ列挙型にして、名前(診断の文言・.lbc の型名)は `name` で作る。名前の書式は C0 と同じ: 型引数はカンマ区切りで空白なし。
-# 構造体・列挙型・関数型・ジェネリックなユーザー型は範囲外(型の位置に現れたら subset.lm が拒否する)。`TyOption` は、Array の `pop`・Map の
-# `get`・組込み `string_from_utf8` の結果としてだけ作られる(型注釈の `Option[T]` は範囲外。Option の構築・case/in は #77)。
+# 型(C0 の型の記号 :Int :Bool :Unit :String :Bytes、配列 :"Array[T]"、Map :"Map[K,V]"、単相化した Option :"Option[T]"・Result
+# :"Result[T,E]"、構造体 :Name、列挙型 :Name、return で終わるブロックの内部型 :Never に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。
+# C0 は型を記号(文字列)で表し、名前から構造を取り出す(Types)。C1 は構造を持つ列挙型にして、名前(診断の文言・.lbc の型名)は `name` で作る。
+# 名前の書式は C0 と同じ: 型引数はカンマ区切りで空白なし。構造体 `TyStruct` と、ジェネリックでないユーザーの列挙型 `TyEnum` は名前だけを持つ
+# (フィールド・変種は decls.lm の `Decls` が持つ)。`TyOption`・`TyResult` は prelude の列挙型を単相化した型。関数型・ジェネリックな
+# ユーザーの列挙型は範囲外(型の位置に現れたら subset.lm が拒否する)。
 # 列挙型どうしは `==` で比べられないので、same・compatible で比べる。変種名はプログラム全体で1つの名前空間(T005)なので、Ty で始める。
 require "std/bytes"
 require "strutil"
@@ -17,6 +18,9 @@ enum Ty
   TyArray(Ty)
   TyMap(Ty, Ty)
   TyOption(Ty)
+  TyResult(Ty, Ty)
+  TyStruct(String)
+  TyEnum(String)
 end
 
 module Luma::Ty
@@ -41,6 +45,12 @@ module Luma::Ty
       "Map[#{name(k)},#{name(v)}]"
     in TyOption(e)
       "Option[#{name(e)}]"
+    in TyResult(a, e)
+      "Result[#{name(a)},#{name(e)}]"
+    in TyStruct(n)
+      n
+    in TyEnum(n)
+      n
     end
   end
 
@@ -89,6 +99,15 @@ module Luma::Ty
   def is_option(t: Ty): Bool
     case t
     in TyOption(_)
+      true
+    else
+      false
+    end
+  end
+
+  def is_result(t: Ty): Bool
+    case t
+    in TyResult(_, _)
       true
     else
       false

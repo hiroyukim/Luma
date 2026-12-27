@@ -65,9 +65,21 @@ module Luma::Vprog
       fns.push(VFn.new(name: f.name, params: names, return_type: Luma::Ty.name(f.return_type), locals: f.locals, entry: f.entry))
       i = i + 1
     end
-    none: Array[String] = []
     VProg.new(instrs: instrs, consts: p.consts, fns: fns, top_locals: p.top_locals,
-              source: Some(VSource.new(path: path, text: text)), unsupported: none)
+              source: Some(VSource.new(path: path, text: text)), unsupported: unsupported_tables(p))
+  end
+
+  # 構造体表・列挙型表が空でないプログラムは、検証の範囲外(型の名前 `Point`・`Option[Int]` を関数表の型として知らない。ADR 0100)。範囲外の命令
+  # (NEW_STRUCT・NEW_VARIANT ほか)だけでは、引数・戻り型にだけ構造体・列挙型を使う関数を見落とすので、表の有無でも「未対応」にする。
+  def unsupported_tables(p: BcProgram): Array[String]
+    reasons: Array[String] = []
+    if p.structs.len() > 0
+      reasons.push("構造体表(#{p.structs.len()}個)")
+    end
+    if p.enums.len() > 0
+      reasons.push("列挙型表(#{p.enums.len()}個)")
+    end
+    reasons
   end
 
   def operand_of(o: Operand): VOperand
@@ -79,6 +91,9 @@ module Luma::Vprog
     in OperPair(a, b)
       pair: Array[Int] = [a, b]
       VoList(pair)
+    in OperTriple(a, b, c)
+      triple: Array[Int] = [a, b, c]
+      VoList(triple)
     end
   end
 end
