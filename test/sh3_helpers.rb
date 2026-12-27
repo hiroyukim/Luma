@@ -7,6 +7,7 @@ require "fileutils"
 require "diff_harness"
 require "diff_sh3_inputs"
 require "diff_sh3_collections_inputs"
+require "diff_sh3_struct_enum_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
@@ -81,6 +82,28 @@ module SH3Helpers
 
   def collection_unsupported_inputs
     DiffSh3CollectionInputs::UNSUPPORTED.map { |n, (text, _what)| input(n, text, scope: :out, kind: :sh3_collections_out) }
+  end
+
+  # Issue #77(構造体・列挙型・case/in・Option/Result・try)の入力。警告つきの入力(WARNINGS)は、stderr の警告まで C0 と一致する。
+  def struct_enum_valid_inputs
+    all = DiffSh3StructEnumInputs::VALID.merge(DiffSh3StructEnumInputs::VALID_TRAPS)
+    all.map { |n, text| input(n, text, scope: :in, kind: :sh3_struct_enum_valid) }
+  end
+
+  def struct_enum_limit_inputs
+    DiffSh3StructEnumInputs::LIMIT_VALID.map { |n, text| input(n, text, scope: :in, kind: :sh3_struct_enum_limit) }
+  end
+
+  def struct_enum_warning_inputs
+    DiffSh3StructEnumInputs::WARNINGS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_struct_enum_warning) }
+  end
+
+  def struct_enum_error_inputs
+    DiffSh3StructEnumInputs::ERRORS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_struct_enum_error) }
+  end
+
+  def struct_enum_unsupported_inputs
+    DiffSh3StructEnumInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_struct_enum_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。

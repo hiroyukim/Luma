@@ -954,26 +954,6 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
 
   # C1 が「未対応」と明示して非0で終わる入力(名前 => [ソース, 表示に含まれる最初の範囲外の名前])。
   UNSUPPORTED = {
-    "option_annotation" => [<<~LUMA, "Option"],
-      def f(x: Option[Int]): Int
-        1
-      end
-      def main: Int
-        1
-      end
-    LUMA
-    "option_inside_array_type" => [<<~LUMA, "Option"],
-      def main: Int
-        xs: Array[Option[Int]] = []
-        1
-      end
-    LUMA
-    "result_inside_map_type" => [<<~LUMA, "Result"],
-      def main: Int
-        m = Map[String, Result[Int, Error]]()
-        1
-      end
-    LUMA
     "host_builtin_args" => [<<~LUMA, "組込み関数 host_args"],
       def main: Int
         host_args().len()
@@ -1009,43 +989,28 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         f[Int](1)
       end
     LUMA
-    "option_pattern_on_pop" => [<<~LUMA, "case"],
+    "first_unsupported_wins_over_later" => [<<~LUMA, "組込み関数 open_resource"],
       def main: Int
-        xs = [1]
-        case xs.pop()
-        in Some(v)
-          v
-        in None
-          0
-        end
-      end
-    LUMA
-    "field_get_on_array" => [<<~LUMA, "フィールド参照"],
-      def main: Int
-        xs = [1]
-        xs.size
-      end
-    LUMA
-    "first_unsupported_wins_over_later" => [<<~LUMA, "コンストラクタ Some"],
-      def main: Int
-        a = Some(1)
-        b = Ok(2)
+        a = open_resource("x")
+        b = close_resource(1)
         1
       end
     LUMA
-    "unsupported_in_interpolation_part" => [<<~'LUMA', "コンストラクタ None"],
+    "unsupported_in_interpolation_part" => [<<~'LUMA', "組込み関数 close_resource"],
       def main: Int
-        s = "a#{None}b#{Some(1)}"
+        s = "a#{close_resource(1)}b#{host_args()}"
         1
       end
     LUMA
-    "struct_after_supported_code" => [<<~LUMA, "struct"]
+    "module_after_supported_code" => [<<~LUMA, "module"]
       def main: Int
         xs = [1, 2]
         1
       end
-      struct P
-        x: Int
+      module M
+        def f: Int
+          1
+        end
       end
     LUMA
   }.freeze

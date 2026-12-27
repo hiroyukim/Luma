@@ -1,0 +1,136 @@
+# 型の宣言の表(C0 の TypeChecker の @structs・@enums・@ctors に対応。SH3、Issue #77、ADR 0100)。構造体のフィールド(宣言順)、ユーザーの列挙型の
+# 変種(宣言順)、コンストラクタ名 → 所属(列挙型の名前と変種の添字)を持つ。型検査(typecheck.lm)が作り、コード生成(codegen.lm)と .lbc の書出し
+# (lbc.lm)が読む。prelude の列挙型 Option・Result の変種は型引数で決まる(`TyOption(e)` は Some(e) と None)ので、表には持たず `variants_of` が組み立てる。
+# 状態(構造体のフィールドは書き換えられない。ADR 0079): 中の `Map`・`Array` に足す。ジェネリックなユーザーの列挙型は範囲外(subset.lm が拒否する)。
+require "ast"
+require "ty"
+require "strutil"
+
+struct FieldInfo
+  name: String
+  ty: Ty
+end
+
+struct VariantInfo
+  name: String
+  types: Array[Ty]
+end
+
+# コンストラクタの所属。owner は列挙型の名前(ユーザーの列挙型か `Option`・`Result`)、index は宣言順の変種の添字。
+struct CtorRef
+  owner: String
+  index: Int
+end
+
+# structs の値は、フィールドの解決が終わるまで空(型の名前が先に引けるように、構造体の名前を先に登録する)。enum_nodes は、列挙型の
+# 変種の宣言(`NVariantDecl` の列)。payload の型は、単相化の順序を C0 と合わせるため、使う時点で解決する(typecheck.lm)。
+struct Decls
+  struct_names: Array[String]
+  structs: Map[String, Array[FieldInfo]]
+  enum_names: Array[String]
+  enums: Map[String, Array[VariantInfo]]
+  enum_nodes: Map[String, Array[Node]]
+  ctors: Map[String, CtorRef]
+end
+
+module Luma::Decls
+  # prelude のコンストラクタ(C0 の Generics::PRELUDE の変種)を登録した空の表。利用者の宣言が同じ名前を使うと T005。
+  def empty: Decls
+    struct_names: Array[String] = []
+    structs = Map[String, Array[FieldInfo]]()
+    enum_names: Array[String] = []
+    enums = Map[String, Array[VariantInfo]]()
+    enum_nodes = Map[String, Array[Node]]()
+    ctors = Map[String, CtorRef]()
+    ctors.set("Some", CtorRef.new(owner: "Option", index: 0))
+    ctors.set("None", CtorRef.new(owner: "Option", index: 1))
+    ctors.set("Ok", CtorRef.new(owner: "Result", index: 0))
+    ctors.set("Err", CtorRef.new(owner: "Result", index: 1))
+    Decls.new(struct_names: struct_names, structs: structs, enum_names: enum_names, enums: enums, enum_nodes: enum_nodes, ctors: ctors)
+  end
+
+  def is_ctor(d: Decls, name: String): Bool
+    d.ctors.has(name)
+  end
+
+  # 列挙型の型なら、その雛形の名前(C0 の EnumInfo#template)。`Option[Int]` は "Option"、ユーザーの列挙型は自分の名前。列挙型でなければ None。
+  def owner_of(t: Ty): Option[String]
+    case t
+    in TyOption(_)
+      Some("Option")
+    in TyResult(_, _)
+      Some("Result")
+    in TyEnum(n)
+      Some(n)
+    else
+      None
+    end
+  end
+
+  # 列挙型の変種(宣言順)。列挙型でなければ None。
+  def variants_of(d: Decls, t: Ty): Option[Array[VariantInfo]]
+    case t
+    in TyOption(e)
+      Some([VariantInfo.new(name: "Some", types: [e]), VariantInfo.new(name: "None", types: no_types())])
+    in TyResult(a, e)
+      Some([VariantInfo.new(name: "Ok", types: [a]), VariantInfo.new(name: "Err", types: [e])])
+    in TyEnum(n)
+      d.enums.get(n)
+    else
+      None
+    end
+  end
+
+  def no_types: Array[Ty]
+    none: Array[Ty] = []
+    none
+  end
+
+  # 型 t の列挙型で、名前 name の変種の添字。無ければ -1。
+  def variant_index(d: Decls, t: Ty, name: String): Int
+    case variants_of(d, t)
+    in None
+      0 - 1
+    in Some(vs)
+      found = 0 - 1
+      i = 0
+      while found < 0 && i < vs.len()
+        if Luma::Str.same(vs[i].name, name)
+          found = i
+        end
+        i = i + 1
+      end
+      found
+    end
+  end
+
+  # 構造体表(宣言順)の添字。無ければ -1。
+  def struct_index(d: Decls, name: String): Int
+    found = 0 - 1
+    i = 0
+    while found < 0 && i < d.struct_names.len()
+      if Luma::Str.same(d.struct_names[i], name)
+        found = i
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  def field_index(fields: Array[FieldInfo], name: String): Int
+    found = 0 - 1
+    i = 0
+    while found < 0 && i < fields.len()
+      if Luma::Str.same(fields[i].name, name)
+        found = i
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  def empty_fields: Array[FieldInfo]
+    none: Array[FieldInfo] = []
+    none
+  end
+end

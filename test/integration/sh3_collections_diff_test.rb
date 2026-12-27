@@ -41,7 +41,7 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
     def rest_files
       names = Dir.glob("{examples,stdlib}/**/*.lm", base: S::ROOT).sort
       core = DiffSh3Inputs::IN_SCOPE_FILES
-      names -= core + CASES::IN_SCOPE_FILES
+      names -= core + CASES::IN_SCOPE_FILES + DiffSh3StructEnumInputs::IN_SCOPE_FILES
       names.map { |n| S.file_input(n, scope: :out) }
     end
 
@@ -98,8 +98,8 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
     assert_equal report.results.size, report.count(:match), report.to_s
   end
 
-  # 受け入れ条件3: 残りの `examples/` と `stdlib/`(module・require・case・struct・enum などを使う)は、この単位の範囲外。C1 は一致を装わず
-  # 「未対応」と明示して非0で終わる。stdlib/ は全件が module を使うので、この単位で一致する入力は無い(#77・#78 が受け持つ)。
+  # 受け入れ条件3: 残りの `examples/` と `stdlib/`(module・require・defer・do ブロック・ジェネリック関数などを使う)は、この範囲外。C1 は一致を装わず
+  # 「未対応」と明示して非0で終わる。#77 で範囲に入った例(構造体・列挙型・case・try のもの)は sh3_struct_enum_diff_test.rb が比べる。
   def test_files_outside_the_range_are_reported_unsupported
     out = self.class.inputs(:rest)
     assert_operator out.size, :>=, 20

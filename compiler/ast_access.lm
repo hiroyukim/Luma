@@ -39,12 +39,25 @@ module Luma::AstAccess
     end
   end
 
-  # 項目がすべて `def` か(C0 の Entry.definitions?)。そうでなければ単一の式のプログラム(式モード)。
+  # `struct`・`enum` の定義か。
+  def is_type_def(n: Node): Bool
+    case n
+    in NStructDef(_, _, _)
+      true
+    in NEnumDef(_, _, _, _)
+      true
+    else
+      false
+    end
+  end
+
+  # 項目がすべて定義(`def`・`struct`・`enum`)か(C0 の Entry.definitions?。この単位に module・interface・impl は無い)。そうでなければ単一の式の
+  # プログラム(式モード)。
   def all_defs(items: Array[Node]): Bool
     ok = true
     i = 0
     while i < items.len()
-      if is_def(items[i]) == false
+      if is_def(items[i]) == false && is_type_def(items[i]) == false
         ok = false
       end
       i = i + 1

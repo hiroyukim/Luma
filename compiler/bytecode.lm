@@ -1,16 +1,19 @@
-# バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75・#76、ADR 0088・0093)。命令・定数表・関数表・型の表と、それを束ねる
-# BcProgram。不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit・String・Bytes・Array・Map の
-# 命令で、構造体表・ブロック型表は空(.lbc には空の表として書く。Serializer)。配列型表・Map型表・列挙型表(Option[T])は Compiler が使った順に作る。
-# 命令の名前(opcode)は C0 と同じ文字列(`ADD`・`JUMP_IF_FALSE` ...)。オペランドは、なし・整数・[関数の添字, 引数の個数] の3種。
+# バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。命令・定数表・関数表・型の表と、
+# それを束ねる BcProgram。不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit・String・Bytes・
+# Array・Map・構造体・列挙型(case/in・try)の命令で、ブロック型表は空(.lbc には空の表として書く。Serializer)。構造体表は宣言順、配列型表・
+# Map型表・列挙型表は、ユーザーの列挙型(宣言順)を先に、単相化した Option[T]・Result[T,E] は作った順に並べる(C0 と同じ)。
+# 命令の名前(opcode)は C0 と同じ文字列(`ADD`・`JUMP_IF_FALSE` ...)。オペランドは、なし・整数・2つ組・3つ組(`GET_VARIANT_FIELD`)の4種。
 # 変種名はプログラム全体で1つの名前空間(T005)なので、Operand は Oper、Const は Const で始める(BinOp の Op... と重ならない)。
 require "span"
 require "ty"
+require "decls"
 require "strutil"
 
 enum Operand
   OperNone
   OperInt(Int)
   OperPair(Int, Int)
+  OperTriple(Int, Int, Int)
 end
 
 # 定数表の項目。C0 では Integer・true/false・UNIT・String。同じ種類で等しい値は1つにまとめる(add_constant)。
@@ -36,15 +39,29 @@ struct FnEntry
   entry: Int
 end
 
-# array_types・map_types・enums は型(`TyArray`・`TyMap`・`TyOption`)の表。NEW_ARRAY・NEW_MAP・ARRAY_POP・MAP_GET・STR_FROM_BYTES が添字で参照する。
+# 構造体表の1項目(C0 の Bytecode::StructType)。フィールドは宣言順。
+struct StructType
+  name: String
+  fields: Array[FieldInfo]
+end
+
+# 列挙型表の1項目(C0 の Bytecode::EnumType)。変種は宣言順で、payload の型を持つ。
+struct EnumType
+  name: String
+  variants: Array[VariantInfo]
+end
+
+# structs は構造体表。array_types・map_types は型(`TyArray`・`TyMap`)の表、enums は列挙型表。NEW_STRUCT・NEW_ARRAY・NEW_MAP・NEW_VARIANT・ARRAY_POP・
+# MAP_GET・STR_FROM_BYTES などが添字で参照する。
 struct BcProgram
   instrs: Array[Instr]
   consts: Array[Const]
   fns: Array[FnEntry]
   top_locals: Int
+  structs: Array[StructType]
   array_types: Array[Ty]
   map_types: Array[Ty]
-  enums: Array[Ty]
+  enums: Array[EnumType]
 end
 
 module Luma::Bc

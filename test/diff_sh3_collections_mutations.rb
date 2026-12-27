@@ -84,8 +84,8 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
       to: "    if Luma::Str.same(name, \"Array\") == false",
       inputs: %w[t024_array_two_type_arguments] },
     { name: "plain-type-with-arguments-accepted", file: "typecheck.lm",
-      from: "      elsif args.len() > 0\n        resolve_array_type(name, args, s)",
-      to: "      elsif false\n        resolve_array_type(name, args, s)",
+      from: "      elsif args.len() > 0\n        resolve_array_type(st, name, args, s)",
+      to: "      elsif false\n        resolve_array_type(st, name, args, s)",
       inputs: %w[t024_string_with_type_argument] },
     { name: "map-get-result-is-option-of-key", file: "typecheck.lm",
       from: "      result = try(instantiate_option(st, value, s))",
@@ -119,8 +119,8 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
       to: "    if false\n      Ok(t)",
       inputs: %w[arr_pop_option_types_in_function_order] },
     { name: "option-instance-limit-off-by-one", file: "typecheck.lm",
-      from: "    elsif st.enums.len() + 1 > max_instances()",
-      to: "    elsif st.enums.len() > max_instances()",
+      from: "    elsif generic_count(st.enums) + 1 > max_instances()",
+      to: "    elsif generic_count(st.enums) > max_instances()",
       inputs: %w[t022_option_instance_limit] },
     { name: "map-get-option-instantiated-after-arguments", file: "typecheck.lm",
       from: "    try(check_method_arity(name, params.len(), args.len(), s))\n    result = TyUnit\n    " \
@@ -131,10 +131,11 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
       inputs: %w[map_get_arg_instantiates_after_result] },
     { name: "string-from-utf8-option-instantiated-before-arguments", file: "typecheck.lm",
       from: "    kids: Array[Typed] = []\n    i = 0\n    while i < args.len()\n      " \
-            "t = try(check_expr(st, args[i]))\n      try(expect(t, sig.params[i], \"argument\"))",
-      to: "    if Luma::Ty.is_option(sig.ret)\n      try(instantiate_option(st, TyString, s))\n      ()\n    end" \
+            "t = try(check_expr(st, args[i], Some(sig.params[i])))\n      try(expect(t, sig.params[i], \"argument\"))",
+      to: "    if Luma::Ty.same(sig.ret, TyOption(TyString))\n      try(instantiate_option(st, " \
+          "TyString, s))\n      ()\n    end" \
           "\n    kids: Array[Typed] = []\n    i = 0\n    while i < args.len()\n      " \
-          "t = try(check_expr(st, args[i]))\n      try(expect(t, sig.params[i], \"argument\"))",
+          "t = try(check_expr(st, args[i], Some(sig.params[i])))\n      try(expect(t, sig.params[i], \"argument\"))",
       inputs: %w[bytes_string_from_utf8_arg_instantiates_first] },
     { name: "string-from-utf8-option-not-instantiated", file: "typecheck.lm",
       from: "      result = try(instantiate_option(st, TyString, s))",
@@ -240,15 +241,11 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
       from: "    if p.map_types.len() > 0\n",
       to: "    if false\n",
       inputs: %w[map_type_table_in_emission_order] },
-    { name: "none-variant-has-a-field", file: "lbc.lm",
-      from: "    none.push(member(\"fields\", empty_list()))",
-      to: "    none.push(member(\"fields\", JArr(fields)))",
+    { name: "variant-payload-types-written-empty", file: "lbc.lm",
+      from: "      variant.push(member(\"fields\", type_names(v.types)))",
+      to: "      variant.push(member(\"fields\", empty_list()))",
       inputs: %w[arr_pop_statement_and_bound] },
     # --- subset.lm ---
-    { name: "subset-allows-nested-option-types", file: "subset.lm",
-      from: "    else\n      scan_all(args)\n    end\n  end\n\n  def construct_name",
-      to: "    else\n      None\n    end\n  end\n\n  def construct_name",
-      inputs: %w[option_inside_array_type] },
     { name: "subset-allows-host-builtins", file: "subset.lm",
       from: "Luma::Symbols.is_supported_builtin(name) == false",
       to: "false",

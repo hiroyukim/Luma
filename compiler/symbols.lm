@@ -87,17 +87,8 @@ module Luma::Symbols
     end
   end
 
-  # コンストラクタ名(C0 の Generics::PRELUDE。Option・Result の変種)。変数・関数の名前にはできない(T005)。
-  def constructor_names: Array[String]
-    ["Some", "None", "Ok", "Err"]
-  end
-
   def is_builtin(name: String): Bool
     Luma::Str.contains(builtin_names(), name)
-  end
-
-  def is_constructor(name: String): Bool
-    Luma::Str.contains(constructor_names(), name)
   end
 
   def empty: SymbolTable
