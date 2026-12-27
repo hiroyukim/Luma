@@ -12,6 +12,8 @@ class SH2LexerCorpusTest < Minitest::Test
   include LumaTestHelper
   include SH2LexerHelpers
 
+  parallelize_me! # 別プロセスの待ちが主なので、テスト同士も重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
+
   # --- 受け入れ条件: C0 とバイト一致(examples 全件、字句エラー入力、生成入力、境界入力。stdout・stderr・終了コード) ---
 
   def test_lexer_corpus_matches_c0_byte_for_byte

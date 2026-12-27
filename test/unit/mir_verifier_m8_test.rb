@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "m8_helpers"
+require "m4_programs"
 
 # Issue #26 受け入れ条件2: MIR検証器(終端・到達可能性・ジャンプ先・ValueId使用)。
 # 根拠: compiler_blueprint 6節・10節、ADR 0027 第4節(LUMA-M001〜M008)。壊したMIRを手で組み立てて拒否を確かめる。

@@ -12,10 +12,21 @@ class SH2ParserCorpusTest < Minitest::Test
   include LumaTestHelper
   include SH2LexerHelpers
 
-  def self.corpus = @corpus ||= H::Corpus.parser(root: LumaTestHelper::ROOT)
+  parallelize_me! # 別プロセスの待ちが主なので、テスト同士も重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
+
+  def self.corpus = H::Memo.fetch([:parser_corpus]) { H::Corpus.parser(root: LumaTestHelper::ROOT) }
+
+  # Lexer のコーパスと同じ入力は ast 系の2形態だけ(tokens 系は Lexer のコーパスが4形態で比べる)。Parser にしか無い入力は4形態(Issue #84、ADR 0090)。
+  def self.shared
+    H::Memo.fetch([:parser_shared]) { H::Corpus.shared_with_lexer(corpus, H::Corpus.lexer(root: LumaTestHelper::ROOT)) }
+  end
+
+  def self.modes = ->(input) { H::Corpus.parser_modes(input, shared) }
+
+  def self.expected_runs = corpus.sum { |i| modes.call(i).size }
 
   def self.report
-    @report ||= H.compare(corpus, c0: H::Runners.c0, c1: H::Runners.c1(lbc))
+    H::Memo.fetch([:parser_report, self]) { H.compare(corpus, c0: H::Runners.shared_c0, c1: H::Runners.c1(lbc), modes: modes) }
   end
 
   def report = self.class.report
@@ -24,7 +35,8 @@ class SH2ParserCorpusTest < Minitest::Test
 
   # 受け入れ条件4: 4形態すべて、全入力が「一致」。未対応・範囲外・不一致・読込み失敗は0(後半の移植で、範囲外の構文は無くなった)。
   def test_every_input_matches_c0
-    assert_equal corpus.size * H::MODES.size, report.results.size
+    assert_equal self.class.expected_runs, report.results.size
+    assert_operator self.class.shared.size, :>=, 43 # examples 28・生成 10・診断 5
     assert_equal report.results.size, report.count(:match), report.to_s
     assert_predicate report, :ok?, report.to_s
   end

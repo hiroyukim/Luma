@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "m8_helpers"
+require "m4_programs"
 
 # Issue #26 受け入れ条件1・2: MIRは関数内CFGで、各ブロックは命令列と jump/branch/return/trap の終端を持つ。
 # 根拠: compiler_blueprint 6節(MIR)・10節、ADR 0027 第3節。
