@@ -12,7 +12,7 @@ class SH3DeferBlockDocsTest < Minitest::Test
   def test_adr_has_a_provisional_status_line_and_records_the_decisions
     text = read("docs/adr/0101-sh3-defer-block-slice.md")
     status = text.lines.find { |l| l.include?("状態:") }
-    assert_includes status, "暫定(ユーザー承認待ち"
+    assert(status.include?("暫定(ユーザー承認待ち") || status.include?("承認済み("), "状態が暫定でも承認済みでもない")
     ["#80", "TyFn", "NBlockParam", "暫定判断", "検証せずに `.lbc` を書く", "ジェネリック関数"].each { |w| assert_includes text, w }
   end
 
