@@ -9,12 +9,14 @@ require "diff_sh3_inputs"
 require "diff_sh3_collections_inputs"
 require "diff_sh3_struct_enum_inputs"
 require "diff_sh3_generics_inputs"
+require "diff_sh3_loader_inputs"
+require "diff_sh3_defer_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
 # DiffHarness.compare(Issue #64、ADR 0076)の実行器の形(call(mode, path))に合わせるので、差分テスト基盤(test/diff_harness.rb)は
 # 変えずに使う。
-module SH3Helpers
+module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は、各単位の入力を並べる短い補助メソッド
   H = DiffHarness
   ROOT = H::ROOT
   COMPILER = File.join(ROOT, "compiler")
@@ -131,6 +133,66 @@ module SH3Helpers
 
   def generics_unsupported_inputs
     DiffSh3GenericsInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_generics_out) }
+  end
+
+  # Issue #78(Loader・Resolver)の入力。複数ファイルのプロジェクトを、入力ごとの一時ディレクトリへ書く(入口は main.lm)。ライブラリの診断は
+  # プロジェクトroot相対の名前(`lib/u.lm`)で出る(ADR 0102)ので、ファイル名は入力の間で同じでよい。
+  def write_project(name, files)
+    root = File.join(inputs_dir, name)
+    files.each do |rel, text|
+      path = File.join(root, rel)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.binwrite(path, text)
+    end
+    File.join(root, "main.lm")
+  end
+
+  def project_input(name, files, scope:, kind:)
+    H::Input.new(name: name, path: write_project(name, files), kind: kind, scope: scope)
+  end
+
+  def loader_valid_inputs
+    DiffSh3LoaderInputs::VALID.map { |n, files| project_input(n, files, scope: :in, kind: :sh3_loader_valid) }
+  end
+
+  def loader_error_inputs
+    DiffSh3LoaderInputs::ERRORS.map { |n, (files, _code)| project_input(n, files, scope: :in, kind: :sh3_loader_error) }
+  end
+
+  def loader_warning_inputs
+    DiffSh3LoaderInputs::WARNINGS.map { |n, (files, _c)| project_input(n, files, scope: :in, kind: :sh3_loader_warning) }
+  end
+
+  # 入口を `<project>/sub/../main.lm` と綴る入力(C0 の `File.expand_path` と、C1 の字句の正規化が同じ結論になること)。
+  def loader_dot_dot_inputs
+    DiffSh3LoaderInputs::DOT_DOT_ENTRY.map do |n, files|
+      path = write_project(n, files)
+      dir = File.dirname(path)
+      spelled = n.include?("doubled_slash") ? "#{dir}//main.lm" : File.join(dir, "sub", "..", "main.lm")
+      H::Input.new(name: n, path: spelled, kind: :sh3_loader_dot_dot, scope: :in)
+    end
+  end
+
+  def loader_unsupported_inputs
+    DiffSh3LoaderInputs::UNSUPPORTED.map { |n, (files, _what, _file)| project_input(n, files, scope: :out, kind: :sh3_loader_out) }
+  end
+
+  # Issue #80(defer と do ブロック)の入力。警告つきの入力(WARNINGS)は、stderr の警告まで C0 と一致する。
+  def defer_valid_inputs
+    all = DiffSh3DeferInputs::VALID.merge(DiffSh3DeferInputs::VALID_TRAPS)
+    all.map { |n, text| input(n, text, scope: :in, kind: :sh3_defer_valid) }
+  end
+
+  def defer_warning_inputs
+    DiffSh3DeferInputs::WARNINGS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_warning) }
+  end
+
+  def defer_error_inputs
+    DiffSh3DeferInputs::ERRORS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_error) }
+  end
+
+  def defer_unsupported_inputs
+    DiffSh3DeferInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_defer_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。

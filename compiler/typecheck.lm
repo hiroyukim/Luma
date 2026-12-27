@@ -1,7 +1,7 @@
 # TypeChecker(C0 の lib/luma/type_checker.rb・typecheck/{statements,expressions,arrays,maps,structs,enums,generics,instantiation,inference,
 # cases,patterns,try}.rb と、lib/luma/entry.rb の find_main に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。範囲は Int・Bool・Unit・
 # String・Bytes・Array[T]・Map[K, V]・Never(return で終わるブロックの内部型)・構造体・ジェネリックでないユーザーの列挙型・Option[T]・Result[T, E]
-# と、case/in・try。診断の code・Span・文言は C0 と同じにし、最初の診断で止める(Result の Err)。警告(W001・W002)は止めずに集める。
+# と、case/in・try、defer・do ブロック(最小閉包。#80、ADR 0101)。診断の code・Span・文言は C0 と同じにし、最初の診断で止める(Result の Err)。警告(W001・W002)は止めずに集める。
 # 検査の順序も C0 と同じ: 型の宣言(列挙型の名前とコンストラクタ → 構造体の名前 → ユーザーの列挙型の具体化 → 構造体のフィールド)→ 関数の名前の
 # 検査(T005 の予約名)→ 全関数の署名(重複・未定義の型)→ 各関数の本体(定義順)→ main(T012)。
 # 式モードは式を1つ検査する。#76 から C0 と同じ型付きの木(typed.lm の Typed)を作る: 文字列の補間(TO_S)・配列/Map の型表・Option の
@@ -55,6 +55,13 @@ struct TcState
   enum_names: Map[String, Bool]
   warnings: Array[Diagnostic]
   mono: Mono
+  ctx: Array[Int]
+end
+
+# 型の環境(変数の名前と型)の写しの1項目。ブロック・defer の本体を検査し終えたら、環境をこの写しに戻す(C0 の `@vars.dup`)。
+struct VarEntry
+  name: String
+  ty: Ty
 end
 
 
@@ -159,7 +166,21 @@ module Luma::TypeChecker
     names: Array[String] = []
     cell: Array[Flow] = [FlowLive(names)]
     TcState.new(syms: syms, decls: shared.decls, vars: vars, flow: cell, ret: ret, enums: shared.enums, enum_names: shared.enum_names,
-                warnings: shared.warnings, mono: shared.mono)
+                warnings: shared.warnings, mono: shared.mono, ctx: ctx_cell())
+  end
+
+  # いま do ブロックの中か(添字0)・defer の本体の中か(添字1)。1が真。関数ごとに作る(C0 の `@in_block`・`@in_defer`)。
+  def ctx_cell: Array[Int]
+    cell: Array[Int] = [0, 0]
+    cell
+  end
+
+  def in_block(st: TcState): Bool
+    st.ctx[0] == 1
+  end
+
+  def in_defer(st: TcState): Bool
+    st.ctx[1] == 1
   end
 
   def root_state(syms: SymbolTable): TcState
@@ -170,7 +191,7 @@ module Luma::TypeChecker
     enum_names = Map[String, Bool]()
     warnings: Array[Diagnostic] = []
     TcState.new(syms: syms, decls: Luma::Decls.empty(), vars: vars, flow: cell, ret: None, enums: enums, enum_names: enum_names,
-                warnings: warnings, mono: Luma::Mono.empty())
+                warnings: warnings, mono: Luma::Mono.empty(), ctx: ctx_cell())
   end
 
   def warn_at(st: TcState, code: String, message: String, s: Span): Unit
@@ -470,7 +491,11 @@ module Luma::TypeChecker
     while i < params.len()
       case Luma::AstAccess.param_view(params[i])
       in Some(p)
-        t = try(resolve_type(st, p.type))
+        t = if i == params.len() - 1 && is_func_type(p.type)
+          try(resolve_block_type(st, p.type))
+        else
+          try(resolve_type(st, p.type))
+        end
         out.push(t)
       in None
         ()
@@ -480,9 +505,80 @@ module Luma::TypeChecker
     Ok(out)
   end
 
+  # interface のメソッドのシグネチャの仮引数。関数型は書けない(末尾でも T043。C0 の resolve_type。関数型の仮引数が末尾だけ許されるのは `def` の宣言。#80 との統合)。
+  def resolve_plain_params(st: TcState, params: Array[Node]): Result[Array[Ty], Diagnostic]
+    out: Array[Ty] = []
+    i = 0
+    while i < params.len()
+      case Luma::AstAccess.param_view(params[i])
+      in Some(p)
+        out.push(try(resolve_type(st, p.type)))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  def is_func_type(n: Node): Bool
+    case n
+    in NFuncType(_, _, _)
+      true
+    else
+      false
+    end
+  end
+
+  # 関数の末尾の仮引数の型 `(A, B) -> R`(ブロックの型。C0 の resolve_block_type)。引数の型を左から、続けて戻り型を解決する。入れ子の関数型は T043。
+  def resolve_block_type(st: TcState, node: Node): Result[Ty, Diagnostic]
+    case node
+    in NFuncType(params, ret, _)
+      types: Array[Ty] = []
+      i = 0
+      while i < params.len()
+        types.push(try(resolve_type(st, params[i])))
+        i = i + 1
+      end
+      r = try(resolve_type(st, ret))
+      Ok(TyFn(types, r))
+    else
+      resolve_type(st, node)
+    end
+  end
+
+  # 型注釈の表示(C0 の TypeRef#to_s・FuncTypeRef#to_s。T043 の文言に使う)。
+  def type_text(n: Node): String
+    case n
+    in NTypeRef(name, args, _)
+      if args.len() == 0
+        name
+      else
+        "#{name}[#{type_texts(args)}]"
+      end
+    in NFuncType(params, ret, _)
+      "(#{type_texts(params)}) -> #{type_text(ret)}"
+    else
+      ""
+    end
+  end
+
+  def type_texts(nodes: Array[Node]): String
+    text = ""
+    i = 0
+    while i < nodes.len()
+      if i > 0
+        text = "#{text}, "
+      end
+      text = "#{text}#{type_text(nodes[i])}"
+      i = i + 1
+    end
+    text
+  end
+
   # 型注釈。C0 の resolve_type: `Array[T]`(型引数はちょうど1個)・`Map[K, V]`(2個。キーは Int・String・Bool)・Option[T]・Result[T, E]・ユーザーの
   # 列挙型(型引数なし)・構造体・String・Bytes・Int・Bool・Unit。型引数の個数が合わない列挙型は T024、型引数を持つ他の名前も T024、未定義の名前は T002。
-  # 関数型は subset.lm が先に拒否する。
+  # 関数型は、関数の末尾の仮引数の位置だけ(resolve_block_type)。他の位置は T043。
   def resolve_type(st: TcState, node: Node): Result[Ty, Diagnostic]
     case node
     in NTypeRef(name, args, s)
@@ -510,6 +606,8 @@ module Luma::TypeChecker
           end
         end
       end
+    in NFuncType(_, _, s)
+      Err(diag("LUMA-T043", "function type #{type_text(node)} is only allowed as the last parameter of a function", s))
     else
       Err(diag("C1-INTERNAL", "unexpected type annotation", sp(node)))
     end
@@ -783,8 +881,8 @@ module Luma::TypeChecker
       Ok(mk(node, TyInt, kids))
     in NBinary(op, l, r, _)
       check_binary(st, node, op, l, r)
-    in NCall(name, type_args, args, _, s)
-      check_call(st, node, name, type_args, args, s, expected)
+    in NCall(name, type_args, args, block, s)
+      check_call(st, node, name, type_args, args, block, s, expected)
     in NAssign(name, value, s)
       check_assign(st, node, name, value, s)
     in NDeclare(name, annotation, value, s)
@@ -801,8 +899,8 @@ module Luma::TypeChecker
       check_array_literal(st, node, elements, s, expected)
     in NIndex(object, index, _)
       check_index(st, node, object, index)
-    in NMethodCall(object, name, args, _, s)
-      check_method_call(st, node, object, name, args, s)
+    in NMethodCall(object, name, args, block, s)
+      check_method_call(st, node, object, name, args, block, s)
     in NStructNew(name, inits, s)
       check_struct_new(st, node, name, inits, s)
     in NFieldGet(object, name, s)
@@ -811,6 +909,8 @@ module Luma::TypeChecker
       check_case(st, node, subject, arms, s, expected)
     in NTry(operand, s)
       check_try(st, node, operand, s)
+    in NDefer(body, s)
+      check_defer(st, node, body, s)
     else
       Err(diag("C1-INTERNAL", "unexpected node (outside of the supported subset)", sp(node)))
     end
@@ -824,7 +924,9 @@ module Luma::TypeChecker
     in None
       Err(diag("LUMA-T002", "undefined variable '#{name}'", s))
     in Some(t)
-      if flow_has(flow_get(st), name)
+      if Luma::Ty.is_fn(t)
+        Err(reject_function_value(name, s))
+      elsif flow_has(flow_get(st), name)
         Ok(leaf(node, t))
       else
         Err(diag("LUMA-T003", "variable '#{name}' is not assigned on every path before this read", s))
@@ -952,12 +1054,21 @@ module Luma::TypeChecker
 
   # 呼出し。`Map[K, V]()`(空の Map の作り方。ADR 0061)・組込み関数・利用者の関数。型引数つきの呼出しは `Map` だけが範囲内
   # (ジェネリック関数は範囲外。subset.lm が先に拒否する)。
-  def check_call(st: TcState, node: Node, name: String, type_args: Array[Node], args: Array[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
+  def check_call(st: TcState, node: Node, name: String, type_args: Array[Node], args: Array[Node], block: Option[Node], s: Span, expected: Option[Ty]): Result[Typed, Diagnostic]
     if Luma::Decls.is_ctor(st.decls, name)
+      case block
+      in Some(_)
+        return Err(diag("LUMA-T044", "constructor '#{name}' does not take a block", s))
+      in None
+        ()
+      end
       return check_ctor_call(st, node, name, args, s, expected)
     end
+    if is_block_local(st, name)
+      return check_block_invoke(st, name, args, block, s)
+    end
     if Luma::Str.same(name, "Map")
-      return check_map_new(st, node, type_args, args, s)
+      return check_map_new(st, node, type_args, args, block, s)
     end
     if st.mono.generic_fns.has(name)
       return check_generic_call(st, name, type_args, args, s)
@@ -971,8 +1082,24 @@ module Luma::TypeChecker
     if type_args.len() > 0
       return Err(diag("LUMA-T024", "function '#{name}' is not generic and takes no type arguments", s))
     end
-    if args.len() != sig.params.len()
-      return Err(diag("LUMA-T009", "function '#{name}' takes #{sig.params.len()} argument(s), got #{args.len()}", s))
+    # ブロックを取る関数は、末尾の仮引数が関数型。呼出し側の明示的な引数は、その分だけ1つ少ない(C0 の explicit_params)。
+    takes_block = sig.params.len() > 0 && Luma::Ty.is_fn(sig.params[sig.params.len() - 1])
+    case block
+    in Some(b)
+      if takes_block == false
+        return Err(diag("LUMA-T044", "function '#{name}' does not take a block", sp(b)))
+      end
+    in None
+      if takes_block
+        return Err(diag("LUMA-T044", "function '#{name}' needs a 'do ... end' block", s))
+      end
+    end
+    explicit_count = sig.params.len()
+    if takes_block
+      explicit_count = explicit_count - 1
+    end
+    if args.len() != explicit_count
+      return Err(diag("LUMA-T009", "function '#{name}' takes #{explicit_count} argument(s), got #{args.len()}", s))
     end
     kids: Array[Typed] = []
     i = 0
@@ -981,6 +1108,12 @@ module Luma::TypeChecker
       try(expect(t, sig.params[i], "argument"))
       kids.push(t)
       i = i + 1
+    end
+    case block
+    in Some(b)
+      kids.push(try(check_do_block(st, b, sig.params[sig.params.len() - 1])))
+    in None
+      ()
     end
     # 組込み string_from_utf8 の Option[String] は、引数の検査の後で単相化する(C0 の call_result_type。結果が Option[String] の関数なら、
     # 署名の時点で作ってあるので何も起きない)。
@@ -992,13 +1125,216 @@ module Luma::TypeChecker
     end
   end
 
+  # --- do ブロックと最小閉包・defer(C0 の typecheck/{blocks,defer}.rb。設計書3.1・3.3・3.4・3.6、ADR 0020・0021。#80、ADR 0101) ---
+
+  # 関数型のローカル(ブロック引数)か(C0 の block_local?)。
+  def is_block_local(st: TcState, name: String): Bool
+    case st.vars.get(name)
+    in Some(t)
+      Luma::Ty.is_fn(t)
+    in None
+      false
+    end
+  end
+
+  # 関数型のローカルは呼出しにだけ使える。値として読む・代入・引数にすることは T043(C0 の reject_function_value)。
+  def reject_function_value(name: String, s: Span): Diagnostic
+    diag("LUMA-T043", "'#{name}' is a block parameter; it can only be called, as #{name}(...)", s)
+  end
+
+  # `block(x)`(C0 の check_block_invoke)。ブロックは渡せない(T044)、引数の個数(T009)・型(T001)を関数型で検査する。
+  def check_block_invoke(st: TcState, name: String, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
+    case block
+    in Some(_)
+      return Err(diag("LUMA-T044", "'#{name}' is a block parameter and does not take a block", s))
+    in None
+      ()
+    end
+    fn_type = case st.vars.get(name)
+    in Some(t)
+      t
+    in None
+      TyUnit
+    end
+    params = case fn_type
+    in TyFn(ps, _)
+      ps
+    else
+      none: Array[Ty] = []
+      none
+    end
+    ret = case fn_type
+    in TyFn(_, r)
+      r
+    else
+      TyUnit
+    end
+    if args.len() != params.len()
+      return Err(diag("LUMA-T009", "block '#{name}' takes #{params.len()} argument(s), got #{args.len()}", s))
+    end
+    kids: Array[Typed] = []
+    i = 0
+    while i < args.len()
+      t = try(check_expr(st, args[i], Some(params[i])))
+      try(expect(t, params[i], "argument"))
+      kids.push(t)
+      i = i + 1
+    end
+    Ok(mk(Luma::Typed.invoke_node(name, args, s), ret, kids))
+  end
+
+  # 環境(変数の名前と型)の写し。
+  def snapshot_vars(st: TcState): Array[VarEntry]
+    names = st.vars.keys()
+    out: Array[VarEntry] = []
+    i = 0
+    while i < names.len()
+      case st.vars.get(names[i])
+      in Some(t)
+        out.push(VarEntry.new(name: names[i], ty: t))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    out
+  end
+
+  def restore_vars(st: TcState, saved: Array[VarEntry]): Unit
+    names = st.vars.keys()
+    i = 0
+    while i < names.len()
+      st.vars.remove(names[i])
+      i = i + 1
+    end
+    i = 0
+    while i < saved.len()
+      st.vars.set(saved[i].name, saved[i].ty)
+      i = i + 1
+    end
+  end
+
+  # 本体の最後の文の Span(無ければ fallback)。ブロックの値・defer の本体の型の不一致を指す(C0 の `statements.last`)。
+  def last_span_of(body: Node, fallback: Span): Span
+    case body
+    in NBlock(statements, _)
+      if statements.len() > 0
+        sp(statements[statements.len() - 1])
+      else
+        fallback
+      end
+    else
+      fallback
+    end
+  end
+
+  # ブロックの本体を検査して、関数型 fn_type の値を作る(C0 の check_do_block)。引数の個数は関数型と一致させる(暗黙の it・番号引数は無い)。
+  # ブロックの中で作った名前・型・代入状態は外へ出さない。外側のローカルへの代入は型だけが残る(ブロックが実行されるとは限らないので、
+  # 事前代入には数えない。#50 の不変条件)。
+  def check_do_block(st: TcState, block: Node, fn_type: Ty): Result[Typed, Diagnostic]
+    case block
+    in NDoBlock(params, body, bspan)
+      ptypes = case fn_type
+      in TyFn(ps, _)
+        ps
+      else
+        none: Array[Ty] = []
+        none
+      end
+      ret = case fn_type
+      in TyFn(_, r)
+        r
+      else
+        TyUnit
+      end
+      if params.len() != ptypes.len()
+        return Err(diag("LUMA-T009", "this block takes #{ptypes.len()} parameter(s), got #{params.len()}", bspan))
+      end
+      saved_vars = snapshot_vars(st)
+      saved_flow = flow_get(st)
+      was = st.ctx[0]
+      st.ctx.set(0, 1)
+      try(bind_block_params(st, params, ptypes))
+      b = try(check_expr(st, body, Some(ret)))
+      if Luma::Ty.compatible(b.ty, ret) == false
+        return Err(diag("LUMA-T001", "block value must be #{Luma::Ty.name(ret)}, got #{tname(b)}", last_span_of(body, bspan)))
+      end
+      restore_vars(st, saved_vars)
+      flow_set(st, saved_flow)
+      st.ctx.set(0, was)
+      kids: Array[Typed] = [b]
+      Ok(mk(block, fn_type, kids))
+    else
+      Err(diag("C1-INTERNAL", "unexpected block", sp(block)))
+    end
+  end
+
+  # ブロック引数を束縛する。重複は T005、コンストラクタ名は T005、同名のローカルを隠すなら警告 W003(C0 の bind_block_params)。
+  def bind_block_params(st: TcState, params: Array[Node], types: Array[Ty]): Result[Unit, Diagnostic]
+    seen: Array[String] = []
+    i = 0
+    while i < params.len()
+      case params[i]
+      in NBlockParam(pname, pspan)
+        if Luma::Str.contains(seen, pname)
+          return Err(diag("LUMA-T005", "block parameter '#{pname}' is already declared", pspan))
+        end
+        try(reject_constructor(st, pname, pspan))
+        if st.vars.has(pname)
+          warn_at(st, "LUMA-W003", "block parameter '#{pname}' hides a local of the same name", pspan)
+        end
+        seen.push(pname)
+        bind(st, pname, types[i])
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # `defer do ... end`(C0 の check_defer、T027・T029・T041)。本体は Unit で、return(T028)と try(T040)を禁止する。本体は登録時点のローカルを見る
+  # (登録より前に代入済みの名前だけ読める)。本体の中で作った名前と型の宣言は外へ出さない。関数の外と、本体の中の defer は T029。
+  def check_defer(st: TcState, node: Node, body: Node, s: Span): Result[Typed, Diagnostic]
+    case st.ret
+    in None
+      return Err(diag("LUMA-T029", "'defer' can only be used inside a function", s))
+    in Some(_)
+      ()
+    end
+    if in_defer(st)
+      return Err(diag("LUMA-T029", "'defer' cannot be nested inside a defer body", s))
+    end
+    if in_block(st)
+      return Err(diag("LUMA-T041", "'defer' is not allowed in a do block (it belongs to the function)", s))
+    end
+    saved_vars = snapshot_vars(st)
+    saved_flow = flow_get(st)
+    st.ctx.set(1, 1)
+    b = try(check_expr(st, body, None))
+    st.ctx.set(1, 0)
+    if Luma::Ty.compatible(b.ty, TyUnit) == false
+      return Err(diag("LUMA-T027", "a defer body must have type Unit, got #{tname(b)}", last_span_of(body, s)))
+    end
+    restore_vars(st, saved_vars)
+    flow_set(st, saved_flow)
+    kids: Array[Typed] = [b]
+    Ok(mk(node, TyUnit, kids))
+  end
+
   # `Map[K, V]()`: 型引数はちょうど2個(T024)、引数なし(T009)。キーは Int・String・Bool(T069)。
-  def check_map_new(st: TcState, node: Node, type_args: Array[Node], args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_map_new(st: TcState, node: Node, type_args: Array[Node], args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
     if type_args.len() != 2
       return Err(diag("LUMA-T024", "'Map' takes 2 type arguments (key and value); write Map[K, V](), got #{type_args.len()}", s))
     end
     if args.len() > 0
       return Err(diag("LUMA-T009", "Map[K, V]() takes no arguments, got #{args.len()}", s))
+    end
+    case block
+    in Some(b)
+      return Err(diag("LUMA-T044", "Map[K, V]() does not take a block", sp(b)))
+    in None
+      ()
     end
     t = try(resolve_map_arguments(st, type_args))
     Ok(leaf(node, t))
@@ -1015,6 +1351,9 @@ module Luma::TypeChecker
   # 右辺の型が Never(return で終わる)なら Unit として束縛する。既に別の型で束縛されていれば T004。
   def check_assign(st: TcState, node: Node, name: String, value: Node, s: Span): Result[Typed, Diagnostic]
     try(reject_constructor(st, name, s))
+    if is_block_local(st, name)
+      return Err(reject_function_value(name, s))
+    end
     vt = try(check_expr(st, value, st.vars.get(name)))
     t = case vt.ty
     in TyNever
@@ -1137,6 +1476,12 @@ module Luma::TypeChecker
   end
 
   def check_return(st: TcState, node: Node, value: Option[Node], s: Span): Result[Typed, Diagnostic]
+    if in_defer(st)
+      return Err(diag("LUMA-T028", "'return' is not allowed in a defer body", s))
+    end
+    if in_block(st)
+      return Err(diag("LUMA-T042", "'return' is not allowed in a do block", s))
+    end
     case st.ret
     in None
       Err(diag("LUMA-T007", "'return' outside of a function", s))
@@ -1251,16 +1596,16 @@ module Luma::TypeChecker
   end
 
   # メソッド呼出し。対象が Map なら Map のメソッド(ADR 0061)、Array なら配列のメソッド、どちらでもなければ T001。
-  def check_method_call(st: TcState, node: Node, object: Node, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_method_call(st: TcState, node: Node, object: Node, name: String, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
     target = try(check_expr(st, object, None))
     if st.mono.methods.has(tname(target))
-      return check_impl_call(st, target, name, args, s)
+      return check_impl_call(st, target, name, args, block, s)
     end
     case target.ty
     in TyMap(k, v)
-      check_map_method(st, node, target, k, v, name, args, s)
+      check_map_method(st, node, target, k, v, name, args, block, s)
     in TyArray(e)
-      check_array_method(st, node, target, e, name, args, s)
+      check_array_method(st, node, target, e, name, args, block, s)
     else
       Err(diag("LUMA-T001", "method '#{name}' needs an Array or Map value, got #{tname(target)}", sp(object)))
     end
@@ -1282,9 +1627,9 @@ module Luma::TypeChecker
 
   # `each` は do ブロックが要る(ブロックは範囲外なので、ブロックの無い `each` は C0 と同じ T044)。引数の個数の検査の後で、結果の
   # Option[要素型](`pop`)を、引数の検査より先に単相化する(C0 の array_method_signature)。
-  def check_array_method(st: TcState, node: Node, target: Typed, element: Ty, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_array_method(st: TcState, node: Node, target: Typed, element: Ty, name: String, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
     if Luma::Str.same(name, "each")
-      return Err(diag("LUMA-T044", "method 'each' needs a 'do ... end' block", s))
+      return check_each(st, node, target, element, args, block, s)
     end
     params = case array_method_params(name, element)
     in Some(p)
@@ -1299,8 +1644,36 @@ module Luma::TypeChecker
     elsif Luma::Str.same(name, "pop")
       result = try(instantiate_option(st, element, s))
     end
+    try(reject_block(name, block))
     kids = try(check_method_args(st, target, name, params, args))
     Ok(mk(node, result, kids))
+  end
+
+  # `array.each do |item| ... end`: 要素を先頭から順に渡す。ブロックは Unit(C0 の check_each。ADR 0021)。
+  def check_each(st: TcState, node: Node, target: Typed, element: Ty, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
+    b = case block
+    in Some(x)
+      x
+    in None
+      return Err(diag("LUMA-T044", "method 'each' needs a 'do ... end' block", s))
+    end
+    if args.len() > 0
+      return Err(diag("LUMA-T009", "method 'each' takes 0 argument(s), got #{args.len()}", s))
+    end
+    params: Array[Ty] = [element]
+    blk = try(check_do_block(st, b, TyFn(params, TyUnit)))
+    kids: Array[Typed] = [target, blk]
+    Ok(mk(node, TyUnit, kids))
+  end
+
+  # `each` 以外のメソッドは do ブロックを取らない(T044)。
+  def reject_block(name: String, block: Option[Node]): Result[Unit, Diagnostic]
+    case block
+    in Some(b)
+      Err(diag("LUMA-T044", "method '#{name}' does not take a block", sp(b)))
+    in None
+      Ok(())
+    end
   end
 
   def check_method_arity(name: String, expected: Int, got: Int, s: Span): Result[Unit, Diagnostic]
@@ -1339,7 +1712,7 @@ module Luma::TypeChecker
     end
   end
 
-  def check_map_method(st: TcState, node: Node, target: Typed, key: Ty, value: Ty, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_map_method(st: TcState, node: Node, target: Typed, key: Ty, value: Ty, name: String, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
     params = case map_method_params(name, key, value)
     in Some(p)
       p
@@ -1357,6 +1730,7 @@ module Luma::TypeChecker
     elsif Luma::Str.same(name, "keys")
       result = TyArray(key)
     end
+    try(reject_block(name, block))
     kids = try(check_method_args(st, target, name, params, args))
     Ok(mk(node, result, kids))
   end
@@ -1960,6 +2334,12 @@ module Luma::TypeChecker
 
   # Result を返す関数の中だけで使え、Ok なら中身の型の値になり、Err ならその関数から返る。エラー型は完全一致が必要で、暗黙の変換はしない。
   def check_try(st: TcState, node: Node, operand: Node, s: Span): Result[Typed, Diagnostic]
+    if in_defer(st)
+      return Err(diag("LUMA-T040", "'try' is not allowed in a defer body", s))
+    end
+    if in_block(st)
+      return Err(diag("LUMA-T020", "'try' is not allowed in a do block", s))
+    end
     function_error: Option[Ty] = None
     case st.ret
     in Some(rt)
@@ -2059,7 +2439,7 @@ module Luma::TypeChecker
           return Err(diag("LUMA-T005", "method '#{sv.name}' is declared twice in '#{v.name}'", sv.span))
         end
         try(reject_method_params(sv.params))
-        params = try(resolve_params(st, sv.params))
+        params = try(resolve_plain_params(st, sv.params))
         ret = try(resolve_type(st, sv.return_type))
         table.set(sv.name, FnSig.new(name: sv.name, params: params, ret: ret))
       in None
@@ -2328,7 +2708,7 @@ module Luma::TypeChecker
 
   # `object.name(args)` の対象が、実装を持つ型のとき。実装のメソッドの関数への通常の呼出し(先頭の引数が対象)として検査する(C0 の check_impl_call)。
   # 型付きの木には `Type@Iface.method` の呼出しを置く(コード生成が CALL を出す)。
-  def check_impl_call(st: TcState, target: Typed, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+  def check_impl_call(st: TcState, target: Typed, name: String, args: Array[Node], block: Option[Node], s: Span): Result[Typed, Diagnostic]
     tn = tname(target)
     table = case st.mono.methods.get(tn)
     in Some(t)
@@ -2358,6 +2738,8 @@ module Luma::TypeChecker
     in None
       return Err(diag("C1-INTERNAL", "lowered method is missing", s))
     end
+    # 実装のメソッドは do ブロックを取らない(C0 の check_impl_call。T044、Span はブロック。#80 との統合)。
+    try(reject_block(name, block))
     rest: Array[Ty] = []
     j = 1
     while j < sig.params.len()

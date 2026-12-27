@@ -8,6 +8,7 @@
 # #75 では型で命令が変わらなかったので型付きの木を作らなかった(ADR 0088 決定2)。文字列の補間(TO_S)・配列/Map の型表・Option の
 # 列挙型表の添字は型で決まるので、この単位から作る。
 require "ast"
+require "span"
 require "ty"
 require "symbols"
 require "decls"
@@ -39,4 +40,33 @@ struct TProgram
   enums: Array[Ty]
   decls: Decls
   warnings: Array[Diagnostic]
+end
+
+module Luma::Typed
+  # 関数型のローカル(ブロック引数)の呼出し `block(x)` の型付きのノード(C0 の `AST::BlockInvoke`。構文木にはなく、型検査が置く。ADR 0021)。
+  # C1 の AST に専用の変種を足さず、`NCall` の `block` に `NBlockParam`(構文木の `NCall` には現れない。do ブロックは `NDoBlock`)を
+  # 印として置く。同名の関数やローカルとの区別をコード生成に伝える(#80、ADR 0101)。
+  def invoke_node(name: String, args: Array[Node], s: Span): Node
+    no_types: Array[Node] = []
+    NCall(name, no_types, args, Some(NBlockParam(name, s)), s)
+  end
+
+  def is_invoke(n: Node): Bool
+    case n
+    in NCall(_, _, _, block, _)
+      case block
+      in Some(b)
+        case b
+        in NBlockParam(_, _)
+          true
+        else
+          false
+        end
+      in None
+        false
+      end
+    else
+      false
+    end
+  end
 end

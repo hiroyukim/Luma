@@ -49,7 +49,7 @@ class RequireCLITest < Minitest::Test
                  "b.lm" => "\nrequire \"a\"\n") do |dir|
       out, err, status = run_luma("run", File.join(dir, "main.lm"))
       assert_equal [2, ""], [status, out]
-      assert_match(%r{/b\.lm:2:1: error\[LUMA-T050\].*a -> b -> a}, err)
+      assert_match(/\Ab\.lm:2:1: error\[LUMA-T050\].*a -> b -> a/, err)
     end
   end
 
@@ -57,7 +57,7 @@ class RequireCLITest < Minitest::Test
     with_project("main.lm" => "require \"a\"\n#{main_of('1')}", "a.lm" => "1 + 2\n") do |dir|
       _, err, status = run_luma("run", File.join(dir, "main.lm"))
       assert_equal 2, status
-      assert_match(%r{/a\.lm:1:1: error\[LUMA-T051\]}, err)
+      assert_match(/\Aa\.lm:1:1: error\[LUMA-T051\]/, err)
     end
   end
 
@@ -66,7 +66,7 @@ class RequireCLITest < Minitest::Test
     with_project("main.lm" => "require \"z\"\n#{main_of('Z::f(0)')}", "z.lm" => lib) do |dir|
       _, err, status = run_luma("run", File.join(dir, "main.lm"))
       assert_equal 1, status
-      assert_match(%r{/z\.lm:3:5: error\[LUMA-R\d+\]}, err)
+      assert_match(/\Az\.lm:3:5: error\[LUMA-R\d+\]/, err)
     end
   end
 

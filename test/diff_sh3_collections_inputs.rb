@@ -515,10 +515,22 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         bytesize(label) + m.len()
       end
     LUMA
-    "main_unit_with_string_local" => <<~LUMA
+    "main_unit_with_string_local" => <<~LUMA,
       def main: Unit
         s = "x"
         ()
+      end
+    LUMA
+    # --- #79 との統合: module の中のジェネリック関数(以前は範囲外) ---
+    "module_with_generic_after_supported_code" => <<~LUMA
+      def main: Int
+        xs = [1, 2]
+        1
+      end
+      module M
+        def id[T](x: T): T
+          x
+        end
       end
     LUMA
   }.freeze
@@ -964,23 +976,6 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         open_resource("x")
       end
     LUMA
-    "method_with_do_block" => [<<~LUMA, "do ブロック"],
-      def main: Int
-        xs = [1]
-        xs.each do |x|
-          ()
-        end
-        0
-      end
-    LUMA
-    "map_with_do_block" => [<<~LUMA, "do ブロック"],
-      def main: Int
-        m = Map[Int, Int]() do
-          ()
-        end
-        0
-      end
-    LUMA
     "first_unsupported_wins_over_later" => [<<~LUMA, "組込み関数 open_resource"],
       def main: Int
         a = open_resource("x")
@@ -988,21 +983,10 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         1
       end
     LUMA
-    "unsupported_in_interpolation_part" => [<<~'LUMA', "組込み関数 close_resource"],
+    "unsupported_in_interpolation_part" => [<<~'LUMA', "組込み関数 close_resource"]
       def main: Int
         s = "a#{close_resource(1)}b#{host_args()}"
         1
-      end
-    LUMA
-    "module_after_supported_code" => [<<~LUMA, "module"]
-      def main: Int
-        xs = [1, 2]
-        1
-      end
-      module M
-        def f: Int
-          1
-        end
       end
     LUMA
   }.freeze

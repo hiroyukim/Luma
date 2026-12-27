@@ -2,7 +2,7 @@
 # :"Result[T,E]"、構造体 :Name、列挙型 :Name、return で終わるブロックの内部型 :Never に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。
 # C0 は型を記号(文字列)で表し、名前から構造を取り出す(Types)。C1 は構造を持つ列挙型にして、名前(診断の文言・.lbc の型名)は `name` で作る。
 # 名前の書式は C0 と同じ: 型引数はカンマ区切りで空白なし。構造体 `TyStruct` と、ジェネリックでないユーザーの列挙型 `TyEnum` は名前だけを持つ
-# (フィールド・変種は decls.lm の `Decls` が持つ)。`TyOption`・`TyResult` は prelude の列挙型を単相化した型。関数型・ジェネリックな
+# (フィールド・変種は decls.lm の `Decls` が持つ)。`TyOption`・`TyResult` は prelude の列挙型を単相化した型。関数型・ジェネリックな `TyFn` は関数型(ブロックの型。#80、ADR 0101)で、関数の末尾の仮引数の型にだけ現れる(他の位置は型検査が T043 にする)。
 # ユーザーの列挙型は範囲外(型の位置に現れたら subset.lm が拒否する)。`TyParam` は、ジェネリック関数の本体を検査するときの不透明な型パラメータ(C0 の
 # `:T` の記号。SH3、Issue #79、ADR 0103)。名前だけを持ち、演算も比較もメソッドも持たない(境界は範囲外)。実行される形(.lbc)には現れない。
 # 列挙型どうしは `==` で比べられないので、same・compatible で比べる。変種名はプログラム全体で1つの名前空間(T005)なので、Ty で始める。
@@ -23,6 +23,7 @@ enum Ty
   TyStruct(String)
   TyEnum(String)
   TyParam(String)
+  TyFn(Array[Ty], Ty)
 end
 
 module Luma::Ty
@@ -55,7 +56,20 @@ module Luma::Ty
       n
     in TyParam(n)
       n
+    in TyFn(params, ret)
+      "Fn[#{names_of(params, ret)}]"
     end
+  end
+
+  # 関数型の名前の中身: 引数の型を順に、最後に戻り型を、カンマ区切り(空白なし)で並べる(C0 の Types.function_of。引数なしなら戻り型だけ)。
+  def names_of(params: Array[Ty], ret: Ty): String
+    text = ""
+    i = 0
+    while i < params.len()
+      text = "#{text}#{name(params[i])},"
+      i = i + 1
+    end
+    "#{text}#{name(ret)}"
   end
 
   def same(a: Ty, b: Ty): Bool
@@ -85,6 +99,16 @@ module Luma::Ty
   def is_array(t: Ty): Bool
     case t
     in TyArray(_)
+      true
+    else
+      false
+    end
+  end
+
+  # 関数型(ブロックの型。ADR 0021)か。関数の末尾の仮引数の位置だけに現れる。
+  def is_fn(t: Ty): Bool
+    case t
+    in TyFn(_, _)
       true
     else
       false

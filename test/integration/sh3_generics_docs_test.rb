@@ -18,7 +18,7 @@ class SH3GenericsDocsTest < Minitest::Test
 
   # 受け入れ条件4・8: 境界つきの入力が C0 と C1 で違うことを、既知の差として status.md に固定している。
   def test_status_md_has_the_fourth_slice_section_and_pins_the_bound_difference
-    section = read("docs/selfhost/status.md")[/^## SH3 の第4の縦スライス.*?(?=^## )/m]
+    section = read("docs/selfhost/status.md")[/^## SH3 の第4の縦スライス\(Issue #79.*?(?=^## )/m]
     refute_nil section
     ["ジェネリック関数", "`interface`", "境界", "未対応", "既知の差", "固定点)はまだできない", "全機能の自己コンパイルではない"].each do |w|
       assert_includes section, w

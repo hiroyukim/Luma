@@ -283,23 +283,29 @@ module DiffSh3GenericsMutations # rubocop:disable Metrics/ModuleLength -- 行数
     { name: "subset-skips-impl-method-bodies", file: "subset.lm",
       from: "    in NImplDef(_, _, ty, defs, _)\n      scan_pair_lists([ty], defs)",
       to: "    in NImplDef(_, _, ty, defs, _)\n      scan(ty)",
-      inputs: %w[defer_inside_an_impl_method bounded_inside_an_impl_method] },
-    { name: "subset-skips-interface-signatures", file: "subset.lm",
-      from: "    in NInterfaceDef(_, sigs, _)\n      scan_all(sigs)",
-      to: "    in NInterfaceDef(_, sigs, _)\n      None",
-      inputs: %w[function_type_in_an_interface_signature] },
+      inputs: %w[host_builtin_inside_an_impl_method bounded_inside_an_impl_method] },
+    # interface のシグネチャの中は、#80 との統合で関数型が範囲に入ったので、subset.lm では範囲外になる構文がなくなった(旧: `subset-skips-interface-signatures`
+    # は等価な変異になった)。代わりに、型検査が関数型の仮引数を T043 にすること、実装のメソッドが do ブロックを T044 にすることを変異で守る。
+    { name: "interface-signature-accepts-a-function-type-parameter", file: "typecheck.lm",
+      from: "        params = try(resolve_plain_params(st, sv.params))",
+      to: "        params = try(resolve_params(st, sv.params))",
+      inputs: %w[t043_function_type_in_an_interface_signature] },
+    { name: "impl-method-call-accepts-a-block", file: "typecheck.lm",
+      from: "    try(reject_block(name, block))\n    rest: Array[Ty] = []\n    j = 1",
+      to: "    rest: Array[Ty] = []\n    j = 1",
+      inputs: %w[t044_do_block_on_an_impl_method_call] },
     { name: "interfaces-are-not-definitions", file: "ast_access.lm",
       from: " && is_type_def(items[i]) == false && is_interface_item(items[i]) == false",
       to: " && is_type_def(items[i]) == false",
       inputs: %w[i_struct_method_basic] },
     { name: "resolver-skips-impl-method-bodies", file: "resolver.lm",
-      from: "    in NImplDef(_, _, _, defs, _)\n      walk_all(defs)",
-      to: "    in NImplDef(_, _, _, defs, _)\n      Ok(())",
+      from: "      Ok(NImplDef(iface, iface_span, ty, try(rewrite_impl_defs(ctx, defs)), s))",
+      to: "      Ok(n)",
       inputs: %w[t046_qualified_call_inside_an_impl_method] },
     { name: "resolver-skips-generic-function-bodies", file: "resolver.lm",
-      from: "    in Some(d)\n      return walk(d.body)",
-      to: "    in Some(d)\n      if d.type_params.len() > 0\n        return Ok(())\n      end\n      " \
-          "return walk(d.body)",
+      from: "      body = try(rewrite(ctx, d.body))\n      if in_module",
+      to: "      body = d.body\n      if d.type_params.len() == 0\n        body = try(rewrite(ctx, d.body))\n      end\n      " \
+          "if in_module",
       inputs: %w[t046_qualified_call_inside_a_generic_function] }
   ].freeze
 

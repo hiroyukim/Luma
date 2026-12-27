@@ -97,6 +97,17 @@ module Luma::AstAccess
     found
   end
 
+  # 名前と本体だけを置き換えた同じ `def`(モジュールの関数を `Mod::name` に平らにし、本体の呼出しの名前を解決するとき。C0 の
+  # `AST::Def.new(**body.to_h, name: ...)`)。`def` でなければそのまま返す。
+  def rebuild_def(n: Node, name: String, body: Node): Node
+    case n
+    in NDef(_, type_params, bounds, params, return_type, _, span)
+      NDef(name, type_params, bounds, params, return_type, body, span)
+    else
+      n
+    end
+  end
+
   def is_def(n: Node): Bool
     case n
     in NDef(_, _, _, _, _, _, _)

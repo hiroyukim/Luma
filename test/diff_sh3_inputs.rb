@@ -337,12 +337,23 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1 % 0
       end
     LUMA
-    "trap_recursion_limit" => <<~LUMA
+    "trap_recursion_limit" => <<~LUMA,
       def f(n: Int): Int
         f(n + 1)
       end
       def main: Int
         f(0)
+      end
+    LUMA
+    # --- #78・#79 との統合: module の中のジェネリック関数(以前は範囲外) ---
+    "module_with_a_generic_function" => <<~LUMA
+      module M
+        def id[T](x: T): T
+          x
+        end
+      end
+      def main: Int
+        1
       end
     LUMA
   }.freeze
@@ -659,42 +670,10 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
 
   # 範囲外(C1 が「未対応」と表示して非0。stdout は空、成功を装わない)。文字列・配列・Map・Bytes は #76(ADR 0093)で範囲内になったので、
   # その入力は test/diff_sh3_collections_inputs.rb へ移した(ここには残っていない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
+  # defer・do ブロックは #80(ADR 0101)で範囲内になったので、その入力は test/diff_sh3_defer_inputs.rb へ移した(ここには残っていない)。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
-    "module_definition" => [<<~LUMA, "module"],
-      module M
-        def f: Int
-          1
-        end
-      end
-      def main: Int
-        M::f()
-      end
-    LUMA
-    "require" => [<<~LUMA, "require"],
-      require "std/io"
-      def main: Int
-        1
-      end
-    LUMA
-    "defer_statement" => [<<~LUMA, "defer"],
-      def main: Int
-        defer do
-          ()
-        end
-        1
-      end
-    LUMA
-    "do_block_call" => [<<~LUMA, "do ブロック"],
-      def f(n: Int): Int
-        n
-      end
-      def main: Int
-        f(1) do
-          ()
-        end
-      end
-    LUMA
+    # `module`・`require` は #78(ADR 0102)、ジェネリック関数は #79(ADR 0103)で範囲内になった。
     "builtin_call" => [<<~LUMA, "組込み関数"],
       def main: Int
         close_resource(1)

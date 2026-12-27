@@ -561,12 +561,32 @@ module DiffSh3GenericsInputs # rubocop:disable Metrics/ModuleLength -- 行数の
         sub[Bool](true, 1, 5)
       end
     LUMA
-    "g_trap_division_in_a_generic_function" => <<~LUMA
+    "g_trap_division_in_a_generic_function" => <<~LUMA,
       def div[T](x: T, d: Int): Int
         10 / d
       end
       def main: Int
         div[Int](1, 0)
+      end
+    LUMA
+    # --- #80 との統合: impl のメソッドの中の defer(以前は未対応) ---
+    "defer_inside_an_impl_method" => <<~LUMA
+      interface I
+        def f: Int
+      end
+      struct P
+        x: Int
+      end
+      impl I for P
+        def f: Int
+          defer do
+            ()
+          end
+          1
+        end
+      end
+      def main: Int
+        0
       end
     LUMA
   }.freeze
@@ -1388,8 +1408,35 @@ module DiffSh3GenericsInputs # rubocop:disable Metrics/ModuleLength -- 行数の
         0
       end
     LUMA
-    "t012_generic_main" => [<<~LUMA, "LUMA-T012"]
+    "t012_generic_main" => [<<~LUMA, "LUMA-T012"],
       def main[T]: Int
+        0
+      end
+    LUMA
+    # --- #80 との統合: do ブロック・関数型が範囲に入ったので、以前の「未対応」は C0 と同じ診断になる ---
+    "t044_do_block_on_an_impl_method_call" => [<<~LUMA, "LUMA-T044"],
+      interface I
+        def f: Int
+      end
+      struct P
+        x: Int
+      end
+      impl I for P
+        def f: Int
+          1
+        end
+      end
+      def main: Int
+        P.new(x: 0).f() do
+          ()
+        end
+      end
+    LUMA
+    "t043_function_type_in_an_interface_signature" => [<<~LUMA, "LUMA-T043"]
+      interface I
+        def f(g: (Int) -> Int): Int
+      end
+      def main: Int
         0
       end
     LUMA
@@ -1397,6 +1444,24 @@ module DiffSh3GenericsInputs # rubocop:disable Metrics/ModuleLength -- 行数の
 
   # 範囲外の入力(名前 => [ソース, 「未対応」の表示に含まれる構文の名前])。C1 は未対応と明示して非0で終わる(境界は #79 の範囲外。ADR 0080)。
   UNSUPPORTED = {
+    # #80 で defer が範囲に入ったので、impl のメソッドの本体の中の範囲外は、Host の組込み関数で確かめる。
+    "host_builtin_inside_an_impl_method" => [<<~LUMA, "組込み関数 close_resource"],
+      interface I
+        def f: Int
+      end
+      struct P
+        x: Int
+      end
+      impl I for P
+        def f: Int
+          close_resource(1)
+          1
+        end
+      end
+      def main: Int
+        0
+      end
+    LUMA
     "bounded_type_parameter" => [<<~LUMA, "境界"],
       interface Show
         def show: String
@@ -1435,43 +1500,6 @@ module DiffSh3GenericsInputs # rubocop:disable Metrics/ModuleLength -- 行数の
         0
       end
     LUMA
-    "defer_inside_an_impl_method" => [<<~LUMA, "defer"],
-      interface I
-        def f: Int
-      end
-      struct P
-        x: Int
-      end
-      impl I for P
-        def f: Int
-          defer do
-            ()
-          end
-          1
-        end
-      end
-      def main: Int
-        0
-      end
-    LUMA
-    "do_block_on_an_impl_method_call" => [<<~LUMA, "do ブロック"],
-      interface I
-        def f: Int
-      end
-      struct P
-        x: Int
-      end
-      impl I for P
-        def f: Int
-          1
-        end
-      end
-      def main: Int
-        P.new(x: 0).f() do
-          ()
-        end
-      end
-    LUMA
     "generic_enum_declaration_is_still_unsupported" => [<<~LUMA, "ジェネリックな enum"],
       enum Box[T]
         Full(T)
@@ -1484,15 +1512,8 @@ module DiffSh3GenericsInputs # rubocop:disable Metrics/ModuleLength -- 行数の
         id[Int](1)
       end
     LUMA
-    "function_type_in_an_interface_signature" => [<<~LUMA, "関数型"],
-      interface I
-        def f(g: (Int) -> Int): Int
-      end
-      def main: Int
-        0
-      end
-    LUMA
-    "first_unsupported_wins_over_a_later_bound" => [<<~LUMA, "do ブロック"]
+    # `g(1) do` は #80 で範囲内になった(型エラー T044 は型検査が後で出す)ので、最初の範囲外は後ろの境界になる。
+    "first_unsupported_is_the_bound_after_an_in_scope_block" => [<<~LUMA, "境界"]
       def g(n: Int): Int
         n
       end

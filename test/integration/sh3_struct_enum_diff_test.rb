@@ -225,7 +225,7 @@ class SH3StructEnumDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
     assert_equal report.results.size, report.count(:match), report.to_s
   end
 
-  # 受け入れ条件(範囲外の明示): 範囲外の構文(ジェネリックな enum・defer・do ブロック・Host の組込み・module・require)は
+  # 受け入れ条件(範囲外の明示): 範囲外の構文(ジェネリックな enum・Host の組込み・module・require。defer・do ブロックは #80 で範囲内)は
   # 「未対応」と表示して非0。表示は最初に見つかった範囲外の構文を指し、case の腕・構造体の初期値・try の中も見る。
   def test_out_of_scope_syntax_is_reported_unsupported_naming_the_first_construct
     report = self.class.report(:out)
