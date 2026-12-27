@@ -69,7 +69,7 @@ class IRModuleCLIM8Test < Minitest::Test
                  "b.lm" => "require \"a\"\n") do |dir|
       out, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal [2, ""], [code, out]
-      assert_match(%r{/b\.lm:1:1: error\[LUMA-T050\]}, err)
+      assert_match(/\Ab\.lm:1:1: error\[LUMA-T050\]/, err)
     end
   end
 
@@ -78,7 +78,7 @@ class IRModuleCLIM8Test < Minitest::Test
     with_project("main.lm" => "require \"lib\"\ndef main: Int\n  1\nend\n", "lib.lm" => lib) do |dir|
       out, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal [2, ""], [code, out]
-      assert_match(%r{/lib\.lm:\d+:\d+: error\[LUMA-H001\]}, err)
+      assert_match(/\Alib\.lm:\d+:\d+: error\[LUMA-H001\]/, err)
     end
   end
 
@@ -87,14 +87,14 @@ class IRModuleCLIM8Test < Minitest::Test
     assert_equal 2, code
     # puts(stdlib/io.lm)が先に見つかる。puts は fd 1 への書込み(ADR 0071)で、最初に未対応と分かるのは Bytes 型(`bytes = to_bytes(...)`)。
     # read_text も fd 経由(stdlib/file.lm、ADR 0070)で、fs.lm の札の組込みはもう無い。
-    assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
+    assert_match(%r{\Astd/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
     main = "require \"std/io\"\ndef main: Unit\n  puts(\"hi\")\nend\n"
     with_project("main.lm" => main) do |dir|
       out, _, code = run_luma("run", File.join(dir, "main.lm"))
       assert_equal [0, "hi\n"], [code, out]
       _, err, code = run_luma("run", File.join(dir, "main.lm"), "--via", "mir")
       assert_equal 2, code
-      assert_match(%r{stdlib/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
+      assert_match(%r{\Astd/io\.lm:\d+:\d+: error\[LUMA-H001\].*Bytes}, err)
     end
   end
 end

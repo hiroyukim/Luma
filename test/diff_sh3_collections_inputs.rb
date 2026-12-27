@@ -985,14 +985,14 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         1
       end
     LUMA
-    "module_after_supported_code" => [<<~LUMA, "module"]
+    "module_after_supported_code" => [<<~LUMA, "ジェネリック関数 id"]
       def main: Int
         xs = [1, 2]
         1
       end
       module M
-        def f: Int
-          1
+        def id[T](x: T): T
+          x
         end
       end
     LUMA

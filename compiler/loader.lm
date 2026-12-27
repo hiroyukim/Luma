@@ -1,0 +1,377 @@
+# Loader(C0 の lib/luma/loader.rb に対応。SH3、Issue #78、ADR 0024・0102)。入口の Program の `require "path"` を、コンパイル時に再帰的に
+# 読み込み、依存先の定義を先に並べた1つの Program にまとめる(Require は残らない)。ファイルは SH1 の `File` 型(Std::File)で読む。
+# 規則は ADR 0024: パスは `/` 区切りで各区間が `[a-z][a-z0-9_]*`(違反は T048)、最初の区間が `std` なら標準ライブラリroot(`std/` は取り除く)、
+# そうでなければプロジェクトroot(入口のあるディレクトリ)の下。読めなければ T049。読込み中のファイルの列にあれば循環で T050。同じファイルは
+# 1回だけ読む(菱形の依存は循環でない)。ライブラリのトップレベルは定義と require だけ(違反は T051)。展開は書かれた位置で深さ優先。
+# C0 との違い(ADR 0102): (1) C1 は Host に「作業ディレクトリ」「絶対パス」が無いので、ファイルの同一性は、入口の指定とプロジェクトroot・標準
+# ライブラリroot(`stdlib`、実行時の作業ディレクトリからの相対)を、字句だけで正規化した文字列で判断する(シンボリックリンクは解決しない。C0 は
+# 絶対パスで判断)。(2) 診断・Span に出す読み込んだファイルの名前は、C0 も ADR 0102 で同じにした「requireのパス + `.lm`」(`lib/u.lm`・`std/io.lm`)。
+# 状態は変更できる配列・Map で持つ(フィールド書込みは使わない。ADR 0079)。最初の診断で止める。
+require "std/error"
+require "std/bytes"
+require "std/file"
+require "span"
+require "source"
+require "diagnostic"
+require "lexer"
+require "parser"
+require "ast"
+require "strutil"
+require "inspect"
+
+# require の解決結果: ファイルの同一性(key)、読むパス、診断に使う名前(label)。
+struct LoadSite
+  key: String
+  read_path: String
+  label: String
+end
+
+struct LoadState
+  sources: Array[Source]
+  loaded: Map[String, Bool]
+  stack_keys: Array[String]
+  stack_labels: Array[String]
+  project_root: String
+  std_root: String
+end
+
+module Luma::Loader
+  # 標準ライブラリroot(リポジトリの `stdlib/`。実行時の作業ディレクトリからの相対。ADR 0102)。
+  def std_root: String
+    "stdlib"
+  end
+
+  # 入口を読み、require を展開した Program を返す。sources へ、読んだ順にファイルを積む(入口が先頭、id 0)。失敗しても、そこまでに読んだ分は
+  # sources に残る(診断の位置にはこの一覧を使う)。
+  def load(entry: Source, sources: Array[Source]): Result[Node, Diagnostic]
+    sources.push(entry)
+    program = try(parse_source(entry))
+    key = normalize(entry.path)
+    loaded = Map[String, Bool]()
+    loaded.set(key, true)
+    keys: Array[String] = [key]
+    labels: Array[String] = [Luma::Str.basename_without(entry.path, ".lm")]
+    st = LoadState.new(sources: sources, loaded: loaded, stack_keys: keys, stack_labels: labels,
+                       project_root: dirname(entry.path), std_root: std_root())
+    items = try(expand(st, Luma::Loader.items_of(program)))
+    Ok(NProgram(items, Luma::Ast.span_of(program)))
+  end
+
+  def items_of(program: Node): Array[Node]
+    case program
+    in NProgram(items, _)
+      items
+    else
+      none: Array[Node] = []
+      none
+    end
+  end
+
+  def parse_source(src: Source): Result[Node, Diagnostic]
+    case Luma::Lexer.tokenize(src)
+    in LexFail(d)
+      Err(d)
+    in LexOk(tokens)
+      Luma::Parser.parse(tokens)
+    end
+  end
+
+  # 項目列の Require を、読み込んだ依存先の項目で置き換える(その場で、書かれた順)。
+  def expand(st: LoadState, items: Array[Node]): Result[Array[Node], Diagnostic]
+    out: Array[Node] = []
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NRequire(path, path_span, span)
+        found = try(load_library(st, path, path_span, span))
+        k = 0
+        while k < found.len()
+          out.push(found[k])
+          k = k + 1
+        end
+      else
+        out.push(items[i])
+      end
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  def load_library(st: LoadState, path: String, path_span: Span, span: Span): Result[Array[Node], Diagnostic]
+    site = try(locate(st, path, path_span))
+    try(reject_cycle(st, site, path, span))
+    if st.loaded.has(site.key)
+      none: Array[Node] = []
+      return Ok(none)
+    end
+    st.loaded.set(site.key, true)
+    src = try(read_source(st, site, path, path_span))
+    program = try(parse_source(src))
+    items = Luma::Loader.items_of(program)
+    try(reject_actions(items))
+    st.stack_keys.push(site.key)
+    st.stack_labels.push(path)
+    expanded = expand(st, items)
+    drop(st.stack_keys)
+    drop(st.stack_labels)
+    expanded
+  end
+
+  def drop(xs: Array[String]): Unit
+    case xs.pop()
+    in Some(_)
+      ()
+    in None
+      ()
+    end
+  end
+
+  # パスの形を検査してから、標準ライブラリroot(`std/` 始まり)かプロジェクトrootのファイルへ変える。小文字の名前を `/` で区切った形だけを通すので、
+  # `..`・絶対パス・`.`・拡張子・空の区間は入らない(ADR 0024 第2節)。
+  def locate(st: LoadState, path: String, path_span: Span): Result[LoadSite, Diagnostic]
+    parts = split_path(path)
+    valid = valid_parts(parts)
+    if valid == false
+      return Err(Luma::Diagnostic.make("LUMA-T048", "invalid require path #{Luma::Inspect.string(path)}: use lowercase names separated by '/'", Some(path_span)))
+    end
+    read_path = if Luma::Str.same(parts[0], "std")
+      "#{join_from(st.std_root, parts, 1)}.lm"
+    else
+      "#{join_from(st.project_root, parts, 0)}.lm"
+    end
+    Ok(LoadSite.new(key: normalize(read_path), read_path: read_path, label: "#{path}.lm"))
+  end
+
+  def valid_parts(parts: Array[String]): Bool
+    ok = parts.len() > 0
+    i = 0
+    while ok && i < parts.len()
+      if valid_segment(parts[i]) == false
+        ok = false
+      end
+      i = i + 1
+    end
+    if ok && parts.len() == 1 && Luma::Str.same(parts[0], "std")
+      ok = false
+    end
+    ok
+  end
+
+  # `[a-z][a-z0-9_]*`(バイトで検査する。非ASCII・空は不可)。
+  def valid_segment(seg: String): Bool
+    b = to_bytes(seg)
+    n = byte_length(b)
+    ok = n > 0 && bytes_get(b, 0) >= 97 && bytes_get(b, 0) <= 122
+    i = 1
+    while ok && i < n
+      c = bytes_get(b, i)
+      if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
+        ()
+      else
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  def reject_cycle(st: LoadState, site: LoadSite, path: String, span: Span): Result[Unit, Diagnostic]
+    start = 0 - 1
+    i = 0
+    while start < 0 && i < st.stack_keys.len()
+      if Luma::Str.same(st.stack_keys[i], site.key)
+        start = i
+      end
+      i = i + 1
+    end
+    if start < 0
+      Ok(())
+    else
+      chain = ""
+      k = start
+      while k < st.stack_labels.len()
+        chain = "#{chain}#{st.stack_labels[k]} -> "
+        k = k + 1
+      end
+      Err(Luma::Diagnostic.make("LUMA-T050", "require cycle: #{chain}#{path}", Some(span)))
+    end
+  end
+
+  # ファイルを読み、Source にして sources に積む(id は読んだ順)。読めなければ T049(C0 は SystemCallError すべて)。
+  def read_source(st: LoadState, site: LoadSite, path: String, path_span: Span): Result[Source, Diagnostic]
+    case read_all_bytes(site.read_path)
+    in Some(b)
+      src = Luma::Source.make(st.sources.len(), site.label, b)
+      st.sources.push(src)
+      Ok(src)
+    in None
+      Err(Luma::Diagnostic.make("LUMA-T049", "cannot find file for require #{Luma::Inspect.string(path)}", Some(path_span)))
+    end
+  end
+
+  def read_all_bytes(path: String): Option[Bytes]
+    f = case Std::File.open(path, 0)
+    in Ok(x)
+      x
+    in Err(_)
+      return None
+    end
+    result = Std::File.read_all(f)
+    Std::File.close_quietly(f)
+    case result
+    in Ok(b)
+      Some(b)
+    in Err(_)
+      None
+    end
+  end
+
+  # ライブラリファイルは定義と明示的 require だけ(式文などは実行せず、診断にする)。
+  def reject_actions(items: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      if is_library_item(items[i]) == false
+        s = Luma::Ast.span_of(items[i])
+        return Err(Luma::Diagnostic.make("LUMA-T051", "a required file may only contain definitions and 'require' at top level", Some(s)))
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def is_library_item(n: Node): Bool
+    case n
+    in NRequire(_, _, _)
+      true
+    in NDef(_, _, _, _, _, _, _)
+      true
+    in NStructDef(_, _, _)
+      true
+    in NEnumDef(_, _, _, _)
+      true
+    in NModuleDef(_, _, _)
+      true
+    in NInterfaceDef(_, _, _)
+      true
+    in NImplDef(_, _, _, _, _)
+      true
+    else
+      false
+    end
+  end
+
+  # --- パスの字句処理(Host に作業ディレクトリが無いので、文字列だけで行う) ---
+
+  # `/` で分ける(空の区間も残す)。
+  def split_path(path: String): Array[String]
+    b = to_bytes(path)
+    n = byte_length(b)
+    parts: Array[String] = []
+    start = 0
+    i = 0
+    while i <= n
+      if i == n || bytes_get(b, i) == 47
+        parts.push(text_of(bytes_slice(b, start, i - start), path))
+        start = i + 1
+      end
+      i = i + 1
+    end
+    parts
+  end
+
+  def text_of(b: Bytes, fallback: String): String
+    case string_from_utf8(b)
+    in Some(t)
+      t
+    in None
+      fallback
+    end
+  end
+
+  # root と、parts の from 以降を `/` でつなぐ。root が空なら root の `/` を付けない。
+  def join_from(root: String, parts: Array[String], from: Int): String
+    text = root
+    i = from
+    while i < parts.len()
+      if Luma::Str.same(text, "")
+        text = parts[i]
+      elsif Luma::Str.same(text, "/")
+        text = "/#{parts[i]}"
+      else
+        text = "#{text}/#{parts[i]}"
+      end
+      i = i + 1
+    end
+    text
+  end
+
+  # C0 の `File.dirname`(字句だけ): 最後の `/` の前。`/` が無ければ空(= 作業ディレクトリ)。先頭だけが `/` なら `/`。
+  def dirname(path: String): String
+    b = to_bytes(path)
+    last = 0 - 1
+    i = 0
+    while i < byte_length(b)
+      if bytes_get(b, i) == 47
+        last = i
+      end
+      i = i + 1
+    end
+    if last < 0
+      ""
+    else
+      cut = last
+      while cut > 0 && bytes_get(b, cut - 1) == 47
+        cut = cut - 1
+      end
+      if cut == 0
+        "/"
+      else
+        text_of(bytes_slice(b, 0, cut), "")
+      end
+    end
+  end
+
+  # 字句だけの正規化(`.`・空の区間・`dir/..` を取り除く。C0 の `File.expand_path` の、作業ディレクトリに触れない部分)。
+  def normalize(path: String): String
+    b = to_bytes(path)
+    absolute = byte_length(b) > 0 && bytes_get(b, 0) == 47
+    parts = split_path(path)
+    out: Array[String] = []
+    i = 0
+    while i < parts.len()
+      p = parts[i]
+      if Luma::Str.same(p, "") || Luma::Str.same(p, ".")
+        ()
+      elsif Luma::Str.same(p, "..")
+        if out.len() > 0 && Luma::Str.same(out[out.len() - 1], "..") == false
+          drop(out)
+        elsif absolute == false
+          out.push("..")
+        end
+      else
+        out.push(p)
+      end
+      i = i + 1
+    end
+    body = join_from("", out, 0)
+    if absolute
+      "/#{body}"
+    else
+      body
+    end
+  end
+
+  # 診断の Span が指すファイル(その source_id の Source)。範囲外なら fallback(C0 の `source_for`)。
+  def source_for(sources: Array[Source], span: Option[Span], fallback: Source): Source
+    case span
+    in Some(s)
+      if s.source_id >= 0 && s.source_id < sources.len()
+        sources[s.source_id]
+      else
+        fallback
+      end
+    in None
+      fallback
+    end
+  end
+end

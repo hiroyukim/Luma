@@ -348,20 +348,20 @@ module DiffSh3StructEnumMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
       inputs: %w[unsupported_in_try_operand] },
     # --- resolver.lm ---
     { name: "resolver-skips-case-arms", file: "resolver.lm",
-      from: "    in NCaseArm(_, body, _)\n      walk(body)",
-      to: "    in NCaseArm(_, body, _)\n      Ok(())",
+      from: "      Ok(NCaseArm(pattern, try(rewrite(ctx, body)), s))",
+      to: "      Ok(NCaseArm(pattern, body, s))",
       inputs: %w[t046_qualified_call_in_case_arm] },
     { name: "resolver-skips-case-subject", file: "resolver.lm",
-      from: "      try(walk(subject))\n      walk_all(arms)",
-      to: "      walk_all(arms)",
+      from: "      nsub = try(rewrite(ctx, subject))",
+      to: "      nsub = subject",
       inputs: %w[t046_qualified_call_in_case_subject] },
     { name: "resolver-skips-struct-field-values", file: "resolver.lm",
-      from: "    in NFieldInit(_, value, _)\n      walk(value)",
-      to: "    in NFieldInit(_, value, _)\n      Ok(())",
+      from: "      Ok(NFieldInit(name, try(rewrite(ctx, value)), s))",
+      to: "      Ok(NFieldInit(name, value, s))",
       inputs: %w[t046_qualified_call_in_struct_field] },
     { name: "resolver-skips-try-operands", file: "resolver.lm",
-      from: "    in NTry(operand, _)\n      walk(operand)",
-      to: "    in NTry(operand, _)\n      Ok(())",
+      from: "      Ok(NTry(try(rewrite(ctx, operand)), s))",
+      to: "      Ok(NTry(operand, s))",
       inputs: %w[t046_qualified_call_in_try_operand] }
   ].freeze
 

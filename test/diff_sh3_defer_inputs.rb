@@ -1324,8 +1324,11 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
         0
       end
     LUMA
-    "module_before_a_block" => [<<~LUMA, "module"],
+    "generic_module_function_before_a_block" => [<<~LUMA, "ジェネリック関数 id"],
       module M
+        def id[T](x: T): T
+          x
+        end
       end
       def main: Int
         [1].each do |x|
