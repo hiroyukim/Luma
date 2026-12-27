@@ -2,7 +2,7 @@
 
 require "open3"
 require "etc"
-require "digest"
+require "digest/sha2"
 require "rbconfig"
 require "tmpdir"
 require "fileutils"
