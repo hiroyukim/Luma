@@ -658,11 +658,33 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
         end
       end
     LUMA
-    "bk_function_with_a_block_parameter_never_given_a_block" => <<~LUMA
+    "bk_function_with_a_block_parameter_never_given_a_block" => <<~LUMA,
       def ignore(f: (Int) -> Int): Int
         7
       end
       def main: Int
+        0
+      end
+    LUMA
+    # --- #79 との統合: ジェネリック関数(以前は範囲外)と defer・do ブロックの組合せ ---
+    "df_integ_generic_function_taking_a_block" => <<~LUMA,
+      def each_item[T](xs: Array[T], f: (T) -> Unit): Unit
+        ()
+      end
+      def main: Int
+        0
+      end
+    LUMA
+    "df_integ_generic_module_function_before_a_block" => <<~LUMA
+      module M
+        def id[T](x: T): T
+          x
+        end
+      end
+      def main: Int
+        [1].each do |x|
+          ()
+        end
         0
       end
     LUMA
@@ -1297,14 +1319,6 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
 
   # 範囲外(C1 が「未対応」と表示して非0。名前 => [ソース, 表示に含まれる最初の範囲外の構文の名前])。defer・do ブロック自体は範囲内。
   UNSUPPORTED = {
-    "generic_function_taking_a_block" => [<<~LUMA, "ジェネリック関数"],
-      def each_item[T](xs: Array[T], f: (T) -> Unit): Unit
-        ()
-      end
-      def main: Int
-        0
-      end
-    LUMA
     "host_builtin_inside_a_defer_body" => [<<~LUMA, "組込み関数 close_resource"],
       def main: Int
         h = 1
@@ -1319,19 +1333,6 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
         xs = [1]
         xs.each do |x|
           host_args()
-          ()
-        end
-        0
-      end
-    LUMA
-    "generic_module_function_before_a_block" => [<<~LUMA, "ジェネリック関数 id"],
-      module M
-        def id[T](x: T): T
-          x
-        end
-      end
-      def main: Int
-        [1].each do |x|
           ()
         end
         0

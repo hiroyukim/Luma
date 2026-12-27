@@ -210,7 +210,7 @@ module Luma::Cli
     in None
       src.path
     end
-    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit・String・Bytes・Array・Map・構造体・列挙型・Option・Result・case・try")
+    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit・String・Bytes・Array・Map・構造体・列挙型・Option・Result・case・try・ジェネリック関数(境界なし)・interface・impl")
   end
 
   # 診断・未対応の位置は、Span の source_id が指すファイル(入口か、require で読んだファイル)の名前と本文で表示する。

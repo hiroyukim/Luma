@@ -377,6 +377,15 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
     "req_std_and_project_libraries_together" => {
       "main.lm" => "require \"std/bytes\"\nrequire \"util\"\ndef main: Int\n  Util::len(to_bytes(\"hello\"))\nend\n",
       "util.lm" => "require \"std/bytes\"\nmodule Util\n  def len(b: Bytes): Int\n    Std::Bytes.length(b)\n  end\nend\n"
+    },
+    # --- #79 との統合: ジェネリック関数・interface・impl を含むライブラリ・module(以前は範囲外) ---
+    "req_library_generic_function" => {
+      "main.lm" => "require \"g\"\n#{MAIN_INT}", "g.lm" => "def id[T](x: T): T\n  x\nend\n"
+    },
+    "mod_with_a_generic_function" => { "main.lm" => "module M\n  def id[T](x: T): T\n    x\n  end\nend\n#{MAIN_INT}" },
+    "req_library_impl_block" => {
+      "main.lm" => "require \"i\"\n#{MAIN_INT}",
+      "i.lm" => "struct S\n  x: Int\nend\ninterface I\n  def f(): Int\nend\nimpl I for S\n  def f(): Int\n    1\n  end\nend\n"
     }
   }.freeze
 
@@ -564,18 +573,12 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
   # 範囲外(`interface`・`impl`・ジェネリック関数。#79。`defer`・`do` は #80 で範囲内)。C1 は「未対応」と表示して非0。名前 => [プロジェクト, 表示に含まれる語]。
   # 位置は、そのファイルの名前で出る。
   UNSUPPORTED = {
-    "std_io_has_interfaces" => [{ "main.lm" => "require \"std/io\"\n#{MAIN_INT}" }, "interface Reader", "std/io.lm"],
-    "std_file_has_impls_and_defer" => [{ "main.lm" => "require \"std/file\"\n#{MAIN_INT}" }, "interface Reader", "std/io.lm"],
-    "library_generic_function" => [
-      { "main.lm" => "require \"g\"\n#{MAIN_INT}", "g.lm" => "def id[T](x: T): T\n  x\nend\n" }, "ジェネリック関数 id", "g.lm"
-    ],
-    "module_with_a_generic_function" => [
-      { "main.lm" => "module M\n  def id[T](x: T): T\n    x\n  end\nend\n#{MAIN_INT}" }, "ジェネリック関数 id", "main.lm"
-    ],
-    "library_impl_block" => [
-      { "main.lm" => "require \"i\"\n#{MAIN_INT}",
-        "i.lm" => "struct S\n  x: Int\nend\ninterface I\n  def f(): Int\nend\nimpl I for S\n  def f(): Int\n    1\n  end\nend\n" },
-      "interface I", "i.lm"
+    # #79 で interface・impl・ジェネリック関数が範囲に入ったので、`std/io` の範囲外は interface ではなく、最初に見つかる Host の組込み関数 `host_write`
+    # (std/io.lm:34)になった。`std/file` は先に `std/io` を読むので同じ場所で止まる。
+    "std_io_uses_a_host_builtin" => [{ "main.lm" => "require \"std/io\"\n#{MAIN_INT}" }, "組込み関数 host_write", "std/io.lm"],
+    "std_file_stops_at_the_first_host_builtin_in_std_io" => [{ "main.lm" => "require \"std/file\"\n#{MAIN_INT}" }, "組込み関数 host_write", "std/io.lm"],
+    "module_with_a_host_builtin" => [
+      { "main.lm" => "module M\n  def f(h: Int): Int\n    close_resource(h)\n    h\n  end\nend\n#{MAIN_INT}" }, "組込み関数 close_resource", "main.lm"
     ]
   }.freeze
 

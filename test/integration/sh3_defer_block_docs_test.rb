@@ -17,7 +17,7 @@ class SH3DeferBlockDocsTest < Minitest::Test
   end
 
   def test_status_md_has_the_fourth_slice_section_and_does_not_claim_full_self_compile
-    section = read("docs/selfhost/status.md")[/^## SH3 の第4の縦スライス.*?(?=^## )/m]
+    section = read("docs/selfhost/status.md")[/^## SH3 の第4の縦スライス\(Issue #80.*?(?=^## )/m]
     refute_nil section
     ["`defer do ... end`", "`array.each", "未対応", "固定点)はまだできない", "残る差", "全機能の自己コンパイルではない"].each do |w|
       assert_includes section, w

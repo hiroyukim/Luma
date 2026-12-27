@@ -57,7 +57,7 @@ bundle exec ruby -Ilib:test test/integration/sh3_loader_mutation_test.rb
 - `require "../x"`: `LUMA-T048`(パスの形)。`require "lib/missing"`: `LUMA-T049`。`a` と `b` が互いに `require`: `LUMA-T050`(`a -> b -> a`)。
 - ライブラリに式 `1 + 2`: `LUMA-T051`。診断は、そのファイルの名前(`lib/u.lm`)で出る。
 - `Nope::f()`: `LUMA-T046`。`M::zzz()`: `LUMA-T047`。同じ名前のモジュールを2回: `LUMA-T005`。
-- `require "std/io"`: 「未対応」(`std/io.lm:14:1: interface Reader`)。成功を装わない。
+- `require "std/io"`: 「未対応」(`std/io.lm:34:11: 組込み関数 host_write`)。成功を装わない。#79 との統合前は `interface Reader`(14:1)で止まっていたが、interface・impl が範囲内になり、止まる位置は Host の組込みに移った。
 
 ## 実装の制約と、次に発展させる点
 - 標準ライブラリrootは `stdlib`(作業ディレクトリからの相対)に固定。C0 は「リポジトリの `stdlib/`」。ファイルの同一性は字句の正規化で、入口が `stdlib/` の中にあって絶対パスで指定されたとき、同じファイルを `std/...` でも読む入力は、C0 と判定が違いうる(ADR 0102)。シンボリックリンクは解決しない(C0 も同じ)。

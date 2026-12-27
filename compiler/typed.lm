@@ -13,11 +13,21 @@ require "ty"
 require "symbols"
 require "decls"
 require "diagnostic"
+require "span"
 
 struct Typed
   node: Node
   ty: Ty
   kids: Array[Typed]
+end
+
+# 関数表の1項目(Issue #79、ADR 0103): 名前(普通の関数・impl のメソッドを下げた `Type@Iface.method`・特殊化 `f[Int]`)、仮引数の名前(self を含む)、
+# 本体の Span(RETURN の Span)、型付きの本体(子は本体だけ)。コード生成が、AST の `def` の並びではなく、この表の順に関数を出す(C0 の typed.children)。
+struct TFn
+  name: String
+  params: Array[String]
+  body_span: Span
+  typed: Typed
 end
 
 # 型検査の結果。syms は関数の署名(関数表の型)、roots は、定義だけのプログラムなら各 `def` の Typed(定義順。子は本体だけ)、
@@ -26,6 +36,7 @@ end
 struct TProgram
   syms: SymbolTable
   roots: Array[Typed]
+  fns: Array[TFn]
   enums: Array[Ty]
   decls: Decls
   warnings: Array[Diagnostic]

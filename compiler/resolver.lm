@@ -12,7 +12,7 @@
 #      - `puts` は、`Std::IO` に `puts` があり、トップレベルに同名の関数が無ければ `Std::IO::puts`(prelude の短縮形、ADR 0025)。
 #   3. モジュールは、その位置に、関数を `Module::name` に直した `def` の列として並べる(関数表の順序は、この展開順で決まる。self_hosting.md 3節)。
 # C0 の `Loader.reject_unloaded`(T052: Loader を通していない Program に require が残る)は、C1 では Loader が必ず require を取り除くので、起きない。
-# この単位の範囲外(do ブロック・defer・interface・impl・ジェネリック関数)は subset.lm が先に「未対応」にするので、ここでは扱わない。
+# この単位の範囲外(型パラメータの境界など)は subset.lm が先に「未対応」にするので、ここでは扱わない。`impl` のメソッドの本体も同じ規則で解決する(Issue #79)。
 require "std/error"
 require "ast"
 require "span"
@@ -215,6 +215,25 @@ module Luma::Resolver
     Ok(out)
   end
 
+  # `impl` の中のメソッド(`def`)の本体の呼出しを解決する。名前は変えない(メソッドは `Type@Iface.name` に単相化される。Issue #79、ADR 0103)。
+  def rewrite_impl_defs(ctx: RCtx, defs: Array[Node]): Result[Array[Node], Diagnostic]
+    out: Array[Node] = []
+    i = 0
+    while i < defs.len()
+      case Luma::AstAccess.def_view(defs[i])
+      in Some(d)
+        inner = RCtx.new(st: ctx.st, module_name: ctx.module_name, in_module: ctx.in_module,
+                         shadowed: with_param_names(ctx.shadowed, d.params))
+        body = try(rewrite(inner, d.body))
+        out.push(Luma::AstAccess.rebuild_def(defs[i], d.name, body))
+      in None
+        out.push(defs[i])
+      end
+      i = i + 1
+    end
+    Ok(out)
+  end
+
   def rewrite_opt(ctx: RCtx, n: Option[Node]): Result[Option[Node], Diagnostic]
     case n
     in Some(x)
@@ -288,6 +307,8 @@ module Luma::Resolver
       Ok(NCase(nsub, narms, s))
     in NCaseArm(pattern, body, s)
       Ok(NCaseArm(pattern, try(rewrite(ctx, body)), s))
+    in NImplDef(iface, iface_span, ty, defs, s)
+      Ok(NImplDef(iface, iface_span, ty, try(rewrite_impl_defs(ctx, defs)), s))
     else
       Ok(n)
     end

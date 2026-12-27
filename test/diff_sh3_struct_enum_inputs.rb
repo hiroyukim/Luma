@@ -1505,7 +1505,7 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         0
       end
     LUMA
-    "order_first_body_error_wins_over_later_case_error" => [<<~LUMA, "LUMA-T001"]
+    "order_first_body_error_wins_over_later_case_error" => [<<~LUMA, "LUMA-T001"],
       enum E
         A
       end
@@ -1517,6 +1517,20 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         in A
           0
         end
+      end
+      def main: Int
+        0
+      end
+    LUMA
+    # #78・#79 との統合: module の中のジェネリック関数が範囲に入ったので、後ろの構造体の型エラー(T002)が先に報告される(以前は未対応)。
+    "t002_struct_error_after_a_module_with_a_generic_function" => [<<~LUMA, "LUMA-T002"]
+      module M
+        def id[T](x: T): T
+          x
+        end
+      end
+      struct P
+        x: Missing
       end
       def main: Int
         0
@@ -1555,22 +1569,9 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         P.new(x: close_resource(1)).x
       end
     LUMA
-    "unsupported_in_try_operand" => [<<~LUMA, "組込み関数 host_args"],
+    "unsupported_in_try_operand" => [<<~LUMA, "組込み関数 host_args"]
       def f: Result[Int, String]
         Ok(try(Ok(host_args().len())))
-      end
-      def main: Int
-        0
-      end
-    LUMA
-    "first_unsupported_wins_over_a_later_struct_error" => [<<~LUMA, "ジェネリック関数 id"]
-      module M
-        def id[T](x: T): T
-          x
-        end
-      end
-      struct P
-        x: Missing
       end
       def main: Int
         0

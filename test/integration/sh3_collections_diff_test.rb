@@ -42,7 +42,8 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
       names = Dir.glob("{examples,stdlib}/**/*.lm", base: S::ROOT).sort
       core = DiffSh3Inputs::IN_SCOPE_FILES
       names -= core + CASES::IN_SCOPE_FILES + DiffSh3StructEnumInputs::IN_SCOPE_FILES +
-               DiffSh3LoaderInputs::IN_SCOPE_FILES + DiffSh3DeferInputs::IN_SCOPE_FILES
+               DiffSh3LoaderInputs::IN_SCOPE_FILES + DiffSh3DeferInputs::IN_SCOPE_FILES +
+               DiffSh3GenericsInputs::IN_SCOPE_FILES
       names.map { |n| S.file_input(n, scope: :out) }
     end
 
@@ -104,8 +105,9 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
   # 「未対応」と明示して非0で終わる。#77 で範囲に入った例(構造体・列挙型・case・try のもの)は sh3_struct_enum_diff_test.rb が比べる。
   def test_files_outside_the_range_are_reported_unsupported
     out = self.class.inputs(:rest)
-    # #78 で範囲に入った stdlib・examples(DiffSh3LoaderInputs::IN_SCOPE_FILES)は、sh3_loader_diff_test.rb が比べる。
-    assert_operator out.size + DiffSh3LoaderInputs::IN_SCOPE_FILES.size, :>=, 20
+    # #78・#79・#80 で範囲に入った stdlib・examples は、sh3_loader_・sh3_generics_・sh3_defer_block_diff_test.rb が比べる。
+    # 範囲が広がるたびに範囲外は減る(統合後の実測は stdlib 全件と Host の組込みを使う例の11件)ので、下限は空でないことの番人。
+    assert_operator out.size, :>=, 11
     assert(out.any? { |i| i.name.start_with?("stdlib/") })
     results = H.parallel_map(out.map { |i| [i] }) { |input| [input, self.class.output_of(self.class.c1, input)] }
     results.each do |input, (lbc, err, code)|

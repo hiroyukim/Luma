@@ -1,0 +1,112 @@
+# ジェネリック関数の単相化と interface/impl の状態(C0 の TypeChecker の @generic_fns・@fn_instances・@fn_queue・@current_instance・@tparams・
+# @validating と、@interfaces・@methods・@impls・@interface_names に対応。SH3、Issue #79、ADR 0103)。
+# 構造体のフィールドは書き換えられない(ADR 0079)ので、置き換える欄は1要素の Array(セル)に入れ、足すだけの表は Map・Array のまま持つ。
+# 型検査(typecheck.lm)が作り、プログラム全体で1つを共有する(関数ごとの状態 TcState の `mono`)。
+# 境界 `[T: Iface]` は範囲外(subset.lm が拒否する)ので、不透明な型パラメータの境界の表(C0 の @opaque_bounds)は持たない。
+require "ast_access"
+require "ty"
+require "symbols"
+require "strutil"
+
+# 特殊化された関数(C0 の Specialization::FunctionInstance)。name は "f[Int]"、template は雛形の def、args は型引数(雛形の型パラメータと同じ並び)、
+# depth は、特殊化が別の特殊化を呼んで広がった深さ(1 から)。
+struct FnInst
+  name: String
+  template: DefView
+  args: Array[Ty]
+  depth: Int
+end
+
+# 型のメソッド表の項目(C0 の Interfaces::MethodEntry)。function は下げた関数の名前 `Type@Iface.method`。
+struct MethodEntry
+  iface: String
+  function: String
+end
+
+struct Mono
+  iface_names: Array[String]
+  ifaces: Map[String, Map[String, FnSig]]
+  methods: Map[String, Map[String, Array[MethodEntry]]]
+  impls: Map[String, Bool]
+  generic_fns: Map[String, DefView]
+  instances: Array[Map[String, FnInst]]
+  queue: Array[Array[FnInst]]
+  qpos: Array[Int]
+  current: Array[Option[FnInst]]
+  tparams: Array[Map[String, Ty]]
+  validating: Array[Bool]
+end
+
+module Luma::Mono
+  def empty: Mono
+    iface_names: Array[String] = []
+    ifaces = Map[String, Map[String, FnSig]]()
+    methods = Map[String, Map[String, Array[MethodEntry]]]()
+    impls = Map[String, Bool]()
+    generic_fns = Map[String, DefView]()
+    instances: Array[Map[String, FnInst]] = [Map[String, FnInst]()]
+    first_queue: Array[FnInst] = []
+    queue: Array[Array[FnInst]] = [first_queue]
+    qpos: Array[Int] = [0]
+    no_current: Option[FnInst] = None
+    current: Array[Option[FnInst]] = [no_current]
+    tparams: Array[Map[String, Ty]] = [Map[String, Ty]()]
+    validating: Array[Bool] = [false]
+    Mono.new(iface_names: iface_names, ifaces: ifaces, methods: methods, impls: impls, generic_fns: generic_fns, instances: instances,
+             queue: queue, qpos: qpos, current: current, tparams: tparams, validating: validating)
+  end
+
+  # 型 `type_name` がインターフェース `iface` を実装しているか(C0 の @impls.include?)。キーは `Type@Iface`(識別子に `@` は使えないので衝突しない)。
+  def impl_key(type_name: String, iface: String): String
+    "#{type_name}@#{iface}"
+  end
+
+  def has_impl(m: Mono, type_name: String, iface: String): Bool
+    m.impls.has(impl_key(type_name, iface))
+  end
+
+  # 実装のメソッドを下げた関数の名前(C0 の Interfaces.function_name)。
+  def function_name(type_name: String, iface: String, method: String): String
+    "#{type_name}@#{iface}.#{method}"
+  end
+
+  def is_interface(m: Mono, name: String): Bool
+    found = false
+    i = 0
+    while i < m.iface_names.len()
+      if Luma::Str.same(m.iface_names[i], name)
+        found = true
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  def instances_of(m: Mono): Map[String, FnInst]
+    m.instances[0]
+  end
+
+  def pending(m: Mono): Bool
+    m.qpos[0] < m.queue[0].len()
+  end
+
+  def current_depth(m: Mono): Int
+    case m.current[0]
+    in Some(inst)
+      inst.depth
+    in None
+      0
+    end
+  end
+
+  # 検査待ちの先頭を取り出す(C0 の `@fn_queue.shift`)。待ちが無ければ None。
+  def take_pending(m: Mono): Option[FnInst]
+    if pending(m)
+      i = m.qpos[0]
+      m.qpos.set(0, i + 1)
+      Some(m.queue[0][i])
+    else
+      None
+    end
+  end
+end

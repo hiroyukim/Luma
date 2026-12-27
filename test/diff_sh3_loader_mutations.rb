@@ -288,7 +288,7 @@ module DiffSh3LoaderMutations # rubocop:disable Metrics/ModuleLength -- 行数�
     { name: "subset-does-not-scan-module-bodies", file: "subset.lm",
       from: "    in NModuleDef(_, defs, _)\n      scan_all(defs)\n",
       to: "    in NModuleDef(_, defs, _)\n      None\n",
-      inputs: %w[module_with_a_generic_function] },
+      inputs: %w[module_with_a_host_builtin] },
     { name: "build-always-embeds-the-source", file: "build.lm",
       from: "Ok(Luma::Lbc.dump_with(program, sources.len() == 1, path, text))",
       to: "Ok(Luma::Lbc.dump_with(program, true, path, text))",

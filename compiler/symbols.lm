@@ -107,6 +107,19 @@ module Luma::Symbols
     t.names.push(sig.name)
   end
 
+  # 名前の表を、先頭 n 個の関数だけにする(ジェネリック関数の本体を不透明な型で検査したときに足した特殊化の署名を捨てる。C0 の sandboxed。Issue #79)。
+  def truncate(t: SymbolTable, n: Int): Unit
+    while t.names.len() > n
+      case t.names.pop()
+      in Some(name)
+        t.sigs.remove(name)
+        ()
+      in None
+        ()
+      end
+    end
+  end
+
   # 組込み関数は利用者の関数と同じ表に入る(利用者は同名を定義できない)ので、組込みを先に引く(C0 の builtin_signatures)。
   def find(t: SymbolTable, name: String): Option[FnSig]
     case builtin_sig(name)

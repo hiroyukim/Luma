@@ -44,7 +44,8 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
       # (ここでは範囲外として数えない)。
       rest = Dir.glob("examples/**/*.lm", base: S::ROOT).sort - CASES::IN_SCOPE_FILES -
              DiffSh3CollectionInputs::IN_SCOPE_FILES - DiffSh3StructEnumInputs::IN_SCOPE_FILES -
-             DiffSh3LoaderInputs::IN_SCOPE_FILES - DiffSh3DeferInputs::IN_SCOPE_FILES
+             DiffSh3LoaderInputs::IN_SCOPE_FILES - DiffSh3DeferInputs::IN_SCOPE_FILES -
+             DiffSh3GenericsInputs::IN_SCOPE_FILES
       in_scope + rest.map { |n| S.file_input(n, scope: :out) }
     end
 

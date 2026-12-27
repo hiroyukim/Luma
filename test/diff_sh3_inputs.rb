@@ -337,12 +337,23 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1 % 0
       end
     LUMA
-    "trap_recursion_limit" => <<~LUMA
+    "trap_recursion_limit" => <<~LUMA,
       def f(n: Int): Int
         f(n + 1)
       end
       def main: Int
         f(0)
+      end
+    LUMA
+    # --- #78・#79 との統合: module の中のジェネリック関数(以前は範囲外) ---
+    "module_with_a_generic_function" => <<~LUMA
+      module M
+        def id[T](x: T): T
+          x
+        end
+      end
+      def main: Int
+        1
       end
     LUMA
   }.freeze
@@ -662,52 +673,18 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
   # defer・do ブロックは #80(ADR 0101)で範囲内になったので、その入力は test/diff_sh3_defer_inputs.rb へ移した(ここには残っていない)。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
-    # `module`・`require` は #78(ADR 0102)で範囲内になった。module の中の範囲外の構文は、そのまま「未対応」になる。
-    "module_with_a_generic_function" => [<<~LUMA, "ジェネリック関数 id"],
-      module M
-        def id[T](x: T): T
-          x
-        end
-      end
-      def main: Int
-        1
-      end
-    LUMA
-    "interface_definition" => [<<~LUMA, "interface"],
-      interface I
-        def f: Int
-      end
-      def main: Int
-        1
-      end
-    LUMA
-    "generic_function" => [<<~LUMA, "ジェネリック"],
-      def id[T](x: T): T
-        x
-      end
-      def main: Int
-        id[Int](1)
-      end
-    LUMA
+    # `module`・`require` は #78(ADR 0102)、ジェネリック関数は #79(ADR 0103)で範囲内になった。
     "builtin_call" => [<<~LUMA, "組込み関数"],
       def main: Int
         close_resource(1)
         1
       end
     LUMA
-    "first_unsupported_wins" => [<<~LUMA, "組込み関数 open_resource"],
+    "first_unsupported_wins" => [<<~LUMA, "組込み関数 open_resource"]
       def main: Int
         a = open_resource("x")
         b = close_resource(1)
         1
-      end
-    LUMA
-    "type_application" => [<<~LUMA, "型適用"]
-      def f(x: Int): Int
-        x
-      end
-      def main: Int
-        f[Int](1)
       end
     LUMA
   }.freeze
