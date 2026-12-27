@@ -1,6 +1,8 @@
 # Ruby製教育用プログラミング言語：AI開発設計書
 
-版: 0.7 / 作成日: 2026-12-23 / 更新日: 2026-12-26 / 状態: 実装開始用の設計案
+版: 0.8 / 作成日: 2026-12-23 / 更新日: 2026-12-26 / 状態: 実装開始用の設計案
+
+v0.8更新: 標準ライブラリに、Lumaで自作する高速な正規表現エンジン `Std::Regexp` を、計画として追加する(9節の表、12節の R1、14節の研究ゲート)。方式は研究ゲートで比較して決める。ADRで決めるまで実装しない(草案)。
 
 v0.7更新: 最終的な計画として、Ruby製のC0・VMを Spinel(Ruby AOTコンパイラ。https://github.com/matz/spinel)でネイティブ実行ファイルにする項目 N2 を12節に追加する(開発道具としての任意機能。詳細は ADR で決めるまで実装しない)。
 
@@ -324,6 +326,7 @@ mapは入力順の結果を返す。CPU並列性はワーカーPIDと開始・�
 | Std::Parallel | プロセス並列map | ランタイム＋言語 |
 | Std::Net / Std::HTTP | TCP、HTTPクライアント・サーバー | Luma。ソケット等は最小Host ABI |
 | Std::Log / Std::Test | 構造化ログ、テスト、assert | 言語主体 |
+| Std::Regexp(草案) | 正規表現のコンパイルと照合。入力長に対して線形時間の照合を目標にする(後戻りによる指数時間を避ける)。Stringは文字(Unicodeスカラー値)単位、Bytesはバイト単位で、API・位置・Spanを分ける | Luma。Host ABIは使わない(純粋な計算)。方式は12節 R1 の研究で決める |
 
 requireパスは名前空間に対応する小文字の `std/io`、`std/json` 等。ファイル探索は確定したプロジェクトrootと標準ライブラリrootだけを使い、Rubyのrequireを対象言語のrequireとして実行しない。
 
@@ -459,6 +462,7 @@ AGENTS.md
 | SH0〜SH4 | Luma製標準ライブラリとコンパイラへの移植 | 詳細仕様に従いC0→C1→C2→C3を検査。高度な機能も移植して自己コンパイル |
 | D1 | デバッガ(基礎。10.1節) | 単一VMで、ブレークポイント・step/next/finish/stepi・ローカルとスタックとヒープの表示。台本(`--script`)で決定的に再現。デバッガの有無で値・trap・出力・終了コードが同一。無効時の性能が基準の1.5倍以下。`--gc-stress` と併用してもGCのルートが保たれる。前提: M3(trace)、M5(ヒープ)、M7(`.lbc`)。実装の前に10.1節の未決をADRで決める |
 | D2 | デバッガ(タスク・プロセス対応) | M10・M11の後。タスク・チャネル・子プロセスの状態の表示と、停止の単位。10.1節の未決5を決める |
+| R1 | 正規表現エンジン `Std::Regexp`(草案。研究ゲート付き) | 14節の研究カード(最低2方式の比較)とADRの後に実装する。Lumaで書き、外部の正規表現ライブラリ(Rubyの `Regexp`・`String#match`・`gsub` 等を含む)に処理を委譲しない(CLAUDE.md 1節・8節)。受け入れ条件(案): (1)基準実装(単純な後戻りまたは定義どおりの照合器)との差分テストで、一致・不一致・部分一致の位置・捕捉グループが同じ。(2)ReDoS型の入力(`(a+)+b` 等)で、入力長に対する時間が線形に近いことを、命令数などの決定的な指標で計測する(壁時計に頼らない)。(3)UTF-8の多バイト・不正UTF-8・空文字列・巨大入力・キャンセル(Context)の境界。(4)構文エラーは安定したcodeと位置で報告する。(5)対応する構文の範囲(後方参照・先読み等の、線形時間と両立しないものは、初版で扱うか、未対応と明記するか)を、ADRで決める。(6)性能は `bench/` に追加し、基準比を記録する。前提: SH3まで(文字列・配列・Mapがコンパイルできる)。実装の前に、研究カードと範囲のADRを置く |
 | N1 | 任意のネイティブバックエンド | ABI・固定幅値等を別ADRで決定し、VMとの適合性テスト |
 | N2 | Ruby製C0・VMの Spinel によるネイティブ化(最終段階の計画。草案) | Spinel(Ruby→C→システムの `cc`。ソースからビルド。Rubyランタイム不要の実行ファイルを作る)で、`lib/luma/` のC0とVMをネイティブ実行ファイルにする。**開発・配布の高速化のための任意機能**で、言語本体の必須依存にしない(通常の `ruby` コマンドでの実行は維持。`--disable-gems` のスモークテストも変えない)。Spinel・libprism・`cc` はビルド時の道具で、Luma の構文解析や実行には使わない(CLAUDE.md 1節。Luma自身のParserはC0・C1のまま)。受け入れ条件(案): 同じ入力で、CRubyで動かしたC0・VMと、ネイティブ版の stdout・stderr・終了コード・`.lbc` がバイト一致(差分テスト)。C1/C2/C3 の固定点検査をネイティブ版のC0でも通す。全テスト時間・`bench/run.rb` の測定値の前後比較を記録する。Spinelの制約(`docs/limitations.md`)に合わない Ruby の書き方は、C0・VMのコードを直すか、未対応として記録する(回避して成功を装わない)。前提: SH4まで、またはその見通し。実装の前に、対応範囲・ビルド手順・版の固定・ライセンス確認(Spinel は MIT)・標準ライブラリ以外への依存の有無を ADR で決める |
 
@@ -493,6 +497,8 @@ SH0/SH1はM7以降、SH2/SH3は必要機能がそろったサブセットで先�
 | R5 | Daan Leijen, *Algebraic Effects for Functional Programming*, MSR-TR-2016-29, 2016. https://www.microsoft.com/en-us/research/publication/algebraic-effects-for-functional-programming/ | 解説を兼ねた技術報告。PDF本文取得、概要を確認 | effect row、操作的意味論、コンパイル方式の入口 |
 | R6 | David F. Bacon, Perry Cheng, V. T. Rajan, *A Unified Theory of Garbage Collection*, OOPSLA 2004. https://research.ibm.com/publications/a-unified-theory-of-garbage-collection | 理論原著。著者所属機関の抄録・書誌確認 | tracing/参照カウントの比較枠組み。最新研究とは呼ばない |
 | R7 | Go公式 io / context documentation. https://pkg.go.dev/io / https://pkg.go.dev/context | 公式API仕様。論文ではない | I/O抽象化とキャンセルの比較資料 |
+
+R1(正規表現エンジン)の調査計画(未着手。以下は検索の出発点で、読んだ文献ではない): 調査順は CLAUDE.md 9節のとおり、サーベイ/レビュー→代表的原著→後続研究→公開成果物→小実験。検索語の候補: regular expression matching linear time、Thompson NFA、Pike VM、lazy DFA、regular expression derivatives(Brzozowski微分)、submatch extraction、POSIX/leftmost-first 意味論、ReDoS、bit-parallel matching、SIMD matching。公開実装(例: RE2、Rustの regex、Hyperscan)は資料として読み、依存・vendor化・転載はしない。「最新」は、検索日と期間を研究カードに書いたうえで、2020年代の後続原著を探して判断する(古典を最新理論と呼ばない。論文の主張は、再現するまで、未検証として扱う)。最低2方式(例: NFAシミュレーションと、微分またはlazy DFA)を、同じ基準実装・同じコーパスで比較し、採否をADRに残す。
 
 追加で必要な調査: GC・型／エフェクト・等式飽和のサーベイ論文、2024〜2026年の後続原著、実装成果物。適切なサーベイが見つからないときは「未発見」と記録し、原著の関連研究から比較表を作る。レビュー・技術報告・原著・公式仕様を偽って同じ分類にしない。
 
