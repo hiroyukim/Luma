@@ -1,6 +1,6 @@
 # バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。命令・定数表・関数表・型の表と、
 # それを束ねる BcProgram。不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit・String・Bytes・
-# Array・Map・構造体・列挙型(case/in・try)の命令で、ブロック型表は空(.lbc には空の表として書く。Serializer)。構造体表は宣言順、配列型表・
+# Array・Map・構造体・列挙型(case/in・try)の命令と defer・do ブロックの命令(DEFER・DEFER_END・MAKE_BLOCK・BLOCK_END・CALL_BLOCK。#80)。ブロック型表は MAKE_BLOCK を出した順(Serializer が書く)。構造体表は宣言順、配列型表・
 # Map型表・列挙型表は、ユーザーの列挙型(宣言順)を先に、単相化した Option[T]・Result[T,E] は作った順に並べる(C0 と同じ)。
 # 命令の名前(opcode)は C0 と同じ文字列(`ADD`・`JUMP_IF_FALSE` ...)。オペランドは、なし・整数・2つ組・3つ組(`GET_VARIANT_FIELD`)の4種。
 # 変種名はプログラム全体で1つの名前空間(T005)なので、Operand は Oper、Const は Const で始める(BinOp の Op... と重ならない)。
@@ -52,7 +52,8 @@ struct EnumType
 end
 
 # structs は構造体表。array_types・map_types は型(`TyArray`・`TyMap`)の表、enums は列挙型表。NEW_STRUCT・NEW_ARRAY・NEW_MAP・NEW_VARIANT・ARRAY_POP・
-# MAP_GET・STR_FROM_BYTES などが添字で参照する。
+# MAP_GET・STR_FROM_BYTES などが添字で参照する。block_types は関数型(ブロックの型。`TyFn`)の表で、MAKE_BLOCK が添字で参照する(#80、ADR 0101。
+# MAKE_BLOCK を出した順に並ぶ)。
 struct BcProgram
   instrs: Array[Instr]
   consts: Array[Const]
@@ -62,6 +63,7 @@ struct BcProgram
   array_types: Array[Ty]
   map_types: Array[Ty]
   enums: Array[EnumType]
+  block_types: Array[Ty]
 end
 
 module Luma::Bc

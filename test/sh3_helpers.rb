@@ -8,6 +8,7 @@ require "diff_harness"
 require "diff_sh3_inputs"
 require "diff_sh3_collections_inputs"
 require "diff_sh3_struct_enum_inputs"
+require "diff_sh3_defer_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
@@ -104,6 +105,24 @@ module SH3Helpers
 
   def struct_enum_unsupported_inputs
     DiffSh3StructEnumInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_struct_enum_out) }
+  end
+
+  # Issue #80(defer と do ブロック)の入力。警告つきの入力(WARNINGS)は、stderr の警告まで C0 と一致する。
+  def defer_valid_inputs
+    all = DiffSh3DeferInputs::VALID.merge(DiffSh3DeferInputs::VALID_TRAPS)
+    all.map { |n, text| input(n, text, scope: :in, kind: :sh3_defer_valid) }
+  end
+
+  def defer_warning_inputs
+    DiffSh3DeferInputs::WARNINGS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_warning) }
+  end
+
+  def defer_error_inputs
+    DiffSh3DeferInputs::ERRORS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_error) }
+  end
+
+  def defer_unsupported_inputs
+    DiffSh3DeferInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_defer_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。

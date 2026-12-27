@@ -182,7 +182,7 @@ module Luma::Lbc
     doc.push(member("structs", structs_json(p.structs)))
     doc.push(member("array_types", type_names(p.array_types)))
     doc.push(member("enums", enums_json(p.enums)))
-    doc.push(member("block_types", empty_list()))
+    doc.push(member("block_types", type_names(p.block_types)))
     if p.map_types.len() > 0
       doc.push(member("map_types", type_names(p.map_types)))
     end
