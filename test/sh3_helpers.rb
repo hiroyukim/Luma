@@ -1,0 +1,75 @@
+# frozen_string_literal: true
+
+require "open3"
+require "rbconfig"
+require "tmpdir"
+require "fileutils"
+require "diff_harness"
+require "diff_sh3_inputs"
+
+# Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
+# `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
+# DiffHarness.compare(Issue #64、ADR 0076)の実行器の形(call(mode, path))に合わせるので、差分テスト基盤(test/diff_harness.rb)は
+# 変えずに使う。
+module SH3Helpers
+  H = DiffHarness
+  ROOT = H::ROOT
+  COMPILER = File.join(ROOT, "compiler")
+  MODE = ["build"].freeze
+
+  module_function
+
+  # C1 の .lbc(compiler/ から C0 が作る)。dir を変えると、変異を入れたコピーから作る。
+  def build_c1(dir = COMPILER) = H::C1Build.build(dir, File.join(Dir.mktmpdir("luma-c1"), "c1.lbc"))
+
+  # 出力先を一時ディレクトリにして build を動かし、.lbc の内容(作られなければ空文字列)・stderr・終了コードを返す。stdout も空であること
+  # を確かめるため、stdout に出たものは .lbc の前に付ける(通常は空)。
+  def build_with(cmd, path, extra_args = [])
+    Dir.mktmpdir("luma-sh3-out") do |dir|
+      out_path = File.join(dir, "out.lbc")
+      stdout, stderr, status = Open3.capture3(*cmd, "build", path, "-o", out_path, *extra_args, chdir: ROOT)
+      lbc = File.file?(out_path) ? File.binread(out_path) : ""
+      ["#{stdout}#{lbc}", stderr, status.exitstatus]
+    end
+  end
+
+  def c0_runner
+    ->(_mode, path) { build_with(H::Runners.ruby_cmd, path) }
+  end
+
+  # C1 の build は `exec c1.lbc -- build PATH -o OUT`。`--` の後ろは host_args になる。
+  def c1_runner(lbc)
+    cmd = [*H::Runners.ruby_cmd, "exec", lbc, "--"]
+    ->(_mode, path) { build_with(cmd, path) }
+  end
+
+  # テスト用の入力(固定の名前、一時ディレクトリ)。プロセス終了時に消す。
+  def inputs_dir
+    @inputs_dir ||= Dir.mktmpdir("luma-sh3-in").tap do |dir|
+      at_exit { FileUtils.remove_entry(dir) if File.directory?(dir) }
+    end
+  end
+
+  def write_input(name, text)
+    path = File.join(inputs_dir, "#{name}.lm")
+    File.binwrite(path, text)
+    path
+  end
+
+  # scope: :in は C0 と完全に一致しなければならない。:out は C1 が「未対応」と表示して非0で終わる(成功を装わない)。
+  def input(name, text, scope:, kind:)
+    H::Input.new(name: name, path: write_input(name, text), kind: kind, scope: scope)
+  end
+
+  def valid_inputs = DiffSh3Inputs::VALID.map { |n, text| input(n, text, scope: :in, kind: :sh3_valid) }
+
+  def error_inputs = DiffSh3Inputs::ERRORS.map { |n, (text, _code)| input(n, text, scope: :in, kind: :sh3_error) }
+
+  def unsupported_inputs
+    DiffSh3Inputs::UNSUPPORTED.map { |n, (text, _what)| input(n, text, scope: :out, kind: :sh3_out) }
+  end
+
+  def file_input(name, scope: :in)
+    H::Input.new(name: name, path: File.join(ROOT, name), kind: :example, scope: scope)
+  end
+end

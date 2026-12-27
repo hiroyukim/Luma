@@ -94,7 +94,8 @@ module Luma
         @fs.write(path, yield)
         0
       rescue SystemCallError => e
-        @stderr.puts("luma: cannot write #{path}: #{e.message}")
+        # OSのメッセージだけ(Rubyが足す ` @ rb_sysopen - path` は付けない。C1 と文言をそろえる、ADR 0092)。
+        @stderr.puts("luma: cannot write #{path}: #{Host::FdErrors.system_message(e)}")
         2
       end
     end

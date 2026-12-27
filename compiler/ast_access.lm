@@ -1,0 +1,78 @@
+# 型検査・コード生成が AST の `def` を読むための窓口(SH3、Issue #75、ADR 0088)。
+# `NDef` の変種の形(フィールドの並び)を知っているのはこのファイルだけにする。Parser が `NDef` に項目を足したとき(型パラメータ境界
+# `[T: Iface]`、#73・ADR 0085 など)に、直すのをここ1か所にとどめるため。それ以外のファイルは DefView を使う。
+require "ast"
+require "span"
+
+struct DefView
+  name: String
+  type_params: Array[String]
+  params: Array[Node]
+  return_type: Node
+  body: Node
+  span: Span
+end
+
+struct ParamView
+  name: String
+  type: Node
+  span: Span
+end
+
+module Luma::AstAccess
+  # `def` なら DefView。それ以外のノードは None。
+  def def_view(n: Node): Option[DefView]
+    case n
+    in NDef(name, type_params, _, params, return_type, body, span)
+      Some(DefView.new(name: name, type_params: type_params, params: params, return_type: return_type, body: body, span: span))
+    else
+      None
+    end
+  end
+
+  def is_def(n: Node): Bool
+    case n
+    in NDef(_, _, _, _, _, _, _)
+      true
+    else
+      false
+    end
+  end
+
+  # 項目がすべて `def` か(C0 の Entry.definitions?)。そうでなければ単一の式のプログラム(式モード)。
+  def all_defs(items: Array[Node]): Bool
+    ok = true
+    i = 0
+    while i < items.len()
+      if is_def(items[i]) == false
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  def param_view(n: Node): Option[ParamView]
+    case n
+    in NParam(name, type, span)
+      Some(ParamView.new(name: name, type: type, span: span))
+    else
+      None
+    end
+  end
+
+  # NProgram の項目。NProgram でなければ空(Parser は必ず NProgram を返す)。
+  def items(program: Node): Array[Node]
+    case program
+    in NProgram(items, _)
+      items
+    else
+      none: Array[Node] = []
+      none
+    end
+  end
+
+  def program_span(program: Node): Span
+    Luma::Ast.span_of(program)
+  end
+end

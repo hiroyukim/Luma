@@ -1,0 +1,83 @@
+# build の工程(C0 の cli/lbc_commands.rb の run_build と cli/compilation.rb の compile_source に対応。SH3、Issue #75、ADR 0088)。
+# 順序は C0 と同じ: 字句(Lexer)→ 構文(Parser)→ [C1 だけ: 範囲の検査 subset.lm]→ 名前(resolver.lm)→ 型検査(typecheck.lm、main の
+# 検査を含む)→ コード生成(codegen.lm)→ `.lbc` の文字列(lbc.lm)。Verifier は通さない(生成したバイトコードは C0 の `exec` が読込み時に
+# 検証する。Verifier の移植は SH3 の別の単位)。ファイルの読み書き・引数の処理は cli.lm。最初の診断で止め、`.lbc` は作らない。
+# 結果は、成功なら `.lbc` の文字列、失敗なら診断(C0 と同じ文面・終了コード2)か「未対応」(範囲外の構文。成功を装わない)。
+require "std/error"
+require "std/bytes"
+require "source"
+require "span"
+require "diagnostic"
+require "lexer"
+require "parser"
+require "ast"
+require "ast_access"
+require "subset"
+require "resolver"
+require "typecheck"
+require "codegen"
+require "lbc"
+require "strutil"
+
+enum BuildError
+  BuildDiagnostic(Diagnostic)
+  BuildUnsupported(Span, String)
+end
+
+module Luma::Build
+  def compile(src: Source): Result[String, BuildError]
+    case Luma::Lexer.tokenize(src)
+    in LexFail(d)
+      Err(BuildDiagnostic(d))
+    in LexOk(tokens)
+      case Luma::Parser.parse(tokens)
+      in Err(d)
+        Err(BuildDiagnostic(d))
+      in Ok(ast)
+        compile_ast(src, ast)
+      end
+    end
+  end
+
+  def compile_ast(src: Source, ast: Node): Result[String, BuildError]
+    case front_failure(ast)
+    in Some(e)
+      Err(e)
+    in None
+      emit_text(src, Luma::Compiler.compile(ast))
+    end
+  end
+
+  # 範囲の検査 → 名前 → 型検査。最初の失敗。無ければ None。
+  def front_failure(ast: Node): Option[BuildError]
+    case Luma::Subset.check(ast)
+    in Some(u)
+      return Some(BuildUnsupported(u.span, u.what))
+    in None
+      ()
+    end
+    case Luma::Resolver.resolve(ast)
+    in Err(d)
+      return Some(BuildDiagnostic(d))
+    in Ok(_)
+      ()
+    end
+    case Luma::TypeChecker.check_program(ast)
+    in Err(d)
+      Some(BuildDiagnostic(d))
+    in Ok(_)
+      None
+    end
+  end
+
+  # 埋め込むソース: 識別は basename(絶対パスや cwd で変わる文字列を入れない。C0 の project_relative)と、本文(UTF-8)。
+  # 字句解析が通った本文は有効な UTF-8 なので None にはならない(ならなければ、成功を装わず内部エラーにする)。
+  def emit_text(src: Source, program: BcProgram): Result[String, BuildError]
+    case string_from_utf8(src.bytes)
+    in Some(text)
+      Ok(Luma::Lbc.dump(program, Luma::Str.basename(src.path), text))
+    in None
+      Err(BuildDiagnostic(Luma::Diagnostic.make("C1-INTERNAL", "source is not valid UTF-8", None)))
+    end
+  end
+end

@@ -2,6 +2,7 @@
 # 終了コード」(成功0、CLI不正・コンパイルエラー・読込み失敗2)を返す。実際のプロセスの終了コードは、
 # main.lm が host_exit(code) で返す(ADR 0073・0074、Issue #71)。
 # tokens は Lexer(lexer.lm、Issue #65)、ast は Lexer と Parser(parser.lm・ast_print.lm、Issue #66 の前半・後半)で C0 と同じ出力を返す。
+# build は Int・Bool・Unit の範囲(SH3 の最初の縦スライス、Issue #75、ADR 0088)。範囲外の構文は「未対応」と表示して非0。
 # Parser が内部の目印(code `C1-UNSUPPORTED`)を返したときは、「未対応」と明示して非0を返す(成功を装わない)。Parser 後半(ADR 0084)で
 # C0 の文法は全部読めるので、今 Parser はこれを返さない(将来 C0 に構文が増えて C1 が追いつくまでの仕組みとして残す)。
 require "std/error"
@@ -14,6 +15,7 @@ require "token_print"
 require "parser"
 require "ast_print"
 require "diagnostic"
+require "build"
 
 module Luma::Cli
   def same(a: String, b: String): Bool
@@ -46,8 +48,7 @@ module Luma::Cli
   end
 
   def is_c0_command(command: String): Bool
-    same(command, "hir") || same(command, "ir") || same(command, "run") || same(command, "build") ||
-      same(command, "exec") || same(command, "disasm")
+    same(command, "hir") || same(command, "ir") || same(command, "run") || same(command, "exec") || same(command, "disasm")
   end
 
   # `--json` は位置によらず取り除く(C0は argv から delete する)。args[0] はコマンドなので除く。
@@ -168,6 +169,104 @@ module Luma::Cli
     end
   end
 
+  # --- build(Issue #75) ---
+
+  # args[1..] のうち、最初の `-o` と、その次の値(出力先)。C0 の take_option("-o")。値が無ければ None。
+  def output_index(args: Array[String]): Int
+    found = 0 - 1
+    i = 1
+    while found < 0 && i < args.len()
+      if same(args[i], "-o")
+        found = i
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  # `-o` と値、`--json` を取り除いた、ソースの指定(C0 は `-o` を先に取り、with_source が `--json` を取り除く)。
+  def build_operands(args: Array[String], out_index: Int): Array[String]
+    rest: Array[String] = []
+    i = 1
+    while i < args.len()
+      skip = i == out_index || i == out_index + 1 || same(args[i], "--json")
+      if skip == false
+        rest.push(args[i])
+      end
+      i = i + 1
+    end
+    rest
+  end
+
+  # 範囲外の構文(位置つき)を「未対応」と表示する。成功を装わない。終了コード2。
+  def report_unsupported_build(src: Source, s: Span, what: String): Int
+    where = case Luma::Source.location(src, s.start_byte)
+    in Some(loc)
+      "#{src.path}:#{loc.line}:#{loc.column}"
+    in None
+      src.path
+    end
+    unsupported("build", "#{where}: #{what}。この単位の範囲は Int・Bool・Unit だけ")
+  end
+
+  def report_build_error(src: Source, e: BuildError): Int
+    case e
+    in BuildDiagnostic(d)
+      report_diagnostic(d, src)
+    in BuildUnsupported(s, what)
+      report_unsupported_build(src, s, what)
+    end
+  end
+
+  # 出力先へ書く。失敗は `luma: cannot write PATH: 理由`(C0 の write_file と同じ文面。理由は OS のメッセージ)。終了コード2。
+  def write_output(path: String, text: String): Int
+    case Std::File.open(path, 1)
+    in Err(e)
+      skip = 12 + byte_length(to_bytes(path)) + 2
+      Luma::Out.err("luma: cannot write #{path}: #{reason_after(e.message, skip)}")
+      2
+    in Ok(f)
+      written = Std::File.write_all(f, to_bytes(text))
+      closed = f.close()
+      case written
+      in Err(e)
+        Luma::Out.err("luma: cannot write #{path}: #{reason_after(e.message, after_first_colon(e.message))}")
+        2
+      in Ok(_)
+        case closed
+        in Err(e)
+          Luma::Out.err("luma: cannot write #{path}: #{reason_after(e.message, after_first_colon(e.message))}")
+          2
+        in Ok(_)
+          0
+        end
+      end
+    end
+  end
+
+  # luma build SOURCE -o OUT。コンパイルに失敗したら、出力のファイルを作らない。
+  def run_build(args: Array[String]): Int
+    out_index = output_index(args)
+    if out_index < 0 || out_index + 1 >= args.len()
+      return usage_error("build needs -o <program.lbc>")
+    end
+    rest = build_operands(args, out_index)
+    if rest.len() != 1
+      return usage_error("expected exactly one source path")
+    end
+    case read_source(rest[0])
+    in None
+      2
+    in Some(src)
+      case Luma::Build.compile(src)
+      in Ok(text)
+        write_output(args[out_index + 1], text)
+      in Err(e)
+        report_build_error(src, e)
+      end
+    end
+  end
+
   def has_json(args: Array[String]): Bool
     found = false
     i = 1
@@ -203,6 +302,8 @@ module Luma::Cli
       usage_error("no command given")
     elsif same(args[0], "tokens") || same(args[0], "ast")
       with_source(args[0], args)
+    elsif same(args[0], "build")
+      run_build(args)
     elsif is_c0_command(args[0])
       unsupported(args[0], "C1 のサブコマンドは tokens・ast の入口だけ")
     else

@@ -1,0 +1,118 @@
+# Serializer(`.lbc` の書出し。C0 の lib/luma/bytecode/serializer.rb・serializer/encoder.rb に対応。SH3、Issue #75、ADR 0088・0091)。
+# 決定的な出力(self_hosting.md 3節): キーの順序を固定する(format, format_version, top_locals, constants, structs, array_types, enums,
+# block_types, functions, instructions, source)。時刻・PID・乱数・絶対パスを入れない(ソースの識別は basename)。末尾に改行を1つ。
+# 整形は json.lm の Luma::Json.pretty(2空白の字下げ、空の配列は `[]`。C0 も ADR 0091 で同じ整形器 Luma::JsonWriter を使う)。
+# 任意精度の整数の定数は10進文字列(JSON の数値は double に丸める実装があるため)。この単位の範囲では、構造体表・配列型表・列挙型表・
+# ブロック型表は常に空(Map型表 `map_types` は、Map を使うときだけ書くキーで、書かない)。読込み(decode)はC0の `exec` の仕事で、C1 には無い。
+require "json"
+require "span"
+require "ty"
+require "bytecode"
+
+module Luma::Lbc
+  def member(key: String, value: Json): JMember
+    JMember.new(key: key, value: value)
+  end
+
+  def empty_list: Json
+    items: Array[Json] = []
+    JArr(items)
+  end
+
+  def constant_json(c: Const): Json
+    members: Array[JMember] = []
+    case c
+    in ConstInt(n)
+      members.push(member("type", JStr("int")))
+      members.push(member("value", JStr("#{n}")))
+    in ConstBool(b)
+      members.push(member("type", JStr("bool")))
+      members.push(member("value", JBool(b)))
+    in ConstUnit
+      members.push(member("type", JStr("unit")))
+    end
+    JObj(members)
+  end
+
+  def function_json(f: FnEntry): Json
+    names: Array[Json] = []
+    i = 0
+    while i < f.params.len()
+      names.push(JStr(Luma::Ty.name(f.params[i])))
+      i = i + 1
+    end
+    members: Array[JMember] = []
+    members.push(member("name", JStr(f.name)))
+    members.push(member("params", JArr(names)))
+    members.push(member("return_type", JStr(Luma::Ty.name(f.return_type))))
+    members.push(member("locals", JInt(f.locals)))
+    members.push(member("entry", JInt(f.entry)))
+    JObj(members)
+  end
+
+  def operand_json(o: Operand): Json
+    case o
+    in OperNone
+      JNull
+    in OperInt(n)
+      JInt(n)
+    in OperPair(a, b)
+      pair: Array[Json] = [JInt(a), JInt(b)]
+      JArr(pair)
+    end
+  end
+
+  def span_json(s: Span): Json
+    members: Array[JMember] = []
+    members.push(member("source_id", JInt(s.source_id)))
+    members.push(member("start_byte", JInt(s.start_byte)))
+    members.push(member("end_byte", JInt(s.end_byte)))
+    JObj(members)
+  end
+
+  def instruction_json(ins: Instr): Json
+    members: Array[JMember] = []
+    members.push(member("op", JStr(ins.opcode)))
+    members.push(member("operand", operand_json(ins.operand)))
+    members.push(member("span", span_json(ins.span)))
+    JObj(members)
+  end
+
+  # path は、ソースの識別(プロジェクトの root からの相対パス。単一ファイルなので basename)。text は本文。
+  def dump(p: BcProgram, path: String, text: String): String
+    consts: Array[Json] = []
+    i = 0
+    while i < p.consts.len()
+      consts.push(constant_json(p.consts[i]))
+      i = i + 1
+    end
+    fns: Array[Json] = []
+    i = 0
+    while i < p.fns.len()
+      fns.push(function_json(p.fns[i]))
+      i = i + 1
+    end
+    instrs: Array[Json] = []
+    i = 0
+    while i < p.instrs.len()
+      instrs.push(instruction_json(p.instrs[i]))
+      i = i + 1
+    end
+    source: Array[JMember] = []
+    source.push(member("path", JStr(path)))
+    source.push(member("text", JStr(text)))
+    doc: Array[JMember] = []
+    doc.push(member("format", JStr("luma-bytecode")))
+    doc.push(member("format_version", JInt(1)))
+    doc.push(member("top_locals", JInt(p.top_locals)))
+    doc.push(member("constants", JArr(consts)))
+    doc.push(member("structs", empty_list()))
+    doc.push(member("array_types", empty_list()))
+    doc.push(member("enums", empty_list()))
+    doc.push(member("block_types", empty_list()))
+    doc.push(member("functions", JArr(fns)))
+    doc.push(member("instructions", JArr(instrs)))
+    doc.push(member("source", JObj(source)))
+    "#{Luma::Json.pretty(JObj(doc))}\n"
+  end
+end

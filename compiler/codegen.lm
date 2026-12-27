@@ -1,0 +1,371 @@
+# Compiler(コード生成。C0 の lib/luma/compiler.rb・compiler/{statements,operators,slots}.rb に対応。SH3、Issue #75、ADR 0088)。
+# 型検査を通った AST から、後置順にバイトコードを出す(左から右の評価順を保つ)。命令の並び・オペランド・Span・定数表・関数表・ローカル slot の
+# 割当て順は、C0 と同じ(.lbc がバイト一致するため)。すべての式は値を1個積む。文として捨てる位置では POP する(Assign・Declare・While は
+# 値の Unit を積まずに済ます)。除算は `DIV`・`REM` の命令で、0方向への切捨てと剰余の恒等式は VM が守る(C0 と同じ命令列)。
+# 状態: 命令列・定数表(push と、分岐先の埋め戻しの set)、関数ごとのローカル slot の Map と個数(1要素の Array)。構造体の
+# フィールドは書き換えない(ADR 0079)ので、関数ごとに CgState を作り直し、命令列・定数表・関数の添字の Map は共有する。
+require "ast"
+require "span"
+require "ty"
+require "bytecode"
+require "ast_access"
+require "strutil"
+
+struct CgState
+  instrs: Array[Instr]
+  consts: Array[Const]
+  slots: Map[String, Int]
+  nslots: Array[Int]
+  fn_index: Map[String, Int]
+end
+
+module Luma::Compiler
+  def sp(n: Node): Span
+    Luma::Ast.span_of(n)
+  end
+
+  def new_function_state(base: CgState): CgState
+    slots = Map[String, Int]()
+    cell: Array[Int] = [0]
+    CgState.new(instrs: base.instrs, consts: base.consts, slots: slots, nslots: cell, fn_index: base.fn_index)
+  end
+
+  # 型検査を通ったプログラムのバイトコード。定義だけなら `CALL main; HALT` の後ろに各関数を定義順に並べ、単一の式なら式と HALT。
+  def compile(program: Node): BcProgram
+    items = Luma::AstAccess.items(program)
+    instrs: Array[Instr] = []
+    consts: Array[Const] = []
+    fns: Array[FnEntry] = []
+    index = Map[String, Int]()
+    slots = Map[String, Int]()
+    cell: Array[Int] = [0]
+    st = CgState.new(instrs: instrs, consts: consts, slots: slots, nslots: cell, fn_index: index)
+    if Luma::AstAccess.all_defs(items)
+      compile_definitions(st, program, items, fns)
+    else
+      emit_node(st, items[0])
+      emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
+      BcProgram.new(instrs: instrs, consts: consts, fns: fns, top_locals: cell[0])
+    end
+  end
+
+  # 入口は `CALL main; HALT`。続けて各関数の本体を、定義順に1本の命令列へ並べる。CALL の Span は main の def 全体。
+  def compile_definitions(st: CgState, program: Node, items: Array[Node], fns: Array[FnEntry]): BcProgram
+    i = 0
+    main_span = Luma::AstAccess.program_span(program)
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        st.fn_index.set(d.name, i)
+        if Luma::Str.same(d.name, "main")
+          main_span = d.span
+        end
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    emit(st, "CALL", OperPair(slot_of_function(st, "main"), 0), main_span)
+    emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        fns.push(compile_function(st, d))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    BcProgram.new(instrs: st.instrs, consts: st.consts, fns: fns, top_locals: 0)
+  end
+
+  def slot_of_function(st: CgState, name: String): Int
+    case st.fn_index.get(name)
+    in Some(i)
+      i
+    in None
+      0 - 1
+    end
+  end
+
+  def compile_function(base: CgState, d: DefView): FnEntry
+    entry = base.instrs.len()
+    st = new_function_state(base)
+    params: Array[Ty] = []
+    i = 0
+    while i < d.params.len()
+      case Luma::AstAccess.param_view(d.params[i])
+      in Some(p)
+        slot_for(st, p.name)
+        params.push(ty_of(p.type))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    emit_node(st, d.body)
+    emit(st, "RETURN", OperNone, sp(d.body))
+    FnEntry.new(name: d.name, params: params, return_type: ty_of(d.return_type), locals: st.nslots[0], entry: entry)
+  end
+
+  # 型検査を通った型注釈の名前から型へ。
+  def ty_of(node: Node): Ty
+    case node
+    in NTypeRef(name, _, _)
+      case Luma::Ty.of_name(name)
+      in Some(t)
+        t
+      in None
+        TyUnit
+      end
+    else
+      TyUnit
+    end
+  end
+
+  # --- 命令・定数・slot ---
+
+  # 命令を足して、その番号を返す。分岐先が未定の命令は、あとで patch で埋める。
+  def emit(st: CgState, opcode: String, operand: Operand, s: Span): Int
+    st.instrs.push(Instr.new(opcode: opcode, operand: operand, span: s))
+    st.instrs.len() - 1
+  end
+
+  # 番号 index の分岐命令の行き先を、いまの命令列の末尾(次に出す命令の位置)にする。
+  def patch(st: CgState, index: Int): Unit
+    old = st.instrs[index]
+    st.instrs.set(index, Instr.new(opcode: old.opcode, operand: OperInt(st.instrs.len()), span: old.span))
+  end
+
+  def emit_const(st: CgState, c: Const, s: Span): Unit
+    emit(st, "CONST", OperInt(Luma::Bc.add_const(st.consts, c)), s)
+    ()
+  end
+
+  def emit_unit(st: CgState, s: Span): Unit
+    emit_const(st, ConstUnit, s)
+  end
+
+  def slot_for(st: CgState, name: String): Int
+    case st.slots.get(name)
+    in Some(i)
+      i
+    in None
+      i = st.nslots[0]
+      st.nslots.set(0, i + 1)
+      st.slots.set(name, i)
+      i
+    end
+  end
+
+  # --- 式と文 ---
+
+  def emit_node(st: CgState, n: Node): Unit
+    case n
+    in NInt(v, s)
+      emit_const(st, ConstInt(v), s)
+    in NBool(b, s)
+      emit_const(st, ConstBool(b), s)
+    in NUnit(s)
+      emit_unit(st, s)
+    in NVar(name, s)
+      emit(st, "LOAD_LOCAL", OperInt(slot_for(st, name)), s)
+      ()
+    in NUnary(op, operand, s)
+      emit_unary(st, op, operand, s)
+    in NBinary(op, l, r, s)
+      emit_binary(st, op, l, r, s)
+    in NCall(name, _, args, _, s)
+      emit_call(st, name, args, s)
+    in NAssign(_, _, s)
+      emit_store(st, n)
+      emit_unit(st, s)
+    in NDeclare(_, _, _, s)
+      emit_store(st, n)
+      emit_unit(st, s)
+    in NIf(condition, then_branch, else_branch, s)
+      emit_if(st, condition, then_branch, else_branch, s)
+    in NWhile(condition, body, s)
+      emit_while(st, condition, body, s)
+      emit_unit(st, s)
+    in NReturn(value, s)
+      emit_return(st, value, s)
+    in NBlock(statements, s)
+      emit_block(st, statements, s)
+    else
+      ()
+    end
+  end
+
+  # 単項 `+` は値を変えないので命令を出さない。
+  def emit_unary(st: CgState, op: UnOp, operand: Node, s: Span): Unit
+    emit_node(st, operand)
+    case op
+    in OpNeg
+      emit(st, "NEG", OperNone, s)
+      ()
+    in OpPos
+      ()
+    end
+  end
+
+  def emit_binary(st: CgState, op: BinOp, l: Node, r: Node, s: Span): Unit
+    case op
+    in OpAnd
+      emit_logical(st, true, l, r, s)
+    in OpOr
+      emit_logical(st, false, l, r, s)
+    else
+      emit_node(st, l)
+      emit_node(st, r)
+      emit(st, binop_opcode(op), OperNone, s)
+      ()
+    end
+  end
+
+  def binop_opcode(op: BinOp): String
+    case op
+    in OpAdd
+      "ADD"
+    in OpSub
+      "SUB"
+    in OpMul
+      "MUL"
+    in OpDiv
+      "DIV"
+    in OpRem
+      "REM"
+    in OpEq
+      "EQ"
+    in OpNe
+      "NE"
+    in OpLt
+      "LT"
+    in OpLe
+      "LE"
+    in OpGt
+      "GT"
+    in OpGe
+      "GE"
+    else
+      "?"
+    end
+  end
+
+  # a && b: a が false なら右辺を評価せず false。a || b: a が true なら右辺を評価せず true。
+  def emit_logical(st: CgState, and_op: Bool, l: Node, r: Node, s: Span): Unit
+    emit_node(st, l)
+    to_other = emit(st, "JUMP_IF_FALSE", OperNone, s)
+    if and_op
+      emit_node(st, r)
+    else
+      emit_const(st, ConstBool(true), s)
+    end
+    to_end = emit(st, "JUMP", OperNone, s)
+    patch(st, to_other)
+    if and_op
+      emit_const(st, ConstBool(false), s)
+    else
+      emit_node(st, r)
+    end
+    patch(st, to_end)
+  end
+
+  # 引数を左から右へ積んでから CALL [関数の添字, 引数の個数]。
+  def emit_call(st: CgState, name: String, args: Array[Node], s: Span): Unit
+    i = 0
+    while i < args.len()
+      emit_node(st, args[i])
+      i = i + 1
+    end
+    emit(st, "CALL", OperPair(slot_of_function(st, name), args.len()), s)
+    ()
+  end
+
+  # 値を積んでから STORE_LOCAL。slot は、値の式の中で新しく使われた slot の後に割り当てる(C0 の `emit_store`)。
+  def emit_store(st: CgState, n: Node): Unit
+    case n
+    in NAssign(name, value, s)
+      emit_node(st, value)
+      emit(st, "STORE_LOCAL", OperInt(slot_for(st, name)), s)
+      ()
+    in NDeclare(name, _, value, s)
+      emit_node(st, value)
+      emit(st, "STORE_LOCAL", OperInt(slot_for(st, name)), s)
+      ()
+    else
+      ()
+    end
+  end
+
+  def emit_if(st: CgState, condition: Node, then_branch: Node, else_branch: Option[Node], s: Span): Unit
+    emit_node(st, condition)
+    to_else = emit(st, "JUMP_IF_FALSE", OperNone, s)
+    emit_node(st, then_branch)
+    to_end = emit(st, "JUMP", OperNone, s)
+    patch(st, to_else)
+    case else_branch
+    in Some(e)
+      emit_node(st, e)
+    in None
+      emit_unit(st, s)
+    end
+    patch(st, to_end)
+  end
+
+  def emit_while(st: CgState, condition: Node, body: Node, s: Span): Unit
+    start = st.instrs.len()
+    emit_node(st, condition)
+    to_end = emit(st, "JUMP_IF_FALSE", OperNone, s)
+    emit_node(st, body)
+    emit(st, "POP", OperNone, s)
+    emit(st, "JUMP", OperInt(start), s)
+    patch(st, to_end)
+  end
+
+  def emit_return(st: CgState, value: Option[Node], s: Span): Unit
+    case value
+    in Some(v)
+      emit_node(st, v)
+    in None
+      emit_unit(st, s)
+    end
+    emit(st, "RETURN", OperNone, s)
+    ()
+  end
+
+  # 末尾の文の値がブロックの値。途中の文の値は捨てる。空のブロックは Unit。
+  def emit_block(st: CgState, statements: Array[Node], s: Span): Unit
+    if statements.len() == 0
+      emit_unit(st, s)
+    else
+      i = 0
+      last = statements.len() - 1
+      while i < statements.len()
+        if i == last
+          emit_node(st, statements[i])
+        else
+          emit_discarded(st, statements[i])
+        end
+        i = i + 1
+      end
+    end
+  end
+
+  # 値を使わない文。代入・宣言・while は Unit を積まずに済ませ、それ以外は式を出して POP する。
+  def emit_discarded(st: CgState, n: Node): Unit
+    case n
+    in NAssign(_, _, _)
+      emit_store(st, n)
+    in NDeclare(_, _, _, _)
+      emit_store(st, n)
+    in NWhile(condition, body, s)
+      emit_while(st, condition, body, s)
+    else
+      emit_node(st, n)
+      emit(st, "POP", OperNone, sp(n))
+      ()
+    end
+  end
+end

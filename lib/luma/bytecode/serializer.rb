@@ -12,7 +12,8 @@ require_relative "serializer/decoder"
 
 module Luma
   module Bytecode
-    # JSON形式 `.lbc` の書出しと読込み(設計書5節末尾・M7、ADR 0015)。標準ライブラリの json だけを使い、
+    # JSON形式 `.lbc` の書出しと読込み(設計書5節末尾・M7、ADR 0015)。読込みは標準ライブラリの json だけを使い、書出しは
+    # json gem の版で空の配列の書式が違わないよう自前の整形(Luma::JsonWriter、ADR 0091)を使う。
     # Rubyのオブジェクト直列化は使わない。読込みは常に Verifier を通し、通らなければCompileErrorで拒否する。
     # 形式の不正はLUMA-B001〜B004、意味の不正はVerifierのLUMA-V0xx。
     module Serializer
@@ -32,7 +33,7 @@ module Luma
           instructions: program.instructions.each_with_index.map { |ins, i| Encoder.instruction(ins, program.spans[i]) }
         }
         document[:source] = { path: source.path, text: source.text } if source
-        "#{JSON.pretty_generate(document)}\n"
+        "#{JsonWriter.pretty(document)}\n"
       end
 
       # .lbcのJSON文字列を [Program, SourceFile または nil] にする。Verifier検査済み。
