@@ -1,107 +1,323 @@
-# Resolver(C0 の lib/luma/resolver.rb・resolver_names.rb に対応。SH3、Issue #75、ADR 0088)。この単位の範囲は、名前の表を作るだけの最小限:
-# 関数の名前の表は symbols.lm、型検査の入口(typecheck.lm)が作る。ここは、モジュール・require が範囲外なので、**修飾名の呼出し**
-# (`Foo::bar(1)`、`Foo::Bar.baz(1)`)を C0 と同じ診断(LUMA-T046: 未定義のモジュール)にする。C0 は型検査の前に、プログラム全体を
-# ソースの順に(関数なら本体の中を、ノードごとに左から右に)歩いて、最初の修飾名で止まる。同じ順で歩く。
-# モジュールの関数の平坦化(`Mod::name` への書換え)・標準ライブラリの短縮形(prelude)は範囲外(モジュールを読み込まないので起きない)。
+# Resolver(C0 の lib/luma/resolver.rb・resolver_names.rb に対応。SH3、Issue #75・#78、ADR 0023・0025・0088・0102)。モジュールの関数を `Module::name` という
+# 名前のトップレベルの関数へ平らにし、呼出しの名前を解決済みの名前にそろえる。型検査・コード生成は、この結果だけを見る(モジュールを知らない)。
+# 入力の木は変えず、新しい木(Program)を返す(C0 も変更部分だけ新しいノードにして返す)。
+# 規則(C0 と同じ順で、最初の診断で止める):
+#   1. 名前の表を、プログラム全体について先に作る(`collect`)。モジュールの名前が、既存のモジュール・型の名前(Int など、struct・enum・interface の名前)と
+#      重なれば T005。モジュールの中の関数が、同じモジュール内で重複するか、コンストラクタ(Some・None・Ok・Err と enum の変種)の名前なら T005。
+#   2. 項目を書かれた順に歩く。関数の本体の中を、ノードごとに左から右に歩き、呼出し `name(...)` の名前を解決する:
+#      - 修飾名(`::` か `.` を含む: `Geometry::square`・`Std::IO.puts`): 最後の区切りの前がモジュール名。未定義のモジュールは T046(Span は
+#        モジュール名)、モジュールにその関数が無ければ T047(Span は修飾名全体)。あれば `Module::name`。
+#      - 仮引数と同じ名前の呼出しはそのまま(仮引数が隠す)。
+#      - モジュールの中の関数の本体では、同じモジュールの関数なら `Module::name`。
+#      - `puts` は、`Std::IO` に `puts` があり、トップレベルに同名の関数が無ければ `Std::IO::puts`(prelude の短縮形、ADR 0025)。
+#   3. モジュールは、その位置に、関数を `Module::name` に直した `def` の列として並べる(関数表の順序は、この展開順で決まる。self_hosting.md 3節)。
+# C0 の `Loader.reject_unloaded`(T052: Loader を通していない Program に require が残る)は、C1 では Loader が必ず require を取り除くので、起きない。
+# この単位の範囲外(do ブロック・defer・interface・impl・ジェネリック関数)は subset.lm が先に「未対応」にするので、ここでは扱わない。
 require "std/error"
 require "ast"
 require "span"
 require "diagnostic"
 require "ast_access"
+require "strutil"
+
+struct RState
+  modules: Map[String, Bool]
+  functions: Map[String, Bool]
+  top_functions: Array[String]
+end
+
+# 歩いている位置: モジュールの中か(名前)、仮引数の名前(呼出しを隠す)。
+struct RCtx
+  st: RState
+  module_name: String
+  in_module: Bool
+  shadowed: Array[String]
+end
 
 module Luma::Resolver
-  def resolve(program: Node): Result[Unit, Diagnostic]
-    walk_all(Luma::AstAccess.items(program))
+  def resolve(program: Node): Result[Node, Diagnostic]
+    items = Luma::AstAccess.items(program)
+    st = try(collect(items))
+    out: Array[Node] = []
+    i = 0
+    while i < items.len()
+      try(resolve_item(st, items[i], out))
+      i = i + 1
+    end
+    Ok(NProgram(out, Luma::AstAccess.program_span(program)))
   end
 
-  def walk_all(nodes: Array[Node]): Result[Unit, Diagnostic]
+  # --- 名前の表(C0 の collect) ---
+
+  def prelude_constructors: Array[String]
+    ["Some", "None", "Ok", "Err"]
+  end
+
+  def type_names: Array[String]
+    ["Int", "Bool", "Unit", "String", "Bytes", "Never", "Array", "Fn", "Option", "Result"]
+  end
+
+  def collect(items: Array[Node]): Result[RState, Diagnostic]
+    reserved = type_names()
+    constructors = prelude_constructors()
     i = 0
-    while i < nodes.len()
-      try(walk(nodes[i]))
+    while i < items.len()
+      case items[i]
+      in NStructDef(name, _, _)
+        reserved.push(name)
+      in NEnumDef(name, _, variants, _)
+        reserved.push(name)
+        k = 0
+        while k < variants.len()
+          case variants[k]
+          in NVariantDecl(vname, _, _)
+            constructors.push(vname)
+          else
+            ()
+          end
+          k = k + 1
+        end
+      in NInterfaceDef(name, _, _)
+        reserved.push(name)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    st = RState.new(modules: Map[String, Bool](), functions: Map[String, Bool](), top_functions: top_function_names(items))
+    i = 0
+    while i < items.len()
+      case items[i]
+      in NModuleDef(name, defs, s)
+        if st.modules.has(name) || Luma::Str.contains(reserved, name)
+          return Err(Luma::Diagnostic.make("LUMA-T005", "module '#{name}' is already defined or is the name of a type", Some(s)))
+        end
+        try(collect_functions(st, name, defs, constructors))
+        st.modules.set(name, true)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    Ok(st)
+  end
+
+  def top_function_names(items: Array[Node]): Array[String]
+    names: Array[String] = []
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        names.push(d.name)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    names
+  end
+
+  # モジュール内の関数(重複とコンストラクタ名は T005)。平らにした名前 `Module::f` を、プログラム全体の表に登録する。
+  def collect_functions(st: RState, module_name: String, defs: Array[Node], constructors: Array[String]): Result[Unit, Diagnostic]
+    seen = Map[String, Bool]()
+    i = 0
+    while i < defs.len()
+      case Luma::AstAccess.def_view(defs[i])
+      in Some(d)
+        if seen.has(d.name)
+          return Err(Luma::Diagnostic.make("LUMA-T005", "function '#{d.name}' is already defined in module '#{module_name}'", Some(d.span)))
+        end
+        if Luma::Str.contains(constructors, d.name)
+          return Err(Luma::Diagnostic.make("LUMA-T005", "function '#{d.name}' in module '#{module_name}' has the name of a constructor", Some(d.span)))
+        end
+        seen.set(d.name, true)
+        st.functions.set("#{module_name}::#{d.name}", true)
+      in None
+        ()
+      end
       i = i + 1
     end
     Ok(())
   end
 
-  def walk_opt(n: Option[Node]): Result[Unit, Diagnostic]
+  # --- 項目の書換え ---
+
+  def top_ctx(st: RState): RCtx
+    none: Array[String] = []
+    RCtx.new(st: st, module_name: "", in_module: false, shadowed: none)
+  end
+
+  def resolve_item(st: RState, item: Node, out: Array[Node]): Result[Unit, Diagnostic]
+    case item
+    in NModuleDef(name, defs, _)
+      i = 0
+      while i < defs.len()
+        out.push(try(resolve_def(st, defs[i], name, true)))
+        i = i + 1
+      end
+      Ok(())
+    else
+      if Luma::AstAccess.is_def(item)
+        out.push(try(resolve_def(st, item, "", false)))
+      else
+        out.push(try(rewrite(top_ctx(st), item)))
+      end
+      Ok(())
+    end
+  end
+
+  # `def` の本体の呼出しを解決する。モジュールの中なら、名前を `Module::name` にする。仮引数は呼出しを隠す。
+  def resolve_def(st: RState, def_node: Node, module_name: String, in_module: Bool): Result[Node, Diagnostic]
+    case Luma::AstAccess.def_view(def_node)
+    in None
+      Ok(def_node)
+    in Some(d)
+      names: Array[String] = []
+      i = 0
+      while i < d.params.len()
+        case Luma::AstAccess.param_view(d.params[i])
+        in Some(p)
+          names.push(p.name)
+        in None
+          ()
+        end
+        i = i + 1
+      end
+      ctx = RCtx.new(st: st, module_name: module_name, in_module: in_module, shadowed: names)
+      body = try(rewrite(ctx, d.body))
+      if in_module
+        Ok(Luma::AstAccess.rebuild_def(def_node, "#{module_name}::#{d.name}", body))
+      else
+        Ok(Luma::AstAccess.rebuild_def(def_node, d.name, body))
+      end
+    end
+  end
+
+  def rewrite_all(ctx: RCtx, nodes: Array[Node]): Result[Array[Node], Diagnostic]
+    out: Array[Node] = []
+    i = 0
+    while i < nodes.len()
+      out.push(try(rewrite(ctx, nodes[i])))
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  def rewrite_opt(ctx: RCtx, n: Option[Node]): Result[Option[Node], Diagnostic]
     case n
     in Some(x)
-      walk(x)
+      Ok(Some(try(rewrite(ctx, x))))
     in None
-      Ok(())
+      Ok(None)
     end
   end
 
-  def walk(n: Node): Result[Unit, Diagnostic]
-    case Luma::AstAccess.def_view(n)
-    in Some(d)
-      return walk(d.body)
-    in None
-      ()
-    end
+  # 木を、ソースの順に(ノードごとに左から右に)歩く。呼出しの名前だけを変え、他のノードは子を作り直して返す。
+  def rewrite(ctx: RCtx, n: Node): Result[Node, Diagnostic]
     case n
-    in NCall(name, _, args, _, s)
-      try(check_call_name(name, s))
-      walk_all(args)
-    in NUnary(_, operand, _)
-      walk(operand)
-    in NBinary(_, l, r, _)
-      try(walk(l))
-      walk(r)
-    in NBlock(statements, _)
-      walk_all(statements)
-    in NAssign(_, value, _)
-      walk(value)
-    in NDeclare(_, _, value, _)
-      walk(value)
-    in NIf(condition, then_branch, else_branch, _)
-      try(walk(condition))
-      try(walk(then_branch))
-      walk_opt(else_branch)
-    in NWhile(condition, body, _)
-      try(walk(condition))
-      walk(body)
-    in NReturn(value, _)
-      walk_opt(value)
-    in NInterp(parts, _)
-      walk_all(parts)
-    in NArrayLit(elements, _)
-      walk_all(elements)
-    in NIndex(object, index, _)
-      try(walk(object))
-      walk(index)
-    in NMethodCall(object, _, args, _, _)
-      try(walk(object))
-      walk_all(args)
-    in NFieldGet(object, _, _)
-      walk(object)
-    in NTry(operand, _)
-      walk(operand)
-    in NStructNew(_, inits, _)
-      walk_all(inits)
-    in NFieldInit(_, value, _)
-      walk(value)
-    in NCase(subject, arms, _)
-      try(walk(subject))
-      walk_all(arms)
-    in NCaseArm(_, body, _)
-      walk(body)
+    in NCall(name, targs, args, block, s)
+      resolved = try(resolve_call_name(ctx, name, s))
+      new_args = try(rewrite_all(ctx, args))
+      new_block = try(rewrite_opt(ctx, block))
+      Ok(NCall(resolved, targs, new_args, new_block, s))
+    in NUnary(op, operand, s)
+      Ok(NUnary(op, try(rewrite(ctx, operand)), s))
+    in NBinary(op, l, r, s)
+      nl = try(rewrite(ctx, l))
+      nr = try(rewrite(ctx, r))
+      Ok(NBinary(op, nl, nr, s))
+    in NBlock(statements, s)
+      Ok(NBlock(try(rewrite_all(ctx, statements)), s))
+    in NAssign(name, value, s)
+      Ok(NAssign(name, try(rewrite(ctx, value)), s))
+    in NDeclare(name, ty, value, s)
+      Ok(NDeclare(name, ty, try(rewrite(ctx, value)), s))
+    in NIf(condition, then_branch, else_branch, s)
+      nc = try(rewrite(ctx, condition))
+      nt = try(rewrite(ctx, then_branch))
+      ne = try(rewrite_opt(ctx, else_branch))
+      Ok(NIf(nc, nt, ne, s))
+    in NWhile(condition, body, s)
+      nc = try(rewrite(ctx, condition))
+      nb = try(rewrite(ctx, body))
+      Ok(NWhile(nc, nb, s))
+    in NReturn(value, s)
+      Ok(NReturn(try(rewrite_opt(ctx, value)), s))
+    in NInterp(parts, s)
+      Ok(NInterp(try(rewrite_all(ctx, parts)), s))
+    in NArrayLit(elements, s)
+      Ok(NArrayLit(try(rewrite_all(ctx, elements)), s))
+    in NIndex(object, index, s)
+      no = try(rewrite(ctx, object))
+      ni = try(rewrite(ctx, index))
+      Ok(NIndex(no, ni, s))
+    in NMethodCall(object, name, args, block, s)
+      no = try(rewrite(ctx, object))
+      na = try(rewrite_all(ctx, args))
+      nblk = try(rewrite_opt(ctx, block))
+      Ok(NMethodCall(no, name, na, nblk, s))
+    in NFieldGet(object, name, s)
+      Ok(NFieldGet(try(rewrite(ctx, object)), name, s))
+    in NTry(operand, s)
+      Ok(NTry(try(rewrite(ctx, operand)), s))
+    in NStructNew(name, inits, s)
+      Ok(NStructNew(name, try(rewrite_all(ctx, inits)), s))
+    in NFieldInit(name, value, s)
+      Ok(NFieldInit(name, try(rewrite(ctx, value)), s))
+    in NCase(subject, arms, s)
+      nsub = try(rewrite(ctx, subject))
+      narms = try(rewrite_all(ctx, arms))
+      Ok(NCase(nsub, narms, s))
+    in NCaseArm(pattern, body, s)
+      Ok(NCaseArm(pattern, try(rewrite(ctx, body)), s))
     else
-      Ok(())
+      Ok(n)
     end
   end
 
-  # 名前に `::` か `.` があれば修飾名。この単位にはモジュールが無いので、必ず未定義のモジュール(C0 の resolve_qualified)。
-  # Span は修飾名のうち、最後の区切りより前(モジュール名)だけ。C0 は修飾名の先頭から、そのバイト数。
-  def check_call_name(name: String, s: Span): Result[Unit, Diagnostic]
-    cut = last_separator(name)
-    if cut < 0
-      Ok(())
+  # --- 呼出しの名前(C0 の resolve_call_name・resolve_qualified・prelude_alias) ---
+
+  def resolve_call_name(ctx: RCtx, name: String, s: Span): Result[String, Diagnostic]
+    if last_separator(name) >= 0
+      resolve_qualified(ctx.st, name, s)
+    elsif Luma::Str.contains(ctx.shadowed, name)
+      Ok(name)
+    elsif ctx.in_module && ctx.st.functions.has("#{ctx.module_name}::#{name}")
+      Ok("#{ctx.module_name}::#{name}")
     else
-      b = to_bytes(name)
-      module_name = slice_text(b, 0, cut, name)
+      Ok(prelude_alias(ctx.st, name))
+    end
+  end
+
+  # `puts` を `Std::IO::puts` へ(読み込まれたモジュールにあり、利用者のトップレベルに同名の関数が無いときだけ)。
+  def prelude_alias(st: RState, name: String): String
+    if Luma::Str.same(name, "puts") && st.functions.has("Std::IO::puts") && Luma::Str.contains(st.top_functions, name) == false
+      "Std::IO::puts"
+    else
+      name
+    end
+  end
+
+  # 診断の Span は修飾名そのもの(`Mod` / `Mod::f`)。Parser が `::` の前後の空白を許さないので、バイト数で切り出せる。
+  def resolve_qualified(st: RState, name: String, s: Span): Result[String, Diagnostic]
+    cut = last_separator(name)
+    b = to_bytes(name)
+    width = 2
+    if bytes_get(b, cut) == 46
+      width = 1
+    end
+    module_name = slice_text(b, 0, cut, name)
+    member = slice_text(b, cut + width, byte_length(b) - cut - width, name)
+    if st.modules.has(module_name) == false
       span = Luma::Span.make(s.source_id, s.start_byte, s.start_byte + cut)
-      Err(Luma::Diagnostic.make("LUMA-T046", "undefined module '#{module_name}'", Some(span)))
+      return Err(Luma::Diagnostic.make("LUMA-T046", "undefined module '#{module_name}'", Some(span)))
+    end
+    flat = "#{module_name}::#{member}"
+    if st.functions.has(flat)
+      Ok(flat)
+    else
+      span = Luma::Span.make(s.source_id, s.start_byte, s.start_byte + byte_length(b))
+      Err(Luma::Diagnostic.make("LUMA-T047", "module '#{module_name}' has no function '#{member}'", Some(span)))
     end
   end
 

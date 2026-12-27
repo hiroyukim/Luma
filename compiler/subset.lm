@@ -1,7 +1,7 @@
 # C1 の build の範囲の検査(SH3、Issue #75・#76・#77、ADR 0088・0093・0100)。範囲は Int・Bool・Unit・String(補間を含む)・Bytes・Array[T]・Map[K, V]、
 # 算術・比較・論理、ローカル変数、代入、if/while、`def`(型注釈つき、再帰)、`main`、文字列と Bytes の組込み関数10個、配列の添字・メソッド
 # (push・set・len・pop)、Map の `Map[K, V]()` とメソッド6個、構造体(定義・`Name.new(...)`・フィールド参照)、ジェネリックでない列挙型・
-# Option[T]・Result[T, E]・コンストラクタ・case/in・try。それ以外(module・require・interface・impl・defer・do ブロック・ジェネリックな関数と
+# Option[T]・Result[T, E]・コンストラクタ・case/in・try、module(Issue #78。require は Loader が展開済み)。それ以外(interface・impl・defer・do ブロック・ジェネリックな関数と
 # enum・型適用・Host の組込み関数・関数型など)を最初に見つけた位置で返す。
 # 字句・構文エラーは Parser が先に C0 と同じ診断で報告する。この検査は、構文が正しい AST を、ソースの先頭から(関数なら仮引数の型・戻り型・
 # 本体の順に、各ノードは自分を先に、子を左から右に)見て、最初の範囲外を返す。範囲外を見つけたら、C1 は「未対応」と表示して非0で終わる
@@ -137,6 +137,8 @@ module Luma::Subset
       scan_pair_lists([subject], arms)
     in NCaseArm(_, body, _)
       scan(body)
+    in NModuleDef(_, defs, _)
+      scan_all(defs)
     else
       hit(Luma::Ast.span_of(n), construct_name(n))
     end
@@ -219,8 +221,6 @@ module Luma::Subset
       "defer"
     in NDoBlock(_, _, _)
       "do ブロック"
-    in NModuleDef(name, _, _)
-      "module #{name}"
     in NRequire(_, _, _)
       "require"
     in NInterfaceDef(name, _, _)

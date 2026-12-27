@@ -30,6 +30,25 @@ module Luma::Str
     end
   end
 
+  # 最後の `/` より後ろから、末尾の suffix を取り除く(C0 の `File.basename(path, suffix)`。残りが空になるときは取り除かない)。
+  def basename_without(path: String, suffix: String): String
+    name = basename(path)
+    nb = to_bytes(name)
+    sb = to_bytes(suffix)
+    n = byte_length(nb)
+    k = byte_length(sb)
+    if n > k && Std::Bytes.equals(bytes_slice(nb, n - k, k), sb)
+      case string_from_utf8(bytes_slice(nb, 0, n - k))
+      in Some(s)
+        s
+      in None
+        name
+      end
+    else
+      name
+    end
+  end
+
   # names に text が含まれるか。
   def contains(names: Array[String], text: String): Bool
     found = false

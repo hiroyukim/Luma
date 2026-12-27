@@ -1570,19 +1570,10 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         0
       end
     LUMA
-    "unsupported_require_after_struct" => [<<~LUMA, "require"],
-      struct P
-        x: Int
-      end
-      require "std/io"
-      def main: Int
-        0
-      end
-    LUMA
-    "first_unsupported_wins_over_a_later_struct_error" => [<<~LUMA, "module"]
+    "first_unsupported_wins_over_a_later_struct_error" => [<<~LUMA, "ジェネリック関数 id"]
       module M
-        def f: Int
-          1
+        def id[T](x: T): T
+          x
         end
       end
       struct P

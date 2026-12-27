@@ -89,7 +89,9 @@ module Luma
 
     def read_source(file, requirement)
       text = @fs.read(file)
-      source = SourceFile.new(path: file, text: text, id: @sources.length)
+      # 診断・Spanに出す識別は、requireのパスから作るプロジェクトroot相対の名前(`lib/shapes.lm`・`std/io.lm`)。絶対パスは、
+      # ホストや作業ディレクトリで変わる(決定的な出力、self_hosting.md 3節。C1 はcwdを知らないので同じ名前を作る。ADR 0102)。
+      source = SourceFile.new(path: "#{requirement.path}#{EXTENSION}", text: text, id: @sources.length)
       @sources << source
       source
     rescue SystemCallError

@@ -153,6 +153,11 @@ module Luma::Lbc
 
   # path は、ソースの識別(プロジェクトの root からの相対パス。単一ファイルなので basename)。text は本文。
   def dump(p: BcProgram, path: String, text: String): String
+    dump_with(p, true, path, text)
+  end
+
+  # embed が false なら `source` を書かない(複数ファイルのとき。Span が指す本文を1つに決められない。C0 は `source: nil`、ADR 0024 第6節)。
+  def dump_with(p: BcProgram, embed: Bool, path: String, text: String): String
     consts: Array[Json] = []
     i = 0
     while i < p.consts.len()
@@ -188,7 +193,9 @@ module Luma::Lbc
     end
     doc.push(member("functions", JArr(fns)))
     doc.push(member("instructions", JArr(instrs)))
-    doc.push(member("source", JObj(source)))
+    if embed
+      doc.push(member("source", JObj(source)))
+    end
     "#{Luma::Json.pretty(JObj(doc))}\n"
   end
 end

@@ -661,18 +661,13 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
   # その入力は test/diff_sh3_collections_inputs.rb へ移した(ここには残っていない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
-    "module_definition" => [<<~LUMA, "module"],
+    # `module`・`require` は #78(ADR 0102)で範囲内になった。module の中の範囲外の構文は、そのまま「未対応」になる。
+    "module_with_a_generic_function" => [<<~LUMA, "ジェネリック関数 id"],
       module M
-        def f: Int
-          1
+        def id[T](x: T): T
+          x
         end
       end
-      def main: Int
-        M::f()
-      end
-    LUMA
-    "require" => [<<~LUMA, "require"],
-      require "std/io"
       def main: Int
         1
       end

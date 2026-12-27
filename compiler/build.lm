@@ -17,6 +17,7 @@ require "parser"
 require "ast"
 require "ast_access"
 require "subset"
+require "loader"
 require "resolver"
 require "typecheck"
 require "codegen"
@@ -32,52 +33,48 @@ enum BuildError
 end
 
 module Luma::Build
-  def compile(src: Source): Result[String, BuildError]
-    case Luma::Lexer.tokenize(src)
-    in LexFail(d)
+  # sources: Loader が読んだファイルを順に積む(入口が先頭、id 0)。失敗したときも、診断の位置にこの一覧を使う(C0 の `@sources`)。
+  def compile(src: Source, sources: Array[Source]): Result[String, BuildError]
+    case Luma::Loader.load(src, sources)
+    in Err(d)
       Err(BuildDiagnostic(d))
-    in LexOk(tokens)
-      case Luma::Parser.parse(tokens)
-      in Err(d)
-        Err(BuildDiagnostic(d))
-      in Ok(ast)
-        compile_ast(src, ast)
-      end
+    in Ok(loaded)
+      compile_ast(src, sources, loaded)
     end
   end
 
-  def compile_ast(src: Source, ast: Node): Result[String, BuildError]
-    case Luma::Subset.check(ast)
+  def compile_ast(src: Source, sources: Array[Source], loaded: Node): Result[String, BuildError]
+    case Luma::Subset.check(loaded)
     in Some(u)
       return Err(BuildUnsupported(u.span, u.what))
     in None
       ()
     end
-    case Luma::Resolver.resolve(ast)
+    ast = case Luma::Resolver.resolve(loaded)
     in Err(d)
       return Err(BuildDiagnostic(d))
-    in Ok(_)
-      ()
+    in Ok(resolved)
+      resolved
     end
     case Luma::TypeChecker.check_program(ast)
     in Err(d)
       Err(BuildDiagnostic(d))
     in Ok(typed)
       # 警告(W001・W002)は、型検査が通ったときだけ、main の検査(T012)より先に stderr へ出す(C0 の typed_source)。検査は止めない。
-      print_warnings(src, typed.warnings)
+      print_warnings(src, sources, typed.warnings)
       case Luma::TypeChecker.check_entry(ast)
       in Err(d)
         Err(BuildDiagnostic(d))
       in Ok(_)
-        emit_text(src, Luma::Compiler.compile(ast, typed))
+        emit_text(src, sources, Luma::Compiler.compile(ast, typed))
       end
     end
   end
 
-  def print_warnings(src: Source, warnings: Array[Diagnostic]): Unit
+  def print_warnings(src: Source, sources: Array[Source], warnings: Array[Diagnostic]): Unit
     i = 0
     while i < warnings.len()
-      case Luma::Diagnostic.format(warnings[i], src)
+      case Luma::Diagnostic.format(warnings[i], Luma::Loader.source_for(sources, warnings[i].primary_span, src))
       in Some(text)
         Luma::Out.err(text)
       in None
@@ -89,13 +86,14 @@ module Luma::Build
 
   # 埋め込むソース: 識別は basename(絶対パスや cwd で変わる文字列を入れない。C0 の project_relative)と、本文(UTF-8)。
   # 字句解析が通った本文は有効な UTF-8 なので None にはならない(ならなければ、成功を装わず内部エラーにする)。
-  def emit_text(src: Source, program: BcProgram): Result[String, BuildError]
+  # 埋め込むのは、読んだファイルが入口の1つだけのとき(複数ファイルなら埋め込まない。C0 の run_build、ADR 0024 第6節)。
+  def emit_text(src: Source, sources: Array[Source], program: BcProgram): Result[String, BuildError]
     case string_from_utf8(src.bytes)
     in Some(text)
       path = Luma::Str.basename(src.path)
       case Luma::Verify.verify(Luma::Vprog.of_bc(program, path, text))
       in Ok(_)
-        Ok(Luma::Lbc.dump(program, path, text))
+        Ok(Luma::Lbc.dump_with(program, sources.len() == 1, path, text))
       in Err(fail)
         case fail
         in VerifyDiag(d)
@@ -103,7 +101,7 @@ module Luma::Build
         in VerifyUnsupported(_)
           # 文字列・配列・Map・構造体・列挙型の命令・表は Verifier(#81)の範囲外。検証できない範囲は検証せずに書き出す(C0 の build は元々検証しない。
           # 書き出した .lbc は、C0 の `exec`・`verify` が読込み時に必ず検証する。この扱いは ADR 0100 決定5に記録した。検証の範囲は #78〜#80 で広げる)。
-          Ok(Luma::Lbc.dump(program, path, text))
+          Ok(Luma::Lbc.dump_with(program, sources.len() == 1, path, text))
         end
       end
     in None

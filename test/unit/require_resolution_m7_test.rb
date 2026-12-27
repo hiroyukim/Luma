@@ -40,7 +40,7 @@ class RequireResolutionM7Test < Minitest::Test
 
   def test_sources_are_listed_by_span_source_id
     result = load_files(standard_files)
-    assert_equal [ENTRY_PATH, "/std/io.lm", "/proj/util/math.lm"], result.sources.map(&:path)
+    assert_equal [ENTRY_PATH, "std/io.lm", "util/math.lm"], result.sources.map(&:path)
     assert_equal [0, 1, 2], result.sources.map(&:id)
   end
 
