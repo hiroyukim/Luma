@@ -1,0 +1,60 @@
+# シンボル表(C0 の Resolver の名前の表と、TypeChecker の関数署名の表に対応。SH3、Issue #75、ADR 0088)。
+# この単位の Resolver は「名前の表を作る」だけ: トップレベルの `def` の名前 → 署名、定義順の名前の並び(関数表の添字になる)。
+# モジュール・require・修飾名の解決は範囲外(出てきたら subset.lm が拒否する。修飾名の呼出しは resolver.lm が T046 にする)。
+# Map は挿入順を保つので、走査しても決定的(self_hosting.md 3節)。
+require "ty"
+require "strutil"
+
+struct FnSig
+  name: String
+  params: Array[Ty]
+  ret: Ty
+end
+
+struct SymbolTable
+  sigs: Map[String, FnSig]
+  names: Array[String]
+end
+
+module Luma::Symbols
+  # C0 の Builtins::FUNCTIONS のキー。利用者の `def` が同名なら T005(組込み関数は同じ表に入るため)。この単位は呼出しを受け付けない
+  # (呼出しは subset.lm が「組込み関数」として拒否する)が、定義の名前の衝突は C0 と同じ診断にする。
+  def builtin_names: Array[String]
+    ["bytesize", "scalar_count", "to_bytes", "byte_length", "bytes_get", "bytes_slice", "bytes_concat", "bytes_from_array",
+     "string_from_utf8", "open_resource", "close_resource", "byte_array", "host_open", "host_read", "host_write", "host_close",
+     "host_args", "host_take_error_message", "host_take_bytes", "host_exit"]
+  end
+
+  # コンストラクタ名(C0 の Generics::PRELUDE。Option・Result の変種)。変数・関数の名前にはできない(T005)。
+  def constructor_names: Array[String]
+    ["Some", "None", "Ok", "Err"]
+  end
+
+  def is_builtin(name: String): Bool
+    Luma::Str.contains(builtin_names(), name)
+  end
+
+  def is_constructor(name: String): Bool
+    Luma::Str.contains(constructor_names(), name)
+  end
+
+  def empty: SymbolTable
+    sigs = Map[String, FnSig]()
+    names: Array[String] = []
+    SymbolTable.new(sigs: sigs, names: names)
+  end
+
+  # 既にあるか(組込み関数、先に定義された関数、組込み型の名前 `Map`)。C0 の collect_signatures の `table.key?(name) || name == "Map"`。
+  def taken(t: SymbolTable, name: String): Bool
+    is_builtin(name) || t.sigs.has(name) || Luma::Str.same(name, "Map")
+  end
+
+  def add(t: SymbolTable, sig: FnSig): Unit
+    t.sigs.set(sig.name, sig)
+    t.names.push(sig.name)
+  end
+
+  def find(t: SymbolTable, name: String): Option[FnSig]
+    t.sigs.get(name)
+  end
+end

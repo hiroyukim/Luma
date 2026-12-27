@@ -1,0 +1,90 @@
+# バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75、ADR 0088)。命令・定数表・関数表と、それを束ねる BcProgram。
+# 不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit の命令だけで、
+# 構造体表・配列型表・列挙型表・ブロック型表は空(.lbc には空の表として書く。Serializer)。
+# 命令の名前(opcode)は C0 と同じ文字列(`ADD`・`JUMP_IF_FALSE` ...)。オペランドは、なし・整数・[関数の添字, 引数の個数] の3種。
+# 変種名はプログラム全体で1つの名前空間(T005)なので、Operand は Oper、Const は Const で始める(BinOp の Op... と重ならない)。
+require "span"
+require "ty"
+require "strutil"
+
+enum Operand
+  OperNone
+  OperInt(Int)
+  OperPair(Int, Int)
+end
+
+# 定数表の項目。C0 では Integer・true/false・UNIT。同じ種類で等しい値は1つにまとめる(add_constant)。
+enum Const
+  ConstInt(Int)
+  ConstBool(Bool)
+  ConstUnit
+end
+
+struct Instr
+  opcode: String
+  operand: Operand
+  span: Span
+end
+
+# 関数表の1項目。命令列は1本で、関数は entry から次の関数の entry(または末尾)までを占める。locals は引数を含むローカル slot の総数。
+struct FnEntry
+  name: String
+  params: Array[Ty]
+  return_type: Ty
+  locals: Int
+  entry: Int
+end
+
+struct BcProgram
+  instrs: Array[Instr]
+  consts: Array[Const]
+  fns: Array[FnEntry]
+  top_locals: Int
+end
+
+module Luma::Bc
+  # 同じ種類で等しい値か(C0 の `c.instance_of?(value.class) && c == value`。Int の 1 と Bool の true は別)。
+  def same_const(a: Const, b: Const): Bool
+    case a
+    in ConstInt(x)
+      case b
+      in ConstInt(y)
+        x == y
+      else
+        false
+      end
+    in ConstBool(x)
+      case b
+      in ConstBool(y)
+        x == y
+      else
+        false
+      end
+    in ConstUnit
+      case b
+      in ConstUnit
+        true
+      else
+        false
+      end
+    end
+  end
+
+  # 定数表に無ければ末尾に足し、その添字を返す(定数は最初に使われた順に並ぶ)。
+  def add_const(consts: Array[Const], c: Const): Int
+    found = 0 - 1
+    i = 0
+    while found < 0 && i < consts.len()
+      if same_const(consts[i], c)
+        found = i
+      end
+      i = i + 1
+    end
+    if found >= 0
+      found
+    else
+      consts.push(c)
+      consts.len() - 1
+    end
+  end
+end

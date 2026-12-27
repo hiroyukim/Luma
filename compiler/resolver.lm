@@ -1,0 +1,109 @@
+# Resolver(C0 の lib/luma/resolver.rb・resolver_names.rb に対応。SH3、Issue #75、ADR 0088)。この単位の範囲は、名前の表を作るだけの最小限:
+# 関数の名前の表は symbols.lm、型検査の入口(typecheck.lm)が作る。ここは、モジュール・require が範囲外なので、**修飾名の呼出し**
+# (`Foo::bar(1)`、`Foo::Bar.baz(1)`)を C0 と同じ診断(LUMA-T046: 未定義のモジュール)にする。C0 は型検査の前に、プログラム全体を
+# ソースの順に(関数なら本体の中を、ノードごとに左から右に)歩いて、最初の修飾名で止まる。同じ順で歩く。
+# モジュールの関数の平坦化(`Mod::name` への書換え)・標準ライブラリの短縮形(prelude)は範囲外(モジュールを読み込まないので起きない)。
+require "std/error"
+require "ast"
+require "span"
+require "diagnostic"
+require "ast_access"
+
+module Luma::Resolver
+  def resolve(program: Node): Result[Unit, Diagnostic]
+    walk_all(Luma::AstAccess.items(program))
+  end
+
+  def walk_all(nodes: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < nodes.len()
+      try(walk(nodes[i]))
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def walk_opt(n: Option[Node]): Result[Unit, Diagnostic]
+    case n
+    in Some(x)
+      walk(x)
+    in None
+      Ok(())
+    end
+  end
+
+  def walk(n: Node): Result[Unit, Diagnostic]
+    case Luma::AstAccess.def_view(n)
+    in Some(d)
+      return walk(d.body)
+    in None
+      ()
+    end
+    case n
+    in NCall(name, _, args, _, s)
+      try(check_call_name(name, s))
+      walk_all(args)
+    in NUnary(_, operand, _)
+      walk(operand)
+    in NBinary(_, l, r, _)
+      try(walk(l))
+      walk(r)
+    in NBlock(statements, _)
+      walk_all(statements)
+    in NAssign(_, value, _)
+      walk(value)
+    in NDeclare(_, _, value, _)
+      walk(value)
+    in NIf(condition, then_branch, else_branch, _)
+      try(walk(condition))
+      try(walk(then_branch))
+      walk_opt(else_branch)
+    in NWhile(condition, body, _)
+      try(walk(condition))
+      walk(body)
+    in NReturn(value, _)
+      walk_opt(value)
+    else
+      Ok(())
+    end
+  end
+
+  # 名前に `::` か `.` があれば修飾名。この単位にはモジュールが無いので、必ず未定義のモジュール(C0 の resolve_qualified)。
+  # Span は修飾名のうち、最後の区切りより前(モジュール名)だけ。C0 は修飾名の先頭から、そのバイト数。
+  def check_call_name(name: String, s: Span): Result[Unit, Diagnostic]
+    cut = last_separator(name)
+    if cut < 0
+      Ok(())
+    else
+      b = to_bytes(name)
+      module_name = slice_text(b, 0, cut, name)
+      span = Luma::Span.make(s.source_id, s.start_byte, s.start_byte + cut)
+      Err(Luma::Diagnostic.make("LUMA-T046", "undefined module '#{module_name}'", Some(span)))
+    end
+  end
+
+  # 最後の `::` または `.` の開始位置(バイト)。無ければ -1(C0 の `name.rindex(/::|\./)`)。
+  def last_separator(name: String): Int
+    b = to_bytes(name)
+    i = byte_length(b) - 1
+    found = 0 - 1
+    while found < 0 && i >= 0
+      if bytes_get(b, i) == 46
+        found = i
+      elsif bytes_get(b, i) == 58 && i > 0 && bytes_get(b, i - 1) == 58
+        found = i - 1
+      end
+      i = i - 1
+    end
+    found
+  end
+
+  def slice_text(b: Bytes, from: Int, len: Int, fallback: String): String
+    case string_from_utf8(bytes_slice(b, from, len))
+    in Some(t)
+      t
+    in None
+      fallback
+    end
+  end
+end

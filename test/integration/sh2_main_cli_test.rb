@@ -90,8 +90,9 @@ class SH2MainCLITest < Minitest::Test
   end
 
   # 受け入れ条件5: C1にまだ無いC0のサブコマンドも未対応と明示して非0(成功を装わない)。
+  # `build` は Issue #75(SH3 の最初の縦スライス、ADR 0088・0092)で C1 に実装した(sh3_core_diff_test が検査)ので、この一覧から外した。
   def test_other_c0_commands_are_unsupported
-    %w[hir ir run build exec disasm].each do |cmd|
+    %w[hir ir run exec disasm].each do |cmd|
       out, err, code = c1(cmd, sample_source)
       assert_equal "", out, cmd
       assert_match(UNSUPPORTED, err, cmd)
