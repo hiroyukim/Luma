@@ -23,7 +23,7 @@ module Luma::AstAccess
   # `def` なら DefView。それ以外のノードは None。
   def def_view(n: Node): Option[DefView]
     case n
-    in NDef(name, type_params, params, return_type, body, span)
+    in NDef(name, type_params, _, params, return_type, body, span)
       Some(DefView.new(name: name, type_params: type_params, params: params, return_type: return_type, body: body, span: span))
     else
       None
@@ -32,7 +32,7 @@ module Luma::AstAccess
 
   def is_def(n: Node): Bool
     case n
-    in NDef(_, _, _, _, _, _)
+    in NDef(_, _, _, _, _, _, _)
       true
     else
       false
