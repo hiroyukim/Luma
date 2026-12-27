@@ -7,6 +7,10 @@
 # 式モードは式を1つ検査する。#76 から C0 と同じ型付きの木(typed.lm の Typed)を作る: 文字列の補間(TO_S)・配列/Map の型表・Option の
 # 列挙型表の添字は型で決まるので、codegen.lm がこの木を読む(ADR 0093)。
 #
+# Issue #79(ADR 0103)で、ジェネリック関数(明示的な型引数と単相化。C0 の typecheck/{generic_functions,specialization}.rb)と interface/impl(C0 の
+# typecheck/{interfaces,impls}.rb)を足した。検査の順序は C0 の collect_functions と同じ: インターフェース名 → 型の宣言 → インターフェースと実装の登録
+# (実装のメソッドを `Type@Iface.method` という通常の関数へ下げる)→ 全関数の署名 → impl の適合(T063・T065・T064)→ ジェネリック関数の署名 →
+# ジェネリック関数の本体(型パラメータを不透明な型 `TyParam` にして使われなくても1度。結果は捨てる)→ 普通の関数の本体 → 検査待ちの特殊化(先入れ先出し)。
 # 状態(構造体のフィールドは書き換えられない。ADR 0079)は、関数ごとに作る TcState の中の Map(変数の型)と、1要素の Array(いま
 # 通っている経路で代入済みの名前の集合 Flow)。Flow は不変の値で、分岐では値を取り出して置き直す(C0 の @flow・dup・join に当たる)。
 # Flow が FlowDead なのは、return の後(到達不能)。その間はどの変数も代入済みとして扱う。単相化した Option[T] の表 `enums` は、
@@ -21,6 +25,7 @@ require "symbols"
 require "ast_access"
 require "typed"
 require "decls"
+require "mono"
 
 enum Flow
   FlowDead
@@ -49,6 +54,7 @@ struct TcState
   enums: Array[Ty]
   enum_names: Map[String, Bool]
   warnings: Array[Diagnostic]
+  mono: Mono
 end
 
 
@@ -153,7 +159,7 @@ module Luma::TypeChecker
     names: Array[String] = []
     cell: Array[Flow] = [FlowLive(names)]
     TcState.new(syms: syms, decls: shared.decls, vars: vars, flow: cell, ret: ret, enums: shared.enums, enum_names: shared.enum_names,
-                warnings: shared.warnings)
+                warnings: shared.warnings, mono: shared.mono)
   end
 
   def root_state(syms: SymbolTable): TcState
@@ -164,7 +170,7 @@ module Luma::TypeChecker
     enum_names = Map[String, Bool]()
     warnings: Array[Diagnostic] = []
     TcState.new(syms: syms, decls: Luma::Decls.empty(), vars: vars, flow: cell, ret: None, enums: enums, enum_names: enum_names,
-                warnings: warnings)
+                warnings: warnings, mono: Luma::Mono.empty())
   end
 
   def warn_at(st: TcState, code: String, message: String, s: Span): Unit
@@ -190,7 +196,9 @@ module Luma::TypeChecker
   # 無ければ列挙型表の末尾に足す。上限(128)を超える1個目で T022(C0 の check_instance_limit)。template は雛形の名前(診断の文言)。
   def instantiate_generic(st: TcState, t: Ty, template: String, s: Span): Result[Ty, Diagnostic]
     key = Luma::Ty.name(t)
-    if st.enum_names.has(key)
+    if st.mono.validating[0]
+      Ok(t)
+    elsif st.enum_names.has(key)
       Ok(t)
     elsif generic_count(st.enums) + 1 > max_instances()
       Err(diag("LUMA-T022", "monomorphization limit exceeded: more than #{max_instances()} generic instances (polymorphic recursion?) while expanding '#{template}'", s))
@@ -254,16 +262,44 @@ module Luma::TypeChecker
     items = Luma::AstAccess.items(program)
     if Luma::AstAccess.all_defs(items)
       st = root_state(Luma::Symbols.empty())
+      register_interface_names(st, items)
       try(collect_declarations(st, items))
-      syms = try(collect_signatures(st, items))
-      roots = try(check_bodies(syms, st, items))
-      Ok(TProgram.new(syms: syms, roots: roots, enums: st.enums, decls: st.decls, warnings: st.warnings))
+      fns = try(check_definitions(st, items))
+      roots: Array[Typed] = []
+      Ok(TProgram.new(syms: st.syms, roots: roots, fns: fns, enums: st.enums, decls: st.decls, warnings: unique_warnings(st.warnings)))
     else
       syms = Luma::Symbols.empty()
       st = root_state(syms)
       t = try(check_expr(st, items[0], None))
       single: Array[Typed] = [t]
-      Ok(TProgram.new(syms: syms, roots: single, enums: st.enums, decls: st.decls, warnings: st.warnings))
+      no_fns: Array[TFn] = []
+      Ok(TProgram.new(syms: syms, roots: single, fns: no_fns, enums: st.enums, decls: st.decls, warnings: st.warnings))
+    end
+  end
+
+  # 同じ code・位置の警告は、先に出した1つだけ残す(C0 の `@warnings.uniq! { [code, primary_span] }`。ジェネリック関数の本体は、不透明な型の検査と各特殊化で
+  # 同じ警告を重ねて出すため)。
+  def unique_warnings(ws: Array[Diagnostic]): Array[Diagnostic]
+    seen = Map[String, Bool]()
+    out: Array[Diagnostic] = []
+    i = 0
+    while i < ws.len()
+      key = warning_key(ws[i])
+      if seen.has(key) == false
+        seen.set(key, true)
+        out.push(ws[i])
+      end
+      i = i + 1
+    end
+    out
+  end
+
+  def warning_key(d: Diagnostic): String
+    case d.primary_span
+    in Some(w)
+      "#{d.code}:#{w.source_id}:#{w.start_byte}:#{w.end_byte}"
+    in None
+      "#{d.code}:"
     end
   end
 
@@ -411,26 +447,21 @@ module Luma::TypeChecker
     Ok(())
   end
 
-  # 定義順に署名を集める(C0 の collect_signatures): 組込み関数・先に定義された関数・`Map` と同名なら T005、仮引数の型(順に)・戻り型の名前が
-  # 未定義なら T002。
-  def collect_signatures(st: TcState, items: Array[Node]): Result[SymbolTable, Diagnostic]
-    syms = Luma::Symbols.empty()
+  # 定義順に署名を集める(C0 の collect_signatures。普通の関数の後ろに、impl のメソッドを下げた関数が並ぶ): 組込み関数・先に定義された関数・`Map` と
+  # 同名なら T005、仮引数の型(順に)・戻り型の名前が未定義なら T002。ジェネリック関数は含めない(register_generic_functions)。
+  def collect_signatures(st: TcState, views: Array[DefView]): Result[Unit, Diagnostic]
     i = 0
-    while i < items.len()
-      case Luma::AstAccess.def_view(items[i])
-      in Some(d)
-        if Luma::Symbols.taken(syms, d.name)
-          return Err(diag("LUMA-T005", "function '#{d.name}' is already defined or is a built-in type name", d.span))
-        end
-        params = try(resolve_params(st, d.params))
-        ret = try(resolve_type(st, d.return_type))
-        Luma::Symbols.add(syms, FnSig.new(name: d.name, params: params, ret: ret))
-      in None
-        ()
+    while i < views.len()
+      d = views[i]
+      if Luma::Symbols.taken(st.syms, d.name)
+        return Err(diag("LUMA-T005", "function '#{d.name}' is already defined or is a built-in type name", d.span))
       end
+      params = try(resolve_params(st, d.params))
+      ret = try(resolve_type(st, d.return_type))
+      Luma::Symbols.add(st.syms, FnSig.new(name: d.name, params: params, ret: ret))
       i = i + 1
     end
-    Ok(syms)
+    Ok(())
   end
 
   def resolve_params(st: TcState, params: Array[Node]): Result[Array[Ty], Diagnostic]
@@ -455,7 +486,9 @@ module Luma::TypeChecker
   def resolve_type(st: TcState, node: Node): Result[Ty, Diagnostic]
     case node
     in NTypeRef(name, args, s)
-      if Luma::Str.same(name, "Array")
+      if st.mono.tparams[0].has(name)
+        resolve_type_param(st, name, args, s)
+      elsif Luma::Str.same(name, "Array")
         resolve_array_type(st, name, args, s)
       elsif Luma::Str.same(name, "Map")
         resolve_map_type(st, args, s)
@@ -470,6 +503,8 @@ module Luma::TypeChecker
         in None
           if st.decls.structs.has(name)
             Ok(TyStruct(name))
+          elsif Luma::Mono.is_interface(st.mono, name)
+            Err(diag("LUMA-T067", "interface '#{name}' cannot be used as a type (resolution is static; write the implementing type)", s))
           else
             Err(diag("LUMA-T002", "undefined type '#{name}'", s))
           end
@@ -477,6 +512,20 @@ module Luma::TypeChecker
       end
     else
       Err(diag("C1-INTERNAL", "unexpected type annotation", sp(node)))
+    end
+  end
+
+  # 型パラメータの名前は、引数を持たない型名としてだけ使える(C0 の resolve_type_param)。束縛は、特殊化の検査中は具体的な型、ジェネリック関数の
+  # 署名・本体の検査中は不透明な型 `TyParam`。
+  def resolve_type_param(st: TcState, name: String, args: Array[Node], s: Span): Result[Ty, Diagnostic]
+    if args.len() > 0
+      return Err(diag("LUMA-T024", "type parameter '#{name}' does not take type arguments", s))
+    end
+    case st.mono.tparams[0].get(name)
+    in Some(t)
+      Ok(t)
+    in None
+      Err(diag("C1-INTERNAL", "type parameter '#{name}' is not bound", s))
     end
   end
 
@@ -533,20 +582,60 @@ module Luma::TypeChecker
     end
   end
 
-  def check_bodies(syms: SymbolTable, shared: TcState, items: Array[Node]): Result[Array[Typed], Diagnostic]
-    out: Array[Typed] = []
+  # 関数の署名・実装の適合・ジェネリック関数の検査・各本体の検査(C0 の collect_functions と check_definitions)。関数表の順(TFn の列)は、
+  # 普通の関数(定義順)→ impl のメソッド(impl の順、メソッドの順)→ 特殊化(検査待ちの先入れ先出し)。
+  def check_definitions(st: TcState, items: Array[Node]): Result[Array[TFn], Diagnostic]
+    plain_nodes: Array[Node] = []
+    plain_views: Array[DefView] = []
+    generics: Array[DefView] = []
     i = 0
     while i < items.len()
       case Luma::AstAccess.def_view(items[i])
       in Some(d)
-        t = try(check_def(syms, shared, items[i], d))
-        out.push(t)
+        if d.type_params.len() == 0
+          plain_nodes.push(items[i])
+          plain_views.push(d)
+        else
+          generics.push(d)
+        end
       in None
         ()
       end
       i = i + 1
     end
-    Ok(out)
+    try(register_interfaces(st, items, plain_nodes, plain_views))
+    try(collect_signatures(st, plain_views))
+    try(check_impl_conformance(st, items))
+    try(register_generic_functions(st, generics))
+    try(validate_generic_bodies(st))
+    fns: Array[TFn] = []
+    k = 0
+    while k < plain_views.len()
+      t = try(check_def(st.syms, st, plain_nodes[k], plain_views[k]))
+      fns.push(tfn_of(plain_views[k], t))
+      k = k + 1
+    end
+    try(check_pending_instances(st, fns))
+    Ok(fns)
+  end
+
+  def param_names(params: Array[Node]): Array[String]
+    names: Array[String] = []
+    i = 0
+    while i < params.len()
+      case Luma::AstAccess.param_view(params[i])
+      in Some(p)
+        names.push(p.name)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    names
+  end
+
+  def tfn_of(d: DefView, t: Typed): TFn
+    TFn.new(name: d.name, params: param_names(d.params), body_span: sp(d.body), typed: t)
   end
 
   def check_def(syms: SymbolTable, shared: TcState, node: Node, d: DefView): Result[Typed, Diagnostic]
@@ -595,7 +684,7 @@ module Luma::TypeChecker
   end
 
   # main の規則(C0 の Entry.find_main、T012): 無い・引数がある・戻り型が Int・Unit・Result[Unit, Error] でない。
-  # 型パラメータを持つ main は subset.lm が先に範囲外にする。
+  # 型パラメータを持つ main は T012(境界つきは subset.lm が先に範囲外にする)。
   def find_main(program: Node, items: Array[Node]): Result[Unit, Diagnostic]
     found: Option[DefView] = None
     i = 0
@@ -620,7 +709,9 @@ module Luma::TypeChecker
     in None
       Err(diag("LUMA-T012", "program has no 'def main: Int'", Luma::AstAccess.program_span(program)))
     in Some(d)
-      if d.params.len() > 0
+      if d.type_params.len() > 0
+        Err(diag("LUMA-T012", "'main' must not be generic", d.span))
+      elsif d.params.len() > 0
         Err(diag("LUMA-T012", "'main' must take no parameters", d.span))
       else
         check_main_return(d.return_type)
@@ -868,11 +959,17 @@ module Luma::TypeChecker
     if Luma::Str.same(name, "Map")
       return check_map_new(st, node, type_args, args, s)
     end
+    if st.mono.generic_fns.has(name)
+      return check_generic_call(st, name, type_args, args, s)
+    end
     sig = case Luma::Symbols.find(st.syms, name)
     in Some(x)
       x
     in None
       return Err(diag("LUMA-T002", "undefined function '#{name}'", s))
+    end
+    if type_args.len() > 0
+      return Err(diag("LUMA-T024", "function '#{name}' is not generic and takes no type arguments", s))
     end
     if args.len() != sig.params.len()
       return Err(diag("LUMA-T009", "function '#{name}' takes #{sig.params.len()} argument(s), got #{args.len()}", s))
@@ -1139,6 +1236,7 @@ module Luma::TypeChecker
   end
 
   def check_index(st: TcState, node: Node, object: Node, index: Node): Result[Typed, Diagnostic]
+    try(reject_type_application_without_call(st, node, object))
     target = try(check_expr(st, object, None))
     element = case Luma::Ty.element(target.ty)
     in Some(e)
@@ -1155,6 +1253,9 @@ module Luma::TypeChecker
   # メソッド呼出し。対象が Map なら Map のメソッド(ADR 0061)、Array なら配列のメソッド、どちらでもなければ T001。
   def check_method_call(st: TcState, node: Node, object: Node, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
     target = try(check_expr(st, object, None))
+    if st.mono.methods.has(tname(target))
+      return check_impl_call(st, target, name, args, s)
+    end
     case target.ty
     in TyMap(k, v)
       check_map_method(st, node, target, k, v, name, args, s)
@@ -1888,5 +1989,705 @@ module Luma::TypeChecker
         Err(diag("LUMA-T001", "'try' needs a Result value, got #{tname(o)}", sp(operand)))
       end
     end
+  end
+
+  # --- interface と impl(C0 の typecheck/{interfaces,impls}.rb。ADR 0016 第3節・0026) ---
+  # 実装できる型は、利用者が宣言した構造体と、ジェネリックでない列挙型だけ(孤児規則の暫定判断。ADR 0026 第2節)。型パラメータの境界・既定メソッド・
+  # インターフェース同士の継承は範囲外。実装のメソッドは、先頭に `self` を足した通常の関数 `Type@Iface.method` へ下げて検査する。
+
+  def no_nodes: Array[Node]
+    none: Array[Node] = []
+    none
+  end
+
+  # 型の宣言より先に、インターフェース名だけを集める(構造体のフィールドに書かれた名前を T067 にするため)。
+  def register_interface_names(st: TcState, items: Array[Node]): Unit
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.iface_view(items[i])
+      in Some(v)
+        st.mono.iface_names.push(v.name)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    ()
+  end
+
+  # インターフェース(宣言順)→ 実装(宣言順)の順に登録する。実装のメソッドを下げた関数は、plain_nodes・plain_views の後ろへ足す(C0 の `plain += lowered`)。
+  def register_interfaces(st: TcState, items: Array[Node], plain_nodes: Array[Node], plain_views: Array[DefView]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.iface_view(items[i])
+      in Some(v)
+        try(register_interface(st, v))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.impl_view(items[i])
+      in Some(v)
+        try(register_impl(st, v, plain_nodes, plain_views))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def register_interface(st: TcState, v: IfaceView): Result[Unit, Diagnostic]
+    if Luma::Str.contains(reserved_type_names(), v.name) || st.decls.structs.has(v.name) || st.decls.enum_nodes.has(v.name) || st.mono.ifaces.has(v.name)
+      return Err(diag("LUMA-T005", "interface '#{v.name}' is already defined or is the name of a type", v.span))
+    end
+    sigs = try(signatures_of(st, v))
+    st.mono.ifaces.set(v.name, sigs)
+    Ok(())
+  end
+
+  def signatures_of(st: TcState, v: IfaceView): Result[Map[String, FnSig], Diagnostic]
+    table = Map[String, FnSig]()
+    k = 0
+    while k < v.sigs.len()
+      case Luma::AstAccess.sig_view(v.sigs[k])
+      in Some(sv)
+        if table.has(sv.name)
+          return Err(diag("LUMA-T005", "method '#{sv.name}' is declared twice in '#{v.name}'", sv.span))
+        end
+        try(reject_method_params(sv.params))
+        params = try(resolve_params(st, sv.params))
+        ret = try(resolve_type(st, sv.return_type))
+        table.set(sv.name, FnSig.new(name: sv.name, params: params, ret: ret))
+      in None
+        ()
+      end
+      k = k + 1
+    end
+    Ok(table)
+  end
+
+  def count_of(names: Array[String], text: String): Int
+    n = 0
+    i = 0
+    while i < names.len()
+      if Luma::Str.same(names[i], text)
+        n = n + 1
+      end
+      i = i + 1
+    end
+    n
+  end
+
+  # `self` は暗黙の仮引数なので宣言できない。仮引数名の重複も拒否する(C0 の reject_method_params)。
+  def reject_method_params(params: Array[Node]): Result[Unit, Diagnostic]
+    names = param_names(params)
+    i = 0
+    while i < params.len()
+      case Luma::AstAccess.param_view(params[i])
+      in Some(p)
+        if Luma::Str.same(p.name, "self")
+          return Err(diag("LUMA-T005", "'self' is an implicit parameter of a method and cannot be declared", p.span))
+        end
+        if count_of(names, p.name) > 1
+          return Err(diag("LUMA-T005", "parameter '#{p.name}' is already declared", p.span))
+        end
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def register_impl(st: TcState, v: ImplView, plain_nodes: Array[Node], plain_views: Array[DefView]): Result[Unit, Diagnostic]
+    if st.mono.ifaces.has(v.iface) == false
+      return Err(diag("LUMA-T060", "undefined interface '#{v.iface}'", v.iface_span))
+    end
+    type_name = try(impl_target(st, v.type))
+    if Luma::Mono.has_impl(st.mono, type_name, v.iface)
+      return Err(diag("LUMA-T062", "'#{type_name}' already implements '#{v.iface}'", v.span))
+    end
+    st.mono.impls.set(Luma::Mono.impl_key(type_name, v.iface), true)
+    try(check_impl_defs(st, v))
+    k = 0
+    while k < v.defs.len()
+      case Luma::AstAccess.def_view(v.defs[k])
+      in Some(d)
+        fname = Luma::Mono.function_name(type_name, v.iface, d.name)
+        params: Array[Node] = [NParam("self", v.type, sp(v.type))]
+        j = 0
+        while j < d.params.len()
+          params.push(d.params[j])
+          j = j + 1
+        end
+        plain_nodes.push(v.defs[k])
+        plain_views.push(DefView.new(name: fname, type_params: d.type_params, bounded: false, params: params, return_type: d.return_type,
+                                     body: d.body, span: d.span))
+        register_method(st, type_name, v.iface, fname, d.name)
+      in None
+        ()
+      end
+      k = k + 1
+    end
+    Ok(())
+  end
+
+  def register_method(st: TcState, type_name: String, iface: String, fname: String, method: String): Unit
+    table = case st.mono.methods.get(type_name)
+    in Some(t)
+      t
+    in None
+      fresh = Map[String, Array[MethodEntry]]()
+      st.mono.methods.set(type_name, fresh)
+      fresh
+    end
+    entries = case table.get(method)
+    in Some(e)
+      e
+    in None
+      none: Array[MethodEntry] = []
+      table.set(method, none)
+      none
+    end
+    entries.push(MethodEntry.new(iface: iface, function: fname))
+    ()
+  end
+
+  # 実装できる型は、利用者が宣言した構造体と、型パラメータを持たない列挙型だけ(孤児規則。ADR 0026 第2節の暫定判断)。
+  def impl_target(st: TcState, ref: Node): Result[String, Diagnostic]
+    case ref
+    in NTypeRef(name, args, s)
+      if args.len() == 0 && (st.decls.structs.has(name) || st.decls.enum_nodes.has(name))
+        Ok(name)
+      elsif Luma::Mono.is_interface(st.mono, name)
+        Err(diag("LUMA-T067", "interface '#{name}' cannot be used as a type", s))
+      elsif Luma::Str.contains(reserved_type_names(), name) == false && st.decls.enum_nodes.has(name) == false && st.decls.structs.has(name) == false
+        Err(diag("LUMA-T002", "undefined type '#{name}'", s))
+      else
+        Err(diag("LUMA-T061", "cannot implement an interface for '#{type_ref_text(ref)}': only structs and non-generic enums declared in the program can implement interfaces", s))
+      end
+    else
+      Err(diag("C1-INTERNAL", "unexpected impl target", sp(ref)))
+    end
+  end
+
+  # 型注釈の表示(C0 の TypeRef#to_s)。型引数は `, ` で区切る。
+  def type_ref_text(n: Node): String
+    case n
+    in NTypeRef(name, args, _)
+      if args.len() == 0
+        name
+      else
+        parts: Array[String] = []
+        i = 0
+        while i < args.len()
+          parts.push(type_ref_text(args[i]))
+          i = i + 1
+        end
+        "#{name}[#{join_names(parts)}]"
+      end
+    else
+      ""
+    end
+  end
+
+  def check_impl_defs(st: TcState, v: ImplView): Result[Unit, Diagnostic]
+    k = 0
+    while k < v.defs.len()
+      case Luma::AstAccess.def_view(v.defs[k])
+      in Some(d)
+        if d.type_params.len() > 0
+          return Err(diag("LUMA-T068", "method '#{d.name}' cannot have type parameters", d.span))
+        end
+        try(reject_method_params(d.params))
+        j = 0
+        while j < k
+          case Luma::AstAccess.def_view(v.defs[j])
+          in Some(earlier)
+            if Luma::Str.same(earlier.name, d.name)
+              return Err(diag("LUMA-T005", "method '#{d.name}' is defined twice in this impl", d.span))
+            end
+          in None
+            ()
+          end
+          j = j + 1
+        end
+      in None
+        ()
+      end
+      k = k + 1
+    end
+    Ok(())
+  end
+
+  # 署名が出そろった後に、各実装がインターフェースと過不足なく一致するかを調べる(T063・T065・T064。C0 の check_impl_conformance)。
+  def check_impl_conformance(st: TcState, items: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.impl_view(items[i])
+      in Some(v)
+        try(check_impl(st, v))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def check_impl(st: TcState, v: ImplView): Result[Unit, Diagnostic]
+    sigs = case st.mono.ifaces.get(v.iface)
+    in Some(t)
+      t
+    in None
+      return Err(diag("C1-INTERNAL", "interface '#{v.iface}' is missing", v.span))
+    end
+    type_name = type_ref_name(v.type)
+    defined: Array[String] = []
+    k = 0
+    while k < v.defs.len()
+      case Luma::AstAccess.def_view(v.defs[k])
+      in Some(d)
+        try(check_impl_method(st, v, sigs, type_name, d))
+        defined.push(d.name)
+      in None
+        ()
+      end
+      k = k + 1
+    end
+    missing: Array[String] = []
+    wanted = sigs.keys()
+    k = 0
+    while k < wanted.len()
+      if Luma::Str.contains(defined, wanted[k]) == false
+        missing.push(wanted[k])
+      end
+      k = k + 1
+    end
+    if missing.len() > 0
+      Err(diag("LUMA-T064", "impl of '#{v.iface}' for '#{type_name}' lacks method(s): #{join_names(missing)}", v.span))
+    else
+      Ok(())
+    end
+  end
+
+  def check_impl_method(st: TcState, v: ImplView, sigs: Map[String, FnSig], type_name: String, d: DefView): Result[Unit, Diagnostic]
+    expected = case sigs.get(d.name)
+    in Some(e)
+      e
+    in None
+      return Err(diag("LUMA-T063", "'#{v.iface}' has no method '#{d.name}'", d.span))
+    end
+    actual = case Luma::Symbols.find(st.syms, Luma::Mono.function_name(type_name, v.iface, d.name))
+    in Some(a)
+      a
+    in None
+      return Err(diag("C1-INTERNAL", "lowered method is missing", d.span))
+    end
+    rest: Array[Ty] = []
+    j = 1
+    while j < actual.params.len()
+      rest.push(actual.params[j])
+      j = j + 1
+    end
+    if same_signature(rest, actual.ret, expected.params, expected.ret)
+      Ok(())
+    else
+      Err(diag("LUMA-T065", "method '#{d.name}' of '#{v.iface}' must be #{describe_sig(expected.params, expected.ret)}, but is #{describe_sig(rest, actual.ret)}", d.span))
+    end
+  end
+
+  def same_signature(a: Array[Ty], a_ret: Ty, b: Array[Ty], b_ret: Ty): Bool
+    if a.len() != b.len() || Luma::Ty.same(a_ret, b_ret) == false
+      return false
+    end
+    ok = true
+    i = 0
+    while i < a.len()
+      if Luma::Ty.same(a[i], b[i]) == false
+        ok = false
+      end
+      i = i + 1
+    end
+    ok
+  end
+
+  def describe_sig(params: Array[Ty], ret: Ty): String
+    names: Array[String] = []
+    i = 0
+    while i < params.len()
+      names.push(Luma::Ty.name(params[i]))
+      i = i + 1
+    end
+    "(#{join_names(names)}): #{Luma::Ty.name(ret)}"
+  end
+
+  # `object.name(args)` の対象が、実装を持つ型のとき。実装のメソッドの関数への通常の呼出し(先頭の引数が対象)として検査する(C0 の check_impl_call)。
+  # 型付きの木には `Type@Iface.method` の呼出しを置く(コード生成が CALL を出す)。
+  def check_impl_call(st: TcState, target: Typed, name: String, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+    tn = tname(target)
+    table = case st.mono.methods.get(tn)
+    in Some(t)
+      t
+    in None
+      return Err(diag("C1-INTERNAL", "method table is missing", s))
+    end
+    entries = case table.get(name)
+    in Some(e)
+      e
+    in None
+      return Err(diag("LUMA-T002", "type '#{tn}' has no method '#{name}'", s))
+    end
+    if entries.len() > 1
+      owners: Array[String] = []
+      k = 0
+      while k < entries.len()
+        owners.push(entries[k].iface)
+        k = k + 1
+      end
+      return Err(diag("LUMA-T066", "method '#{name}' of '#{tn}' is ambiguous: it is defined by #{join_with(owners, " and ")}", s))
+    end
+    entry = entries[0]
+    sig = case Luma::Symbols.find(st.syms, entry.function)
+    in Some(x)
+      x
+    in None
+      return Err(diag("C1-INTERNAL", "lowered method is missing", s))
+    end
+    rest: Array[Ty] = []
+    j = 1
+    while j < sig.params.len()
+      rest.push(sig.params[j])
+      j = j + 1
+    end
+    try(check_method_arity(name, rest.len(), args.len(), s))
+    kids = try(check_method_args(st, target, name, rest, args))
+    call_args: Array[Node] = [target.node]
+    j = 0
+    while j < args.len()
+      call_args.push(args[j])
+      j = j + 1
+    end
+    call = NCall(entry.function, no_nodes(), call_args, None, s)
+    Ok(mk(call, sig.ret, kids))
+  end
+
+  def join_with(parts: Array[String], sep: String): String
+    text = ""
+    i = 0
+    while i < parts.len()
+      if i == 0
+        text = parts[i]
+      else
+        text = "#{text}#{sep}#{parts[i]}"
+      end
+      i = i + 1
+    end
+    text
+  end
+
+  # --- ジェネリック関数(C0 の typecheck/{generic_functions,specialization}.rb。ADR 0006 第3節・0022) ---
+  # `def f[T](x: T): T` と型適用 `f[Int](x)`。型引数は呼出しごとに明示する(推論なし)。`f[Int]` と `f[Bool]` は別の関数 "f[Int]"・"f[Bool]" として
+  # 検査され、コード生成以降はジェネリクスを知らない(普通の関数が増えるだけ)。型パラメータは無制約(境界は範囲外): 宣言ごとに、型パラメータを不透明な型
+  # `TyParam` にして本体を1度検査する(演算・比較・メソッドは T001)。使われなくても行い、結果(特殊化・列挙型・署名)は捨てる。
+
+  # 型パラメータの数の上限(T023)、特殊化の総数と、特殊化が別の特殊化を呼んで広がる深さの上限(ADR 0006: 暫定256と8。T022)。
+  def max_type_params: Int
+    4
+  end
+
+  def max_function_instances: Int
+    256
+  end
+
+  def max_instantiation_depth: Int
+    8
+  end
+
+  def type_name_taken(st: TcState, name: String): Bool
+    Luma::Str.contains(reserved_type_names(), name) || st.decls.structs.has(name) || st.decls.enum_nodes.has(name)
+  end
+
+  def register_generic_functions(st: TcState, defs: Array[DefView]): Result[Unit, Diagnostic]
+    i = 0
+    while i < defs.len()
+      d = defs[i]
+      try(check_generic_params(st, d))
+      if Luma::Symbols.taken(st.syms, d.name) || st.mono.generic_fns.has(d.name)
+        return Err(diag("LUMA-T005", "function '#{d.name}' is already defined", d.span))
+      end
+      st.mono.generic_fns.set(d.name, d)
+      try(validate_generic_signature(st, d))
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def check_generic_params(st: TcState, d: DefView): Result[Unit, Diagnostic]
+    n = d.type_params.len()
+    if n > max_type_params()
+      return Err(diag("LUMA-T023", "function '#{d.name}' has #{n} type parameters; the limit is #{max_type_params()}", d.span))
+    end
+    i = 0
+    while i < n
+      p = d.type_params[i]
+      if count_of(d.type_params, p) > 1 || type_name_taken(st, p)
+        return Err(diag("LUMA-T005", "type parameter '#{p}' of '#{d.name}' is duplicated or is the name of another type", d.span))
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # 型パラメータの名前 → 型の表(型パラメータを不透明な型 `TyParam` にしたもの。署名と本体の検査用)。
+  def opaque_bindings(d: DefView): Map[String, Ty]
+    m = Map[String, Ty]()
+    i = 0
+    while i < d.type_params.len()
+      m.set(d.type_params[i], TyParam(d.type_params[i]))
+      i = i + 1
+    end
+    m
+  end
+
+  def opaque_args(d: DefView): Array[Ty]
+    out: Array[Ty] = []
+    i = 0
+    while i < d.type_params.len()
+      out.push(TyParam(d.type_params[i]))
+      i = i + 1
+    end
+    out
+  end
+
+  def bindings_of(d: DefView, args: Array[Ty]): Map[String, Ty]
+    m = Map[String, Ty]()
+    i = 0
+    while i < d.type_params.len() && i < args.len()
+      m.set(d.type_params[i], args[i])
+      i = i + 1
+    end
+    m
+  end
+
+  # 型パラメータを不透明な型として、仮引数と戻り型の型名を解決する(未定義の型名は T002)。この間は、Option[T] などを列挙型表に作らない(C0 の @validating)。
+  def validate_generic_signature(st: TcState, d: DefView): Result[Unit, Diagnostic]
+    st.mono.validating.set(0, true)
+    saved = st.mono.tparams[0]
+    st.mono.tparams.set(0, opaque_bindings(d))
+    try(resolve_params(st, d.params))
+    try(resolve_type(st, d.return_type))
+    st.mono.tparams.set(0, saved)
+    st.mono.validating.set(0, false)
+    Ok(())
+  end
+
+  # 使われているかによらず、型パラメータを不透明な型にして各本体を検査する。結果と作った特殊化は捨てる(警告だけは残す)。
+  def validate_generic_bodies(st: TcState): Result[Unit, Diagnostic]
+    names = st.mono.generic_fns.keys()
+    i = 0
+    while i < names.len()
+      case st.mono.generic_fns.get(names[i])
+      in Some(d)
+        try(validate_generic_body(st, d))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  # 検査の副作用(特殊化・列挙型の具体化・関数表)を、検査の後に元へ戻す(C0 の sandboxed)。
+  def validate_generic_body(st: TcState, d: DefView): Result[Unit, Diagnostic]
+    saved_instances = st.mono.instances[0]
+    saved_queue = st.mono.queue[0]
+    saved_pos = st.mono.qpos[0]
+    saved_current = st.mono.current[0]
+    enum_count = st.enums.len()
+    name_count = st.syms.names.len()
+    fresh_queue: Array[FnInst] = []
+    st.mono.instances.set(0, Map[String, FnInst]())
+    st.mono.queue.set(0, fresh_queue)
+    st.mono.qpos.set(0, 0)
+    try(instantiate_function(st, d, opaque_args(d), d.span))
+    scratch: Array[TFn] = []
+    try(check_pending_instances(st, scratch))
+    st.mono.instances.set(0, saved_instances)
+    st.mono.queue.set(0, saved_queue)
+    st.mono.qpos.set(0, saved_pos)
+    st.mono.current.set(0, saved_current)
+    drop_enums_after(st, enum_count)
+    Luma::Symbols.truncate(st.syms, name_count)
+    Ok(())
+  end
+
+  def drop_enums_after(st: TcState, n: Int): Unit
+    while st.enums.len() > n
+      case st.enums.pop()
+      in Some(t)
+        st.enum_names.remove(Luma::Ty.name(t))
+        ()
+      in None
+        ()
+      end
+    end
+  end
+
+  # 関数の名前 `f[Int,Bool]`(C0 の Types.applied。型引数はカンマ区切りで空白なし)。
+  def instance_name(base: String, args: Array[Ty]): String
+    names: Array[String] = []
+    i = 0
+    while i < args.len()
+      names.push(Luma::Ty.name(args[i]))
+      i = i + 1
+    end
+    "#{base}[#{join_with(names, ",")}]"
+  end
+
+  # 型引数ごとの特殊化を(まだ無ければ)作って検査待ちに入れる。上限を超えたら T022。署名は、型パラメータを型引数に束縛して解決する
+  # (署名の中の Option[T] などは、この時点で列挙型表に載る)。
+  def instantiate_function(st: TcState, d: DefView, args: Array[Ty], s: Span): Result[FnInst, Diagnostic]
+    name = instance_name(d.name, args)
+    case Luma::Mono.instances_of(st.mono).get(name)
+    in Some(existing)
+      return Ok(existing)
+    in None
+      ()
+    end
+    depth = Luma::Mono.current_depth(st.mono) + 1
+    if depth > max_instantiation_depth()
+      return Err(diag("LUMA-T022", "monomorphization depth limit exceeded: specializations of '#{d.name}' nest deeper than #{max_instantiation_depth()} (polymorphic recursion?)", s))
+    end
+    if Luma::Mono.instances_of(st.mono).len() >= max_function_instances()
+      return Err(diag("LUMA-T022", "monomorphization limit exceeded: more than #{max_function_instances()} specializations of generic functions (while expanding '#{d.name}')", s))
+    end
+    saved = st.mono.tparams[0]
+    st.mono.tparams.set(0, bindings_of(d, args))
+    params = try(resolve_params(st, d.params))
+    ret = try(resolve_type(st, d.return_type))
+    st.mono.tparams.set(0, saved)
+    Luma::Symbols.add(st.syms, FnSig.new(name: name, params: params, ret: ret))
+    inst = FnInst.new(name: name, template: d, args: args, depth: depth)
+    Luma::Mono.instances_of(st.mono).set(name, inst)
+    st.mono.queue[0].push(inst)
+    Ok(inst)
+  end
+
+  # `f[Int](x)` の検査。型引数の個数・型名を調べ、特殊化を(まだ無ければ)作り、その関数への通常の呼出しとして扱う(C0 の check_generic_call)。
+  def check_generic_call(st: TcState, name: String, type_args: Array[Node], args: Array[Node], s: Span): Result[Typed, Diagnostic]
+    d = case st.mono.generic_fns.get(name)
+    in Some(x)
+      x
+    in None
+      return Err(diag("C1-INTERNAL", "generic function '#{name}' is missing", s))
+    end
+    if type_args.len() != d.type_params.len()
+      return Err(diag("LUMA-T024", "function '#{name}' takes #{d.type_params.len()} type argument(s), got #{type_args.len()}; write #{name}[Type](...)", s))
+    end
+    try(reject_polymorphic_self_call(st, d, type_args, s))
+    targs: Array[Ty] = []
+    i = 0
+    while i < type_args.len()
+      targs.push(try(resolve_type(st, type_args[i])))
+      i = i + 1
+    end
+    inst = try(instantiate_function(st, d, targs, s))
+    check_specialized_call(st, inst, args, s)
+  end
+
+  # 多相再帰(自分自身を、自分の型パラメータそのままではない型引数で呼ぶ)は初版で拒否する(T022)。
+  def reject_polymorphic_self_call(st: TcState, d: DefView, type_args: Array[Node], s: Span): Result[Unit, Diagnostic]
+    case st.mono.current[0]
+    in None
+      Ok(())
+    in Some(cur)
+      if Luma::Str.same(cur.template.name, d.name) == false
+        return Ok(())
+      end
+      same = true
+      i = 0
+      while i < type_args.len()
+        if Luma::Str.same(type_ref_text(type_args[i]), d.type_params[i]) == false
+          same = false
+        end
+        i = i + 1
+      end
+      if same
+        Ok(())
+      else
+        Err(diag("LUMA-T022", "polymorphic recursion is not supported: '#{d.name}' calls itself with different type arguments", s))
+      end
+    end
+  end
+
+  # 特殊化した関数への通常の呼出しとして、引数を検査する。型付きの木には特殊化の名前の呼出しを置く。
+  def check_specialized_call(st: TcState, inst: FnInst, args: Array[Node], s: Span): Result[Typed, Diagnostic]
+    sig = case Luma::Symbols.find(st.syms, inst.name)
+    in Some(x)
+      x
+    in None
+      return Err(diag("C1-INTERNAL", "specialization '#{inst.name}' has no signature", s))
+    end
+    if args.len() != sig.params.len()
+      return Err(diag("LUMA-T009", "function '#{inst.name}' takes #{sig.params.len()} argument(s), got #{args.len()}", s))
+    end
+    kids: Array[Typed] = []
+    i = 0
+    while i < args.len()
+      t = try(check_expr(st, args[i], Some(sig.params[i])))
+      try(expect(t, sig.params[i], "argument"))
+      kids.push(t)
+      i = i + 1
+    end
+    call = NCall(inst.name, no_nodes(), args, None, s)
+    Ok(mk(call, sig.ret, kids))
+  end
+
+  # `f[Int]` の後ろに `(` が無い。関数名に添字は付けられない(型適用は呼出しとして書く。ADR 0016 第1節)。
+  def reject_type_application_without_call(st: TcState, node: Node, object: Node): Result[Unit, Diagnostic]
+    case object
+    in NVar(name, _)
+      if st.vars.has(name) == false && st.mono.generic_fns.has(name)
+        Err(diag("LUMA-T045", "'#{name}' is a generic function, not an array; type arguments are written as #{name}[Type](...)", sp(node)))
+      else
+        Ok(())
+      end
+    else
+      Ok(())
+    end
+  end
+
+  # 検査待ちの特殊化を、増えなくなるまで先入れ先出しで検査して、型付きの関数を out へ足す(特殊化が別の特殊化を作ることがある)。
+  def check_pending_instances(st: TcState, out: Array[TFn]): Result[Unit, Diagnostic]
+    while Luma::Mono.pending(st.mono)
+      case Luma::Mono.take_pending(st.mono)
+      in Some(inst)
+        t = try(check_instance(st, inst))
+        out.push(t)
+      in None
+        ()
+      end
+    end
+    Ok(())
+  end
+
+  def check_instance(st: TcState, inst: FnInst): Result[TFn, Diagnostic]
+    saved_current = st.mono.current[0]
+    saved_tparams = st.mono.tparams[0]
+    st.mono.current.set(0, Some(inst))
+    st.mono.tparams.set(0, bindings_of(inst.template, inst.args))
+    d = inst.template
+    no_params: Array[String] = []
+    view = DefView.new(name: inst.name, type_params: no_params, bounded: false, params: d.params, return_type: d.return_type, body: d.body,
+                       span: d.span)
+    t = try(check_def(st.syms, st, d.body, view))
+    st.mono.current.set(0, saved_current)
+    st.mono.tparams.set(0, saved_tparams)
+    Ok(tfn_of(view, t))
   end
 end

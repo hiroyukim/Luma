@@ -3,7 +3,8 @@
 # C0 は型を記号(文字列)で表し、名前から構造を取り出す(Types)。C1 は構造を持つ列挙型にして、名前(診断の文言・.lbc の型名)は `name` で作る。
 # 名前の書式は C0 と同じ: 型引数はカンマ区切りで空白なし。構造体 `TyStruct` と、ジェネリックでないユーザーの列挙型 `TyEnum` は名前だけを持つ
 # (フィールド・変種は decls.lm の `Decls` が持つ)。`TyOption`・`TyResult` は prelude の列挙型を単相化した型。関数型・ジェネリックな
-# ユーザーの列挙型は範囲外(型の位置に現れたら subset.lm が拒否する)。
+# ユーザーの列挙型は範囲外(型の位置に現れたら subset.lm が拒否する)。`TyParam` は、ジェネリック関数の本体を検査するときの不透明な型パラメータ(C0 の
+# `:T` の記号。SH3、Issue #79、ADR 0103)。名前だけを持ち、演算も比較もメソッドも持たない(境界は範囲外)。実行される形(.lbc)には現れない。
 # 列挙型どうしは `==` で比べられないので、same・compatible で比べる。変種名はプログラム全体で1つの名前空間(T005)なので、Ty で始める。
 require "std/bytes"
 require "strutil"
@@ -21,6 +22,7 @@ enum Ty
   TyResult(Ty, Ty)
   TyStruct(String)
   TyEnum(String)
+  TyParam(String)
 end
 
 module Luma::Ty
@@ -50,6 +52,8 @@ module Luma::Ty
     in TyStruct(n)
       n
     in TyEnum(n)
+      n
+    in TyParam(n)
       n
     end
   end

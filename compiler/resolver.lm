@@ -86,6 +86,8 @@ module Luma::Resolver
       walk_all(arms)
     in NCaseArm(_, body, _)
       walk(body)
+    in NImplDef(_, _, _, defs, _)
+      walk_all(defs)
     else
       Ok(())
     end

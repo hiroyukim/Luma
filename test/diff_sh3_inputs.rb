@@ -677,22 +677,6 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1
       end
     LUMA
-    "interface_definition" => [<<~LUMA, "interface"],
-      interface I
-        def f: Int
-      end
-      def main: Int
-        1
-      end
-    LUMA
-    "generic_function" => [<<~LUMA, "ジェネリック"],
-      def id[T](x: T): T
-        x
-      end
-      def main: Int
-        id[Int](1)
-      end
-    LUMA
     "defer_statement" => [<<~LUMA, "defer"],
       def main: Int
         defer do
@@ -717,19 +701,11 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
         1
       end
     LUMA
-    "first_unsupported_wins" => [<<~LUMA, "組込み関数 open_resource"],
+    "first_unsupported_wins" => [<<~LUMA, "組込み関数 open_resource"]
       def main: Int
         a = open_resource("x")
         b = close_resource(1)
         1
-      end
-    LUMA
-    "type_application" => [<<~LUMA, "型適用"]
-      def f(x: Int): Int
-        x
-      end
-      def main: Int
-        f[Int](1)
       end
     LUMA
   }.freeze

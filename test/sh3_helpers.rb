@@ -8,6 +8,7 @@ require "diff_harness"
 require "diff_sh3_inputs"
 require "diff_sh3_collections_inputs"
 require "diff_sh3_struct_enum_inputs"
+require "diff_sh3_generics_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
@@ -104,6 +105,23 @@ module SH3Helpers
 
   def struct_enum_unsupported_inputs
     DiffSh3StructEnumInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_struct_enum_out) }
+  end
+
+  # Issue #79(ジェネリック関数の単相化と interface/impl。境界なし)の入力。警告つきの入力(WARNINGS)は、stderr の警告まで C0 と一致する。
+  def generics_valid_inputs
+    DiffSh3GenericsInputs::VALID.map { |n, text| input(n, text, scope: :in, kind: :sh3_generics_valid) }
+  end
+
+  def generics_warning_inputs
+    DiffSh3GenericsInputs::WARNINGS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_generics_warning) }
+  end
+
+  def generics_error_inputs
+    DiffSh3GenericsInputs::ERRORS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_generics_error) }
+  end
+
+  def generics_unsupported_inputs
+    DiffSh3GenericsInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_generics_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。

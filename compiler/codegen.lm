@@ -109,37 +109,35 @@ module Luma::Compiler
     end
   end
 
-  # 入口は `CALL main; HALT`。続けて各関数の本体を、定義順に1本の命令列へ並べる。CALL の Span は main の def 全体。
+  # 入口は `CALL main; HALT`。続けて各関数の本体を、型検査が作った関数表の順(普通の関数 → impl のメソッド → 特殊化。C0 の typed.children)に
+  # 1本の命令列へ並べる。CALL の Span は main の def 全体。
   def compile_definitions(st: CgState, program: Node, items: Array[Node], tp: TProgram, fns: Array[FnEntry]): BcProgram
-    i = 0
-    k = 0
     main_span = Luma::AstAccess.program_span(program)
+    i = 0
+    found_main = false
     while i < items.len()
       case Luma::AstAccess.def_view(items[i])
       in Some(d)
-        st.fn_index.set(d.name, k)
-        k = k + 1
-        if Luma::Str.same(d.name, "main")
+        if found_main == false && Luma::Str.same(d.name, "main")
           main_span = d.span
+          found_main = true
         end
       in None
         ()
       end
       i = i + 1
     end
+    k = 0
+    while k < tp.fns.len()
+      st.fn_index.set(tp.fns[k].name, k)
+      k = k + 1
+    end
     emit(st, "CALL", OperPair(slot_of_function(st, "main"), 0), main_span)
     emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
-    i = 0
     k = 0
-    while i < items.len()
-      case Luma::AstAccess.def_view(items[i])
-      in Some(d)
-        fns.push(compile_function(st, d, tp.roots[k]))
-        k = k + 1
-      in None
-        ()
-      end
-      i = i + 1
+    while k < tp.fns.len()
+      fns.push(compile_function(st, tp.fns[k]))
+      k = k + 1
     end
     BcProgram.new(instrs: st.instrs, consts: st.consts, fns: fns, top_locals: 0, structs: struct_table(tp.decls),
                   array_types: st.array_types, map_types: st.map_types, enums: enum_table(tp.decls, tp.enums))
@@ -154,31 +152,25 @@ module Luma::Compiler
     end
   end
 
-  # def の Typed(子は本体だけ)から関数表の項目を作る。引数・戻り型は、型検査が集めた署名(syms)から。
-  def compile_function(base: CgState, d: DefView, typed: Typed): FnEntry
+  # 関数表の項目(TFn。子は本体だけ)から関数表の項目を作る。引数・戻り型は、型検査が集めた署名(syms。特殊化の署名も入っている)から。
+  def compile_function(base: CgState, f: TFn): FnEntry
     entry = base.instrs.len()
-    sig = case Luma::Symbols.find(base.syms, d.name)
+    sig = case Luma::Symbols.find(base.syms, f.name)
     in Some(x)
       x
     in None
       none: Array[Ty] = []
-      FnSig.new(name: d.name, params: none, ret: TyUnit)
+      FnSig.new(name: f.name, params: none, ret: TyUnit)
     end
     st = new_function_state(base, sig.ret)
     i = 0
-    while i < d.params.len()
-      case Luma::AstAccess.param_view(d.params[i])
-      in Some(p)
-        slot_for(st, p.name)
-        ()
-      in None
-        ()
-      end
+    while i < f.params.len()
+      slot_for(st, f.params[i])
       i = i + 1
     end
-    emit_node(st, typed.kids[0])
-    emit(st, "RETURN", OperNone, sp(d.body))
-    FnEntry.new(name: d.name, params: sig.params, return_type: sig.ret, locals: st.nslots[0], entry: entry)
+    emit_node(st, f.typed.kids[0])
+    emit(st, "RETURN", OperNone, f.body_span)
+    FnEntry.new(name: f.name, params: sig.params, return_type: sig.ret, locals: st.nslots[0], entry: entry)
   end
 
   # --- 命令・定数・slot ---

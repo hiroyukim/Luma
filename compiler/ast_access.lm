@@ -7,6 +7,7 @@ require "span"
 struct DefView
   name: String
   type_params: Array[String]
+  bounded: Bool
   params: Array[Node]
   return_type: Node
   body: Node
@@ -19,15 +20,81 @@ struct ParamView
   span: Span
 end
 
+# `interface Name ... end` の宣言と、メソッドのシグネチャ `def name(params): Type`、`impl Iface for Type ... end`(ADR 0026)。
+struct IfaceView
+  name: String
+  sigs: Array[Node]
+  span: Span
+end
+
+struct SigView
+  name: String
+  params: Array[Node]
+  return_type: Node
+  span: Span
+end
+
+struct ImplView
+  iface: String
+  iface_span: Span
+  type: Node
+  defs: Array[Node]
+  span: Span
+end
+
 module Luma::AstAccess
-  # `def` なら DefView。それ以外のノードは None。
-  def def_view(n: Node): Option[DefView]
+  def iface_view(n: Node): Option[IfaceView]
     case n
-    in NDef(name, type_params, _, params, return_type, body, span)
-      Some(DefView.new(name: name, type_params: type_params, params: params, return_type: return_type, body: body, span: span))
+    in NInterfaceDef(name, sigs, span)
+      Some(IfaceView.new(name: name, sigs: sigs, span: span))
     else
       None
     end
+  end
+
+  def sig_view(n: Node): Option[SigView]
+    case n
+    in NMethodSig(name, params, return_type, span)
+      Some(SigView.new(name: name, params: params, return_type: return_type, span: span))
+    else
+      None
+    end
+  end
+
+  def impl_view(n: Node): Option[ImplView]
+    case n
+    in NImplDef(iface, iface_span, type, defs, span)
+      Some(ImplView.new(iface: iface, iface_span: iface_span, type: type, defs: defs, span: span))
+    else
+      None
+    end
+  end
+
+  # `def` なら DefView。それ以外のノードは None。
+  def def_view(n: Node): Option[DefView]
+    case n
+    in NDef(name, type_params, bounds, params, return_type, body, span)
+      Some(DefView.new(name: name, type_params: type_params, bounded: any_bound(bounds), params: params, return_type: return_type,
+                       body: body, span: span))
+    else
+      None
+    end
+  end
+
+  # 型パラメータの境界 `[T: Iface]` が1つでもあるか(境界は C1 の範囲外。ADR 0103)。
+  def any_bound(bounds: Array[Option[Node]]): Bool
+    found = false
+    i = 0
+    while i < bounds.len()
+      case bounds[i]
+      in Some(_)
+        found = true
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    found
   end
 
   def is_def(n: Node): Bool
@@ -51,18 +118,29 @@ module Luma::AstAccess
     end
   end
 
-  # 項目がすべて定義(`def`・`struct`・`enum`)か(C0 の Entry.definitions?。この単位に module・interface・impl は無い)。そうでなければ単一の式の
+  # 項目がすべて定義(`def`・`struct`・`enum`・`interface`・`impl`)か(C0 の Entry.definitions?。`interface`・`impl` を含む。`module` は範囲外)。そうでなければ単一の式の
   # プログラム(式モード)。
   def all_defs(items: Array[Node]): Bool
     ok = true
     i = 0
     while i < items.len()
-      if is_def(items[i]) == false && is_type_def(items[i]) == false
+      if is_def(items[i]) == false && is_type_def(items[i]) == false && is_interface_item(items[i]) == false
         ok = false
       end
       i = i + 1
     end
     ok
+  end
+
+  def is_interface_item(n: Node): Bool
+    case n
+    in NInterfaceDef(_, _, _)
+      true
+    in NImplDef(_, _, _, _, _)
+      true
+    else
+      false
+    end
   end
 
   def param_view(n: Node): Option[ParamView]

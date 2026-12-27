@@ -41,7 +41,7 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
     def rest_files
       names = Dir.glob("{examples,stdlib}/**/*.lm", base: S::ROOT).sort
       core = DiffSh3Inputs::IN_SCOPE_FILES
-      names -= core + CASES::IN_SCOPE_FILES + DiffSh3StructEnumInputs::IN_SCOPE_FILES
+      names -= core + CASES::IN_SCOPE_FILES + DiffSh3StructEnumInputs::IN_SCOPE_FILES + DiffSh3GenericsInputs::IN_SCOPE_FILES
       names.map { |n| S.file_input(n, scope: :out) }
     end
 

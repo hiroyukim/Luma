@@ -981,14 +981,6 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         0
       end
     LUMA
-    "generic_call_on_collection" => [<<~LUMA, "型適用"],
-      def f(x: Int): Int
-        x
-      end
-      def main: Int
-        f[Int](1)
-      end
-    LUMA
     "first_unsupported_wins_over_later" => [<<~LUMA, "組込み関数 open_resource"],
       def main: Int
         a = open_resource("x")
