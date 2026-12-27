@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "open3"
+require "etc"
+require "digest"
 require "rbconfig"
 require "tmpdir"
 require "fileutils"
@@ -8,6 +10,7 @@ require_relative "diff_lexer_inputs"
 require_relative "diff_lexer_mutations"
 require_relative "diff_parser_inputs"
 require_relative "diff_parser_mutations"
+require_relative "diff_mutation_hints"
 
 # Issue #64(SH2): C0(Ruby製)とC1(Luma製、compiler/main.lm)の観察結果を比べる差分テストの基盤。
 # 根拠: docs/spec/self_hosting.md 7節(SH2)・8節(差分テスト・変異テスト)、ADR 0076。
@@ -32,7 +35,7 @@ module DiffHarness
   Result = Struct.new(:input, :mode, :status, :fields, :detail, keyword_init: true)
 
   # 入力コーパス。順序は固定(種別ごとに並べ、種別内は名前順)。
-  module Corpus
+  module Corpus # rubocop:disable Metrics/ModuleLength -- 入力の種類ごとの組み立てを1か所に置く
     SEED = 42
     SHORT_EXAMPLES = %w[examples/arithmetic.lm examples/functions.lm examples/strings.lm examples/enums.lm
                         examples/lines/main.lm].freeze
@@ -96,6 +99,18 @@ module DiffHarness
       examples = Dir.glob("examples/**/*.lm", base: root).sort
       build(root, examples, sources: nil, generated: 10, errors: ERROR_SOURCES.keys,
                             parser: DiffParserInputs::SOURCES, unsupported: DiffParserInputs::UNSUPPORTED)
+    end
+
+    # Parser のコーパスのうち、Lexer のコーパスと同じ入力(同じ名前・同じ内容。examples・生成入力・診断入力)。Lexer のコーパスは、
+    # これらを tokens 系を含む全4形態で比べるので、Parser のコーパスでは tokens 系を重ねて比べない(Issue #84、ADR 0090)。
+    def shared_with_lexer(parser_inputs, lexer_inputs)
+      lexer_text = lexer_inputs.to_h { |i| [i.name, File.binread(i.path)] }
+      parser_inputs.select { |i| lexer_text[i.name] == File.binread(i.path) }
+    end
+
+    # Parser のコーパスで比べる形態。Lexer と共有する入力は ast 系の2形態、Parser にしか無い入力(境界入力など)は4形態。
+    def parser_modes(input, shared)
+      shared.any? { |s| s.name == input.name } ? AST_MODES : MODES
     end
 
     # 変異テスト用(Issue #65): 短縮の examples と、Lexer の各経路を通る境界入力だけ(変異ごとに C1 を作り直すので小さく保つ)。
@@ -227,8 +242,110 @@ module DiffHarness
     end
   end
 
-  # 並列に走らせる別プロセスの数。固定(環境変数に依存させない)。出力の順序・内容は並列度に依存しない。
-  JOBS = 6
+  # 並列に走らせる別プロセスの数(Issue #84、ADR 0090)。既定は機体のコア数。環境変数 LUMA_DIFF_JOBS(正の整数)で上書きできる。
+  # 出力の順序・内容・集計は並列度に依存しない(結果は入力の順序のまま)。不正な値は、黙って既定に戻さず拒否する。
+  def self.default_jobs(env = ENV)
+    raw = env["LUMA_DIFF_JOBS"]
+    return [Etc.nprocessors, 1].max if raw.nil?
+    raise ArgumentError, "LUMA_DIFF_JOBS は正の整数: #{raw.inspect}" unless raw.match?(/\A[1-9]\d*\z/)
+
+    raw.to_i
+  end
+
+  JOBS = default_jobs
+
+  # 子プロセスの同時数の上限。テストクラスが並列に走っても(それぞれが複数スレッドで比べても)、機体の負荷は JOBS で止まる。
+  class Slots
+    def initialize(size)
+      raise ArgumentError, "スロット数は1以上: #{size}" unless size.is_a?(Integer) && size >= 1
+
+      @free = size
+      @lock = Mutex.new
+      @cond = ConditionVariable.new
+    end
+
+    def run
+      acquire
+      begin
+        yield
+      ensure
+        release
+      end
+    end
+
+    private
+
+    def acquire
+      @lock.synchronize do
+        @cond.wait(@lock) while @free.zero?
+        @free -= 1
+      end
+    end
+
+    def release
+      @lock.synchronize do
+        @free += 1
+        @cond.signal
+      end
+    end
+  end
+
+  # 別プロセスをまたぐスロット(flock のロックファイル)。run.rb が分けたテストの子どうしでも、子プロセスの同時数を JOBS に抑える
+  # (子ごとの上限だと、重い子が少ない並列度で長く残る)。ロックはプロセスの終了で自動的に解放される。
+  class FileSlots
+    def initialize(dir, size)
+      raise ArgumentError, "スロット数は1以上: #{size}" unless size.is_a?(Integer) && size >= 1
+
+      FileUtils.mkdir_p(dir)
+      @paths = Array.new(size) { |i| File.join(dir, "slot-#{i}") }
+    end
+
+    def run
+      file = acquire
+      begin
+        yield
+      ensure
+        file.close # 閉じるとロックも外れる
+      end
+    end
+
+    private
+
+    def acquire
+      loop do
+        @paths.each do |path|
+          file = File.new(path, File::RDWR | File::CREAT, 0o600)
+          return file if file.flock(File::LOCK_EX | File::LOCK_NB)
+
+          file.close
+        end
+        sleep 0.01
+      end
+    end
+  end
+
+  # プロセス全体で共有するスロット(Runners が使う)。LUMA_SLOT_DIR があれば、別プロセスをまたぐスロット(run.rb が親で作る)。
+  PROCESS_SLOTS = ENV["LUMA_SLOT_DIR"] ? FileSlots.new(ENV.fetch("LUMA_SLOT_DIR"), JOBS) : Slots.new(JOBS)
+
+  # 並列に走るテストクラスが共有する状態を、キーごとに1回だけ計算する。失敗(例外)は覚えない。
+  module Memo
+    Entry = Struct.new(:lock, :done, :value)
+    TABLE_LOCK = Mutex.new
+    @table = {}
+
+    module_function
+
+    def fetch(key)
+      entry = TABLE_LOCK.synchronize { @table[key] ||= Entry.new(Mutex.new, false, nil) }
+      entry.lock.synchronize do
+        unless entry.done
+          entry.value = yield
+          entry.done = true
+        end
+        entry.value
+      end
+    end
+  end
 
   UNSUPPORTED = /未対応/
   CANNOT_READ = /\Aluma: cannot read /
@@ -238,26 +355,35 @@ module DiffHarness
   module_function
 
   # inputs × modes を c0・c1 の実行器で比べる。実行器は call(mode_args, path) -> [stdout, stderr, exit_code]。
-  def compare(inputs, c0:, c1:, modes: MODES, jobs: JOBS)
-    pairs = inputs.flat_map { |input| modes.map { |mode| [input, mode] } }
-    Report.new(parallel_map(pairs, jobs) { |input, mode| compare_one(input, mode, c0, c1) })
+  # modes は形態の配列、または入力から形態の配列を返す呼出し可能オブジェクト(入力ごとに比べる形態を変えるとき)。
+  # stop_on_mismatch: 不一致が1件出たら、残りの比較を始めない(変異の検出は「不一致が出た」で決まるため。検出の定義は変わらない)。
+  # 打ち切った報告には、比べなかった組は入らない。不一致が無ければ何も省かない。既定は打ち切らない。
+  def compare(inputs, c0:, c1:, modes: MODES, jobs: JOBS, stop_on_mismatch: false) # rubocop:disable Metrics/ParameterLists
+    pairs = inputs.flat_map do |input|
+      (modes.respond_to?(:call) ? modes.call(input) : modes).map { |mode| [input, mode] }
+    end
+    stop = stop_on_mismatch ? ->(result) { result.status == :mismatch } : nil
+    Report.new(parallel_map(pairs, jobs, stop: stop) { |input, mode| compare_one(input, mode, c0, c1) }.compact)
   end
 
-  # 別プロセスの起動が支配的なので、スレッドで並べて待つ(CPU並列ではなく、子プロセスの待ち時間の重なり)。
-  # 結果の順序は入力の順序のまま(固定)。例外は最初の1件を呼び出し元へ返す。
-  def parallel_map(items, jobs = JOBS, &block)
+  # 別プロセスの起動が支配的なので、スレッドで並べて待つ(CPU並列ではなく、子プロセスの待ち時間の重なり。子プロセスの同時数は
+  # PROCESS_SLOTS が止める)。結果の順序は入力の順序のまま(固定)。例外は最初の1件を呼び出し元へ返す。
+  # stop が真を返した結果が出たら、新しい項目を始めない(始めなかった項目の結果は nil)。
+  def parallel_map(items, jobs = JOBS, stop: nil, &block)
     results = Array.new(items.size)
     queue = Queue.new
     items.each_index { |i| queue << i }
+    stopped = false
     workers = Array.new([jobs, items.size].min) do
       Thread.new do
-        loop do
+        until stopped
           i = begin
             queue.pop(true)
           rescue ThreadError
             break
           end
           results[i] = block.call(*items[i])
+          stopped = true if stop&.call(results[i])
         end
       end
     end
@@ -333,6 +459,25 @@ module DiffHarness
       baseline.ok? && mutated.count(:mismatch) > baseline.count(:mismatch)
     end
 
+    # 検出の結果。stage は、手がかりの入力だけで検出できた(:hinted)か、全入力へ広げた(:full)か。
+    Detection = Struct.new(:report, :detected, :stage, keyword_init: true)
+
+    # 変異の検出(Issue #84、ADR 0090)。検出の定義(基準が全件一致で、変異後に不一致が増えた)は変えない。変異の名前ごとの「手がかりの入力」
+    # (DiffMutationHints。全入力で比べて不一致が出た入力)だけを先に比べ、検出できればそこで終える。検出できなければ(手がかりが無い・
+    # 古い)、全入力へ広げて比べる。したがって手がかりが古くても、検出の強さは落ちない(遅くなるだけ)。
+    # rubocop:disable Naming/MethodParameterName,Metrics/ParameterLists,Style/DirectiveScope
+    def self.detect(corpus, hints, baseline:, c0:, c1:, modes:, jobs: JOBS)
+      hinted = corpus.select { |input| hints.include?(input.name) }
+      unless hinted.empty?
+        first = DiffHarness.compare(hinted, c0: c0, c1: c1, modes: modes, jobs: jobs, stop_on_mismatch: true)
+        hit = detected?(baseline: baseline, mutated: first)
+        return Detection.new(report: first, detected: true, stage: :hinted) if hit
+      end
+      full = DiffHarness.compare(corpus, c0: c0, c1: c1, modes: modes, jobs: jobs, stop_on_mismatch: true)
+      Detection.new(report: full, detected: detected?(baseline: baseline, mutated: full), stage: :full)
+    end
+    # rubocop:enable Naming/MethodParameterName,Metrics/ParameterLists,Style/DirectiveScope
+
     # 登録済みの変異(Lexer 分は Issue #65、Parser 分は Issue #66。docs/lessons/sh2-diff-test.md)。
     # 空のままでは `rake diff:mutate` は成功しない。target は、どのコーパス・形態で検出を確かめるか(:lexer か :parser)。
     CATALOG = (DiffLexerMutations::LIST.map { |attrs| new(**attrs) } +
@@ -348,23 +493,29 @@ module DiffHarness
 
     def ruby_cmd = [RbConfig.ruby, "--disable-gems", "-I#{File.join(ROOT, 'lib')}", File.join(ROOT, "bin/luma")]
 
-    # 同じ入力・形態の結果を覚える(C0 は変異で変わらないので、変異ごとに走らせ直さない)。スレッドから呼ばれるので排他する。
+    # 同じ入力・形態の結果を覚える(C0 は変異で変わらないので、変異ごとに走らせ直さない)。スレッドから呼ばれるので排他し、同じ組を
+    # 同時に頼まれても1回だけ走らせる(Issue #84)。
     def memoize(runner)
-      cache = {}
-      lock = Mutex.new
+      owner = Object.new # 呼出しごとに別の表にする(実行器が違えば結果も違う)
       lambda do |mode, path|
-        key = [mode, path]
-        hit = lock.synchronize { cache[key] }
-        next hit if hit
+        Memo.fetch([:runner, owner, mode, path]) { runner.call(mode, path) }
+      end
+    end
 
-        result = runner.call(mode, path)
-        lock.synchronize { cache[key] = result }
+    # 入力のパスと内容が同じなら、C0 の結果は同じ(決定的)。テストクラスをまたいで、同じ examples の C0 を1回だけ走らせる。
+    def shared_c0
+      base = c0
+      lambda do |mode, path|
+        content = File.file?(path) ? Digest::SHA256.file(path).hexdigest : nil
+        content ? Memo.fetch([:shared_c0, mode, path, content]) { base.call(mode, path) } : base.call(mode, path)
       end
     end
 
     def c0
       lambda do |mode, path|
-        out, err, status = Open3.capture3(*ruby_cmd, mode.first, path, *mode.drop(1), chdir: ROOT)
+        out, err, status = PROCESS_SLOTS.run do
+          Open3.capture3(*ruby_cmd, mode.first, path, *mode.drop(1), chdir: ROOT)
+        end
         [out, err, status.exitstatus]
       end
     end
@@ -373,22 +524,53 @@ module DiffHarness
       lambda do |mode, path|
         raise LoadFailure, "C1の .lbc がありません: #{lbc}" unless File.file?(lbc)
 
-        out, err, status = Open3.capture3(*ruby_cmd, "exec", lbc, "--", mode.first, path, *mode.drop(1), chdir: ROOT)
+        out, err, status = PROCESS_SLOTS.run do
+          Open3.capture3(*ruby_cmd, "exec", lbc, "--", mode.first, path, *mode.drop(1), chdir: ROOT)
+        end
         [out, err, status.exitstatus]
       end
     end
   end
 
-  # compiler/ の main.lm から C1 の .lbc を作る(C0で build)。
+  # 同じソース(*.lm の名前と内容)の C1 は、決定的に同じ .lbc になる(ADR 0068)ので、プロセス内で1回だけ作る。
+  # 作る処理は builder(dir, out_path) -> out_path。失敗(例外)は覚えない。出力先ごとにファイルへ書き出す。
+  class BuildCache
+    def initialize(builder)
+      @builder = builder
+    end
+
+    def build(dir, out_path)
+      bytes = Memo.fetch([:build, self, digest(dir)]) do
+        @builder.call(dir, out_path)
+        File.binread(out_path)
+      end
+      File.binwrite(out_path, bytes) unless File.file?(out_path) && File.binread(out_path) == bytes
+      out_path
+    end
+
+    private
+
+    def digest(dir)
+      sha = Digest::SHA256.new
+      Dir.glob("**/*.lm", base: dir).sort.each { |f| sha << f << "\0" << File.binread(File.join(dir, f)) << "\0" }
+      sha.hexdigest
+    end
+  end
+
+  # compiler/ の main.lm から C1 の .lbc を作る(C0で build)。同じソースは1回だけ作る(BuildCache)。
   module C1Build
     module_function
 
-    def build(dir, out_path)
+    def build(dir, out_path) = CACHE.build(dir, out_path)
+
+    def build_uncached(dir, out_path)
       cmd = [*Runners.ruby_cmd, "build", File.join(dir, "main.lm"), "-o", out_path]
-      _o, err, status = Open3.capture3(*cmd, chdir: ROOT)
+      _o, err, status = PROCESS_SLOTS.run { Open3.capture3(*cmd, chdir: ROOT) }
       raise LoadFailure, "C1のビルドに失敗: #{err}" unless status.success?
 
       out_path
     end
+
+    CACHE = BuildCache.new(method(:build_uncached))
   end
 end

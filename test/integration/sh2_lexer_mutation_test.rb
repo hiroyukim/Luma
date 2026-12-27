@@ -14,16 +14,26 @@ class SH2LexerMutationTest < Minitest::Test
   H = DiffHarness
   COMPILER = File.join(ROOT, "compiler")
 
-  def self.corpus = @corpus ||= H::Corpus.mutation(root: ROOT)
+  parallelize_me! # 別プロセスの待ちが主なので、変異ごとのテストも重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
 
-  def self.c0 = @c0 ||= H::Runners.memoize(H::Runners.c0)
+  def self.corpus = H::Memo.fetch([:lexer_mutation_corpus]) { H::Corpus.mutation(root: ROOT) }
+
+  def self.c0 = H::Runners.shared_c0
 
   def self.run_with(dir)
     lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
     H.compare(corpus, c0: c0, c1: H::Runners.c1(lbc), modes: H::MODES)
   end
 
-  def self.baseline = @baseline ||= run_with(COMPILER)
+  # 検出は「基準が全件一致で、不一致が増えた」(定義は変えない)。手がかりの入力を先に比べ、検出できなければ全入力へ広げる
+  # (Issue #84、ADR 0090。DiffHarness::Mutation.detect)。
+  def self.detect(mutation, dir)
+    lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
+    H::Mutation.detect(corpus, DiffMutationHints.for(mutation.name), baseline: baseline, c0: c0, c1: H::Runners.c1(lbc),
+                                                                     modes: H::MODES)
+  end
+
+  def self.baseline = H::Memo.fetch([:lexer_mutation_baseline]) { run_with(COMPILER) }
 
   # 検査の土台: 変異前は、全入力・4形態が一致(0件・未対応を成功にしない)。
   def test_baseline_matches_c0_on_every_input
@@ -45,9 +55,9 @@ class SH2LexerMutationTest < Minitest::Test
     define_method("test_mutation_#{mutation.name.tr('-', '_')}_is_detected") do
       Dir.mktmpdir do |dir|
         mutation.apply(COMPILER, dir)
-        mutated = self.class.run_with(dir)
-        assert H::Mutation.detected?(baseline: self.class.baseline, mutated: mutated),
-               "未検出: #{mutation.name}\n#{mutated}"
+        detection = self.class.detect(mutation, dir)
+        mutated = detection.report
+        assert detection.detected, "未検出: #{mutation.name}\n#{mutated}"
         # 検出は「不一致が増えた」こと(読込み失敗・未対応で落ちたのではない)。
         assert_operator mutated.count(:mismatch), :>, 0
         assert_equal 0, mutated.count(:load_failure), mutated.to_s

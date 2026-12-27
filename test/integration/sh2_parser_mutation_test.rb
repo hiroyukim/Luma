@@ -11,6 +11,8 @@ require "tmpdir"
 class SH2ParserMutationTest < Minitest::Test
   include LumaTestHelper
 
+  parallelize_me! # 別プロセスの待ちが主なので、変異ごとのテストも重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
+
   H = DiffHarness
   COMPILER = File.join(ROOT, "compiler")
   SUITES = %i[parser parser_back].freeze
@@ -18,18 +20,26 @@ class SH2ParserMutationTest < Minitest::Test
 
   # 前半の変異は前半の境界入力、後半の変異(ADR 0084)は後半の境界入力で比べる(変異ごとにC1を作り直すので、入力を小さく保つ)。
   def self.corpus(suite)
-    @corpora ||= {}
-    @corpora[suite] ||= H::Corpus.parser_mutation(root: ROOT, back: suite == :parser_back)
+    H::Memo.fetch([:parser_mutation_corpus, suite]) { H::Corpus.parser_mutation(root: ROOT, back: suite == :parser_back) }
   end
 
-  def self.c0 = @c0 ||= H::Runners.memoize(H::Runners.c0)
+  def self.c0 = H::Runners.shared_c0
 
   def self.run_with(dir, suite)
     lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
     H.compare(corpus(suite), c0: c0, c1: H::Runners.c1(lbc), modes: H::AST_MODES)
   end
 
-  def self.baseline(suite) = (@baselines ||= {})[suite] ||= run_with(COMPILER, suite)
+  # 検出は「基準が全件一致で、不一致が増えた」(定義は変えない)。手がかりの入力を先に比べ、検出できなければ全入力へ広げる
+  # (Issue #84、ADR 0090。DiffHarness::Mutation.detect)。
+  def self.detect(mutation, dir)
+    lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
+    suite = mutation.suite
+    H::Mutation.detect(corpus(suite), DiffMutationHints.for(mutation.name), baseline: baseline(suite), c0: c0,
+                                                                            c1: H::Runners.c1(lbc), modes: H::AST_MODES)
+  end
+
+  def self.baseline(suite) = H::Memo.fetch([:parser_mutation_baseline, suite]) { run_with(COMPILER, suite) }
 
   # 検査の土台: 変異前は、全入力・ast 系2形態が「一致」か「範囲外」(0件・範囲内の未対応を成功にしない)。
   def test_baseline_matches_c0_on_every_input
@@ -62,9 +72,9 @@ class SH2ParserMutationTest < Minitest::Test
     define_method("test_mutation_#{mutation.name.tr('-', '_')}_is_detected") do
       Dir.mktmpdir do |dir|
         mutation.apply(COMPILER, dir)
-        mutated = self.class.run_with(dir, mutation.suite)
-        assert H::Mutation.detected?(baseline: self.class.baseline(mutation.suite), mutated: mutated),
-               "未検出: #{mutation.name}\n#{mutated}"
+        detection = self.class.detect(mutation, dir)
+        mutated = detection.report
+        assert detection.detected, "未検出: #{mutation.name}\n#{mutated}"
         assert_operator mutated.count(:mismatch), :>, 0
         assert_equal 0, mutated.count(:load_failure), mutated.to_s
       end

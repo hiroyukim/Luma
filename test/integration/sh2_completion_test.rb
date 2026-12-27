@@ -17,9 +17,15 @@ class SH2CompletionTest < Minitest::Test
 
   ROOT = LumaTestHelper::ROOT
 
-  def self.corpus = @corpus ||= H::SelfSources.sh2_complete(root: ROOT)
+  parallelize_me! # 別プロセスの待ちが主なので、テスト同士も重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
 
-  def self.report = @report ||= H.compare(corpus, c0: H::Runners.c0, c1: H::Runners.c1(lbc), modes: H::AST_MODES)
+  def self.corpus = H::Memo.fetch([:sh2_completion_corpus]) { H::SelfSources.sh2_complete(root: ROOT) }
+
+  def self.report
+    H::Memo.fetch([:sh2_completion_report, self]) do
+      H.compare(corpus, c0: H::Runners.shared_c0, c1: H::Runners.c1(lbc), modes: H::AST_MODES)
+    end
+  end
 
   # 受け入れ条件1(7節 SH2): Luma 自身のソース(stdlib・bench・test の .lm)が、ast・ast --json で C0 とバイト一致する。
   def test_lumas_own_small_sources_match_c0

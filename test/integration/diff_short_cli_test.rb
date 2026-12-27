@@ -14,10 +14,12 @@ class DiffShortCLITest < Minitest::Test
   H = DiffHarness
   COMPILER = File.join(ROOT, "compiler")
 
+  parallelize_me! # 別プロセスの待ちが主なので、テスト同士も重ねる(子プロセスの同時数は DiffHarness::PROCESS_SLOTS が止める)
+
   def self.report
-    @report ||= begin
+    H::Memo.fetch([:diff_short_report]) do
       lbc = H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc"))
-      H.compare(H::Corpus.short(root: ROOT), c0: H::Runners.c0, c1: H::Runners.c1(lbc))
+      H.compare(H::Corpus.short(root: ROOT), c0: H::Runners.shared_c0, c1: H::Runners.c1(lbc))
     end
   end
 

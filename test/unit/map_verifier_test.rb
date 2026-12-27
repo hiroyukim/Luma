@@ -4,6 +4,7 @@ require "minitest/autorun" unless defined?(Minitest::Test)
 require "tmpdir"
 require "array_helpers"
 require "lbc_helpers"
+require "map_programs"
 require "verifier_helpers"
 require "map_value_programs"
 

@@ -62,7 +62,8 @@ ruby --disable-gems -Ilib bin/luma run examples/arithmetic.lm
 
 # 開発道具(Minitest / RuboCop)
 bundle install
-bundle exec ruby -Ilib:test test/run.rb
+bundle exec ruby -Ilib:test test/run.rb              # 既定は機体のコア数ぶんの別プロセスへ分けて走らせる
+LUMA_TEST_JOBS=1 bundle exec ruby -Ilib:test test/run.rb   # 分けずに1プロセス(従来どおり)。LUMA_DIFF_JOBS=N は差分テストの子プロセス数
 bundle exec rubocop
 bundle exec rake diff:short   # C0/C1 の差分テスト(短縮版。C1 が未対応の間は不合格。docs/lessons/sh2-diff-test.md)
 bundle exec ruby -Ilib:test test/integration/sh3_core_diff_test.rb   # C0/C1 の `build` の差分テスト(docs/lessons/sh3-core.md)
@@ -74,7 +75,7 @@ stdoutが通常出力、診断はstderr。終了コード: 成功0、実行時tr
 
 ## CI
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) は2ジョブ。`quality` はGemfile.lockの開発依存で構文検査・テスト・RuboCopを実行し、`smoke` は外部gemなし(`--disable-gems`)で `tokens` と `run` を実行する。
+[.github/workflows/ci.yml](.github/workflows/ci.yml) は2ジョブ。`quality` はGemfile.lockの開発依存で構文検査・テスト・RuboCopを実行し、`smoke` は外部gemなし(`--disable-gems`)で `tokens` と `run` を実行する。テストの所要時間の短縮(別プロセスへの分割、差分テストの並列化・打ち切り)と計測は [docs/test-time.md](docs/test-time.md)([ADR 0090](docs/adr/0090-test-time-reduction.md))。
 
 ## 教材
 

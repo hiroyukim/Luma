@@ -17,12 +17,13 @@ module SH2LexerHelpers
 
   # テストクラスごとにビルドする(クラスをまたぐ共有状態にしない)。
   module ClassMethods
-    def lbc = @lbc ||= H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc"))
+    def lbc = H::Memo.fetch([:lbc, self]) { H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc")) }
   end
 
   def c1_runner = H::Runners.c1(self.class.lbc)
 
-  def c0_runner = H::Runners.c0
+  # テストクラスをまたいで、同じ入力(パスと内容)の C0 は1回だけ走らせる(Issue #84、ADR 0090)。
+  def c0_runner = H::Runners.shared_c0
 
   # テキストを一時ファイルへ書いて C1 の結果 [stdout, stderr, 終了コード] を得る。診断に出るパスは in.lm にそろえる。
   def c1_on(text, *mode)

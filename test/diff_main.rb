@@ -9,8 +9,8 @@ COMPILER = File.join(H::ROOT, "compiler")
 
 def build_c1(dir = COMPILER) = H::C1Build.build(dir, File.join(Dir.mktmpdir("luma-c1"), "c1.lbc"))
 
-def run_corpus(inputs, lbc, base: H::Runners.c0, modes: H::MODES)
-  H.compare(inputs, c0: base, c1: H::Runners.c1(lbc), modes: modes)
+def run_corpus(inputs, lbc, base: H::Runners.c0, modes: H::MODES, stop_on_mismatch: false)
+  H.compare(inputs, c0: base, c1: H::Runners.c1(lbc), modes: modes, stop_on_mismatch: stop_on_mismatch)
 end
 
 # 変異テスト(Issue #65・#66): C1 の Lexer・Parser へ誤りを入れ、差分テストの不一致が増えることを確かめる。C0 の結果は変異で
@@ -42,10 +42,33 @@ end
 def mutation_detected?(mutation, suite, base)
   Dir.mktmpdir("luma-mutant") do |dir|
     mutation.apply(COMPILER, dir)
-    mutated = run_corpus(suite[:corpus], build_c1(dir), base: base, modes: suite[:modes])
+    # 検出は「不一致が出た」で決まるので、出た時点で打ち切る(Issue #84、ADR 0090)。
+    mutated = run_corpus(suite[:corpus], build_c1(dir), base: base, modes: suite[:modes], stop_on_mismatch: true)
     detected = H::Mutation.detected?(baseline: suite[:baseline], mutated: mutated)
     puts "変異 #{mutation.name}: #{detected ? '検出' : '未検出'}"
     detected
+  end
+end
+
+# 変異ごとの手がかりの入力(全入力で不一致が出た入力のうち、コーパスの順で先頭の2件)を、test/diff_mutation_hints.rb の形で出力する。
+def mutation_hints
+  base = H::Runners.shared_c0
+  suites = suites(base)
+  rows = H::Mutation::CATALOG.map do |m|
+    suite = suites[m.suite]
+    names = hint_inputs(m, suite, base)
+    warn "手がかり無し(全入力で検出できない): #{m.name}" if names.empty?
+    "    #{m.name.inspect} => #{names.inspect}"
+  end
+  puts "  TABLE = {\n#{rows.uniq.join(",\n")}\n  }.freeze" # 同じ名前の変異が Lexer と Parser にあれば、同じ行は1つにまとめる
+  0
+end
+
+def hint_inputs(mutation, suite, base)
+  Dir.mktmpdir("luma-mutant") do |dir|
+    mutation.apply(COMPILER, dir)
+    mutated = run_corpus(suite[:corpus], build_c1(dir), base: base, modes: suite[:modes])
+    mutated.results.select { |r| r.status == :mismatch }.map { |r| r.input.name }.uniq.first(2)
   end
 end
 
@@ -57,7 +80,8 @@ when "short", "full"
   puts report
   exit(report.ok? ? 0 : 1)
 when "mutate" then exit(mutate)
+when "mutate-hints" then exit(mutation_hints)
 else
-  warn "usage: ruby -Itest test/diff_main.rb short|full|mutate"
+  warn "usage: ruby -Itest test/diff_main.rb short|full|mutate|mutate-hints"
   exit 2
 end
