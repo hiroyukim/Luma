@@ -80,7 +80,8 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
   # examples/ の残りも、C1 が(一致するのでなければ)未対応と明示する。
   def test_out_of_scope_examples_are_reported_unsupported
     out = self.class.inputs(:examples).select { |i| i.scope == :out }
-    assert_operator out.size, :>=, 15
+    # 範囲が広がるたびに範囲外の例は減る(#79、ADR 0103 でジェネリック関数・interface の例が範囲に入った)ので、下限は空でないことの番人。
+    assert_operator out.size, :>=, 13
     results = H.parallel_map(out.map { |i| [i] }) { |input| [input, self.class.output_of(self.class.c1, input)] }
     results.each do |input, (lbc, err, code)|
       assert_match UNSUPPORTED, err, input.name

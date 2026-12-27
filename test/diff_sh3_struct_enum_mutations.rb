@@ -288,9 +288,10 @@ module DiffSh3StructEnumMutations # rubocop:disable Metrics/ModuleLength -- 行�
       from: "    if Luma::Decls.is_ctor(st.decls, name)\n      emit_kids(st, t)\n",
       to: "    if Luma::Decls.is_ctor(st.decls, name)\n",
       inputs: %w[en_payload_and_binding] },
-    { name: "function-index-counts-type-definitions", file: "codegen.lm",
-      from: "        st.fn_index.set(d.name, k)\n        k = k + 1",
-      to: "        st.fn_index.set(d.name, i)\n        k = k + 1",
+    # 関数表の添字は tp.fns(型定義を除く関数だけ)の順(ADR 0103 でジェネリック関数の単相化が入り、添字の決め方が変わった)。
+    { name: "function-index-shifted-by-one", file: "codegen.lm",
+      from: "      st.fn_index.set(tp.fns[k].name, k)\n",
+      to: "      st.fn_index.set(tp.fns[k].name, k + 1)\n",
       inputs: %w[st_basic_new_and_field] },
     # --- lbc.lm・decls.lm・ty.lm ---
     { name: "struct-table-written-empty", file: "lbc.lm",

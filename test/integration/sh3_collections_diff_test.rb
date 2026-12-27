@@ -102,7 +102,8 @@ class SH3CollectionsDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLen
   # 「未対応」と明示して非0で終わる。#77 で範囲に入った例(構造体・列挙型・case・try のもの)は sh3_struct_enum_diff_test.rb が比べる。
   def test_files_outside_the_range_are_reported_unsupported
     out = self.class.inputs(:rest)
-    assert_operator out.size, :>=, 20
+    # 範囲が広がるたびに範囲外の例は減る(#79、ADR 0103 でジェネリック関数・interface の例が範囲に入った)ので、下限は空でないことの番人。
+    assert_operator out.size, :>=, 19
     assert(out.any? { |i| i.name.start_with?("stdlib/") })
     results = H.parallel_map(out.map { |i| [i] }) { |input| [input, self.class.output_of(self.class.c1, input)] }
     results.each do |input, (lbc, err, code)|
