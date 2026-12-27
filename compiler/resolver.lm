@@ -63,6 +63,16 @@ module Luma::Resolver
       walk(body)
     in NReturn(value, _)
       walk_opt(value)
+    in NInterp(parts, _)
+      walk_all(parts)
+    in NArrayLit(elements, _)
+      walk_all(elements)
+    in NIndex(object, index, _)
+      try(walk(object))
+      walk(index)
+    in NMethodCall(object, _, args, _, _)
+      try(walk(object))
+      walk_all(args)
     else
       Ok(())
     end

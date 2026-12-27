@@ -1,5 +1,8 @@
-# 型(C0 の型の記号 :Int :Bool :Unit と、return で終わるブロックの内部型 :Never に対応。SH3、Issue #75、ADR 0088)。
-# この単位の範囲は Int・Bool・Unit だけ。文字列・配列・構造体・列挙型・関数型は、型の位置に現れたら範囲外として拒否する(subset.lm)。
+# 型(C0 の型の記号 :Int :Bool :Unit :String :Bytes、配列 :"Array[T]"、Map :"Map[K,V]"、単相化した Option :"Option[T]"、return で終わる
+# ブロックの内部型 :Never に対応。SH3、Issue #75・#76、ADR 0088・0093)。C0 は型を記号(文字列)で表し、名前から構造を取り出す(Types)。
+# C1 は構造を持つ列挙型にして、名前(診断の文言・.lbc の型名)は `name` で作る。名前の書式は C0 と同じ: 型引数はカンマ区切りで空白なし。
+# 構造体・列挙型・関数型・ジェネリックなユーザー型は範囲外(型の位置に現れたら subset.lm が拒否する)。`TyOption` は、Array の `pop`・Map の
+# `get`・組込み `string_from_utf8` の結果としてだけ作られる(型注釈の `Option[T]` は範囲外。Option の構築・case/in は #77)。
 # 列挙型どうしは `==` で比べられないので、same・compatible で比べる。変種名はプログラム全体で1つの名前空間(T005)なので、Ty で始める。
 require "std/bytes"
 require "strutil"
@@ -9,6 +12,11 @@ enum Ty
   TyBool
   TyUnit
   TyNever
+  TyString
+  TyBytes
+  TyArray(Ty)
+  TyMap(Ty, Ty)
+  TyOption(Ty)
 end
 
 module Luma::Ty
@@ -23,6 +31,16 @@ module Luma::Ty
       "Unit"
     in TyNever
       "Never"
+    in TyString
+      "String"
+    in TyBytes
+      "Bytes"
+    in TyArray(e)
+      "Array[#{name(e)}]"
+    in TyMap(k, v)
+      "Map[#{name(k)},#{name(v)}]"
+    in TyOption(e)
+      "Option[#{name(e)}]"
     end
   end
 
@@ -40,7 +58,59 @@ module Luma::Ty
     end
   end
 
-  # 型注釈の名前(引数なし)から型へ。Int・Bool・Unit だけ。それ以外(未定義の名前を含む)は None。
+  # 配列型なら要素の型(C0 の Types.element)。
+  def element(t: Ty): Option[Ty]
+    case t
+    in TyArray(e)
+      Some(e)
+    else
+      None
+    end
+  end
+
+  def is_array(t: Ty): Bool
+    case t
+    in TyArray(_)
+      true
+    else
+      false
+    end
+  end
+
+  def is_map(t: Ty): Bool
+    case t
+    in TyMap(_, _)
+      true
+    else
+      false
+    end
+  end
+
+  def is_option(t: Ty): Bool
+    case t
+    in TyOption(_)
+      true
+    else
+      false
+    end
+  end
+
+  # Map のキーにできる型(C0 の Types::MAP_KEY_TYPES。ADR 0058 決定2): Int・String・Bool。
+  def is_map_key(t: Ty): Bool
+    case t
+    in TyInt
+      true
+    in TyString
+      true
+    in TyBool
+      true
+    else
+      false
+    end
+  end
+
+  # 型注釈の名前(引数なし)から型へ。Int・Bool・Unit・String・Bytes だけ。それ以外(未定義の名前を含む)は None。
+  # 型引数を持つ `Array[T]`・`Map[K, V]` は typecheck.lm の resolve_type が組み立てる。
   def of_name(n: String): Option[Ty]
     if Luma::Str.same(n, "Int")
       Some(TyInt)
@@ -48,6 +118,10 @@ module Luma::Ty
       Some(TyBool)
     elsif Luma::Str.same(n, "Unit")
       Some(TyUnit)
+    elsif Luma::Str.same(n, "String")
+      Some(TyString)
+    elsif Luma::Str.same(n, "Bytes")
+      Some(TyBytes)
     else
       None
     end

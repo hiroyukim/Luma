@@ -25,6 +25,68 @@ module Luma::Symbols
      "host_args", "host_take_error_message", "host_take_bytes", "host_exit"]
   end
 
+  # この単位(#76)で C1 が扱う組込み関数: [名前, 引数の型, 結果の型, 命令]。C0 の Builtins::FUNCTIONS のうち、文字列と Bytes の純粋な10個
+  # (ADR 0012・0025・0057・0062)。残りの Host の組込み(host_*・open_resource・close_resource)は範囲外(subset.lm が「未対応」にする)。
+  # string_from_utf8 の結果 Option[String] は、型検査がその場で単相化して列挙型表に載せる(C0 の call_result_type)。
+  def supported_builtins: Array[String]
+    ["bytesize", "scalar_count", "to_bytes", "byte_length", "bytes_get", "bytes_slice", "bytes_concat", "bytes_from_array",
+     "string_from_utf8", "byte_array"]
+  end
+
+  def is_supported_builtin(name: String): Bool
+    Luma::Str.contains(supported_builtins(), name)
+  end
+
+  def builtin_sig(name: String): Option[FnSig]
+    int_array = TyArray(TyInt)
+    if Luma::Str.same(name, "bytesize") || Luma::Str.same(name, "scalar_count")
+      Some(FnSig.new(name: name, params: [TyString], ret: TyInt))
+    elsif Luma::Str.same(name, "to_bytes")
+      Some(FnSig.new(name: name, params: [TyString], ret: TyBytes))
+    elsif Luma::Str.same(name, "byte_length")
+      Some(FnSig.new(name: name, params: [TyBytes], ret: TyInt))
+    elsif Luma::Str.same(name, "bytes_get")
+      Some(FnSig.new(name: name, params: [TyBytes, TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "bytes_slice")
+      Some(FnSig.new(name: name, params: [TyBytes, TyInt, TyInt], ret: TyBytes))
+    elsif Luma::Str.same(name, "bytes_concat")
+      Some(FnSig.new(name: name, params: [TyBytes, TyBytes], ret: TyBytes))
+    elsif Luma::Str.same(name, "bytes_from_array")
+      Some(FnSig.new(name: name, params: [int_array], ret: TyBytes))
+    elsif Luma::Str.same(name, "string_from_utf8")
+      Some(FnSig.new(name: name, params: [TyBytes], ret: TyOption(TyString)))
+    elsif Luma::Str.same(name, "byte_array")
+      Some(FnSig.new(name: name, params: [TyBytes], ret: int_array))
+    else
+      None
+    end
+  end
+
+  # 組込み関数の命令の名前(C0 の Builtins::FUNCTIONS の opcode)。
+  def builtin_opcode(name: String): String
+    if Luma::Str.same(name, "bytesize")
+      "STR_BYTESIZE"
+    elsif Luma::Str.same(name, "scalar_count")
+      "STR_SCALARS"
+    elsif Luma::Str.same(name, "to_bytes")
+      "STR_TO_BYTES"
+    elsif Luma::Str.same(name, "byte_length")
+      "BYTES_SIZE"
+    elsif Luma::Str.same(name, "bytes_get")
+      "BYTES_GET"
+    elsif Luma::Str.same(name, "bytes_slice")
+      "BYTES_SLICE"
+    elsif Luma::Str.same(name, "bytes_concat")
+      "BYTES_CONCAT"
+    elsif Luma::Str.same(name, "bytes_from_array")
+      "BYTES_FROM_ARRAY"
+    elsif Luma::Str.same(name, "string_from_utf8")
+      "STR_FROM_BYTES"
+    else
+      "BYTES_TO_ARRAY"
+    end
+  end
+
   # コンストラクタ名(C0 の Generics::PRELUDE。Option・Result の変種)。変数・関数の名前にはできない(T005)。
   def constructor_names: Array[String]
     ["Some", "None", "Ok", "Err"]
@@ -54,7 +116,13 @@ module Luma::Symbols
     t.names.push(sig.name)
   end
 
+  # 組込み関数は利用者の関数と同じ表に入る(利用者は同名を定義できない)ので、組込みを先に引く(C0 の builtin_signatures)。
   def find(t: SymbolTable, name: String): Option[FnSig]
-    t.sigs.get(name)
+    case builtin_sig(name)
+    in Some(sig)
+      Some(sig)
+    in None
+      t.sigs.get(name)
+    end
   end
 end
