@@ -1,9 +1,10 @@
-# C1 の build の範囲の検査(SH3 の最初の縦スライス、Issue #75、ADR 0088)。範囲は Int・Bool・Unit、算術・比較・論理、ローカル変数、代入、
-# if/while、`def`(型注釈つき、再帰)、`main`。それ以外(文字列・配列・構造体・列挙型・module・require・interface・impl・case・try・defer・
-# do ブロック・ジェネリック関数・組込み関数・コンストラクタ・メソッド・フィールドなど)を最初に見つけた位置で返す。
+# C1 の build の範囲の検査(SH3、Issue #75・#76、ADR 0088・0093)。範囲は Int・Bool・Unit・String(補間を含む)・Bytes・Array[T]・Map[K, V]、
+# 算術・比較・論理、ローカル変数、代入、if/while、`def`(型注釈つき、再帰)、`main`、文字列と Bytes の組込み関数10個、配列の添字・メソッド
+# (push・set・len・pop)、Map の `Map[K, V]()` とメソッド6個。それ以外(構造体・列挙型・module・require・interface・impl・case・try・defer・
+# do ブロック・ジェネリック関数・型適用・Host の組込み関数・コンストラクタ・フィールド・Option/Result の型注釈など)を最初に見つけた位置で返す。
 # 字句・構文エラーは Parser が先に C0 と同じ診断で報告する。この検査は、構文が正しい AST を、ソースの先頭から(関数なら仮引数の型・戻り型・
 # 本体の順に、各ノードは自分を先に、子を左から右に)見て、最初の範囲外を返す。範囲外を見つけたら、C1 は「未対応」と表示して非0で終わる
-# (成功を装うスタブにしない)。型の名前が未定義かどうか(T002)・関数が未定義かどうかは、範囲内の検査(typecheck.lm)が見る。
+# (成功を装うスタブにしない)。型の名前が未定義かどうか(T002)・関数が未定義かどうか・メソッドの有無は、範囲内の検査(typecheck.lm)が見る。
 require "ast"
 require "span"
 require "symbols"
@@ -70,6 +71,16 @@ module Luma::Subset
       None
     in NUnit(_)
       None
+    in NStr(_, _)
+      None
+    in NInterp(parts, _)
+      scan_all(parts)
+    in NArrayLit(elements, _)
+      scan_all(elements)
+    in NIndex(object, index, _)
+      scan_pair(object, index)
+    in NMethodCall(object, _, args, block, s)
+      scan_method_call(object, args, block, s)
     in NVar(name, s)
       if Luma::Symbols.is_constructor(name)
         hit(s, "コンストラクタ #{name}")
@@ -110,16 +121,47 @@ module Luma::Subset
     end
   end
 
+  # 呼出し。`Map[K, V]()` は型引数(型注釈と同じく範囲を見る)と引数を左から右に。型引数つきの他の呼出し(ジェネリック関数)・コンストラクタ・
+  # Host の組込み関数(host_*・open_resource・close_resource)・do ブロックは範囲外。文字列と Bytes の組込み10個は範囲内。
   def scan_call(name: String, type_args: Array[Node], args: Array[Node], block: Option[Node], s: Span): Option[Unsup]
-    if type_args.len() > 0
+    if Luma::Str.same(name, "Map")
+      case block
+      in Some(_)
+        hit(s, "do ブロック")
+      in None
+        scan_pair_lists(type_args, args)
+      end
+    elsif type_args.len() > 0
       hit(s, "型適用 #{name}[...]")
     elsif Luma::Symbols.is_constructor(name)
       hit(s, "コンストラクタ #{name}")
-    elsif Luma::Str.same(name, "Map")
-      hit(s, "組込み型 Map")
-    elsif Luma::Symbols.is_builtin(name)
+    elsif Luma::Symbols.is_builtin(name) && Luma::Symbols.is_supported_builtin(name) == false
       hit(s, "組込み関数 #{name}")
     else
+      case block
+      in Some(_)
+        hit(s, "do ブロック")
+      in None
+        scan_all(args)
+      end
+    end
+  end
+
+  def scan_pair_lists(a: Array[Node], b: Array[Node]): Option[Unsup]
+    case scan_all(a)
+    in Some(u)
+      Some(u)
+    in None
+      scan_all(b)
+    end
+  end
+
+  # メソッド呼出し: 対象、(do ブロックがあれば範囲外)、引数の順。
+  def scan_method_call(object: Node, args: Array[Node], block: Option[Node], s: Span): Option[Unsup]
+    case scan(object)
+    in Some(u)
+      Some(u)
+    in None
       case block
       in Some(_)
         hit(s, "do ブロック")
@@ -147,29 +189,19 @@ module Luma::Subset
     end
   end
 
-  # 型注釈。Int・Bool・Unit は範囲内。未定義の名前(引数なし)は型検査が T002 にする。型引数を持つもの・String など組込みの型は範囲外。
+  # 型注釈。Int・Bool・Unit・String・Bytes は範囲内。`Array[T]`・`Map[K, V]` は型引数を左から右に見る(個数の誤りは型検査が T024 にする)。
+  # Option・Result は範囲外(型注釈で書くのは #77。Option は Array の `pop`・Map の `get` の結果としてだけ現れる)。未定義の名前・
+  # 型引数つきの他の名前(`String[Int]`)は型検査が T002・T024 にする。
   def scan_type(name: String, args: Array[Node], s: Span): Option[Unsup]
-    if args.len() > 0
-      hit(s, "#{name} 型(型引数つき)")
-    elsif Luma::Str.contains(["String", "Bytes", "Array", "Map", "Option", "Result"], name)
+    if Luma::Str.contains(["Option", "Result"], name)
       hit(s, "#{name} 型")
     else
-      None
+      scan_all(args)
     end
   end
 
   def construct_name(n: Node): String
     case n
-    in NStr(_, _)
-      "文字列リテラル"
-    in NInterp(_, _)
-      "文字列補間"
-    in NArrayLit(_, _)
-      "配列リテラル"
-    in NIndex(_, _, _)
-      "添字"
-    in NMethodCall(_, name, _, _, _)
-      "メソッド呼出し #{name}"
     in NFieldGet(_, name, _)
       "フィールド参照 #{name}"
     in NTry(_, _)

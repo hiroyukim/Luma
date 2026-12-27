@@ -92,7 +92,7 @@ bundle exec ruby -Ilib:test test/integration/sh3_core_mutation_test.rb          
   ほかに、未初期化の読み出し(`LUMA-T003`)、`if`/`while` の条件が Bool でない(`LUMA-T006`)、戻り型の違い(`LUMA-T007`)、`if` の枝の型の違い(`LUMA-T008`)、引数の個数(`LUMA-T009`)、`main` がない・引数がある(`LUMA-T012`)、修飾名(`LUMA-T046`)。
 - **範囲外**(成功を装わない。終了コード2、stdout は空):
   ```
-  s = "a"      # → luma: build は C1 では未対応です(oos.lm:2:7: 文字列リテラル。この単位の範囲は Int・Bool・Unit だけ)
+  x = Some(1)  # → luma: build は C1 では未対応です(oos.lm:2:7: コンストラクタ Some。この単位の範囲は ...)(文字列・配列・Map は #76 で範囲内になった。docs/lessons/sh3-collections.md)
   ```
 - **誤りを入れる**: `compiler/codegen.lm` の `emit_binary` で、左右の式を出す順を入れ替えると、`1 - 2` のような式の `.lbc` が C0 と変わり、差分テストが不一致を出す(変異 `binary-operands-emitted-right-first`)。
 

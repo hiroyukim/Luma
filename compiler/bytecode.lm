@@ -1,6 +1,6 @@
-# バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75、ADR 0088)。命令・定数表・関数表と、それを束ねる BcProgram。
-# 不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit の命令だけで、
-# 構造体表・配列型表・列挙型表・ブロック型表は空(.lbc には空の表として書く。Serializer)。
+# バイトコード(C0 の lib/luma/bytecode/program.rb に対応。SH3、Issue #75・#76、ADR 0088・0093)。命令・定数表・関数表・型の表と、それを束ねる
+# BcProgram。不変の値で、命令列だけは Compiler が push・set(分岐先の埋め戻し)で作る Array。範囲は Int・Bool・Unit・String・Bytes・Array・Map の
+# 命令で、構造体表・ブロック型表は空(.lbc には空の表として書く。Serializer)。配列型表・Map型表・列挙型表(Option[T])は Compiler が使った順に作る。
 # 命令の名前(opcode)は C0 と同じ文字列(`ADD`・`JUMP_IF_FALSE` ...)。オペランドは、なし・整数・[関数の添字, 引数の個数] の3種。
 # 変種名はプログラム全体で1つの名前空間(T005)なので、Operand は Oper、Const は Const で始める(BinOp の Op... と重ならない)。
 require "span"
@@ -13,11 +13,12 @@ enum Operand
   OperPair(Int, Int)
 end
 
-# 定数表の項目。C0 では Integer・true/false・UNIT。同じ種類で等しい値は1つにまとめる(add_constant)。
+# 定数表の項目。C0 では Integer・true/false・UNIT・String。同じ種類で等しい値は1つにまとめる(add_constant)。
 enum Const
   ConstInt(Int)
   ConstBool(Bool)
   ConstUnit
+  ConstStr(String)
 end
 
 struct Instr
@@ -35,11 +36,15 @@ struct FnEntry
   entry: Int
 end
 
+# array_types・map_types・enums は型(`TyArray`・`TyMap`・`TyOption`)の表。NEW_ARRAY・NEW_MAP・ARRAY_POP・MAP_GET・STR_FROM_BYTES が添字で参照する。
 struct BcProgram
   instrs: Array[Instr]
   consts: Array[Const]
   fns: Array[FnEntry]
   top_locals: Int
+  array_types: Array[Ty]
+  map_types: Array[Ty]
+  enums: Array[Ty]
 end
 
 module Luma::Bc
@@ -67,6 +72,37 @@ module Luma::Bc
       else
         false
       end
+    in ConstStr(x)
+      case b
+      in ConstStr(y)
+        Luma::Str.same(x, y)
+      else
+        false
+      end
+    end
+  end
+
+  # 型の表(配列型表・Map型表・列挙型表)の中で、型 t の添字。無ければ -1。
+  def type_index(table: Array[Ty], t: Ty): Int
+    found = 0 - 1
+    i = 0
+    while found < 0 && i < table.len()
+      if Luma::Ty.same(table[i], t)
+        found = i
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  # 型の表に無ければ末尾に足し、その添字を返す(配列型表・Map型表は、その型を使う命令を出した順に並ぶ。C0 の array_type_index・map_type_index)。
+  def add_type(table: Array[Ty], t: Ty): Int
+    found = type_index(table, t)
+    if found >= 0
+      found
+    else
+      table.push(t)
+      table.len() - 1
     end
   end
 

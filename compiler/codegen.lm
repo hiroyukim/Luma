@@ -1,14 +1,18 @@
-# Compiler(コード生成。C0 の lib/luma/compiler.rb・compiler/{statements,operators,slots}.rb に対応。SH3、Issue #75、ADR 0088)。
-# 型検査を通った AST から、後置順にバイトコードを出す(左から右の評価順を保つ)。命令の並び・オペランド・Span・定数表・関数表・ローカル slot の
-# 割当て順は、C0 と同じ(.lbc がバイト一致するため)。すべての式は値を1個積む。文として捨てる位置では POP する(Assign・Declare・While は
-# 値の Unit を積まずに済ます)。除算は `DIV`・`REM` の命令で、0方向への切捨てと剰余の恒等式は VM が守る(C0 と同じ命令列)。
-# 状態: 命令列・定数表(push と、分岐先の埋め戻しの set)、関数ごとのローカル slot の Map と個数(1要素の Array)。構造体の
-# フィールドは書き換えない(ADR 0079)ので、関数ごとに CgState を作り直し、命令列・定数表・関数の添字の Map は共有する。
+# Compiler(コード生成。C0 の lib/luma/compiler.rb・compiler/{statements,operators,slots,text,arrays,maps}.rb に対応。SH3、Issue #75・#76、ADR 0088・0093)。
+# 型検査を通った型付きの木(typed.lm)から、後置順にバイトコードを出す(左から右の評価順を保つ)。命令の並び・オペランド・Span・定数表・関数表・
+# 配列型表・Map型表・列挙型表・ローカル slot の割当て順は、C0 と同じ(.lbc がバイト一致するため)。すべての式は値を1個積む。文として捨てる
+# 位置では POP する(Assign・Declare・While は値の Unit を積まずに済ます)。除算は `DIV`・`REM` の命令で、0方向への切捨てと剰余の恒等式は
+# VM が守る(C0 と同じ命令列)。文字列の補間は、部分を左から右に積み、String 以外は TO_S で表示変換して CONCAT n。範囲外の添字・空配列の
+# `pop` などの trap は VM の命令が行う(コード生成は命令を出すだけ)。
+# 状態: 命令列・定数表・型の表(push と、分岐先の埋め戻しの set)、関数ごとのローカル slot の Map と個数(1要素の Array)。構造体の
+# フィールドは書き換えない(ADR 0079)ので、関数ごとに CgState を作り直し、命令列・定数表・型の表・関数の添字の Map は共有する。
 require "ast"
 require "span"
 require "ty"
 require "bytecode"
 require "ast_access"
+require "typed"
+require "symbols"
 require "strutil"
 
 struct CgState
@@ -17,6 +21,10 @@ struct CgState
   slots: Map[String, Int]
   nslots: Array[Int]
   fn_index: Map[String, Int]
+  array_types: Array[Ty]
+  map_types: Array[Ty]
+  enums: Array[Ty]
+  syms: SymbolTable
 end
 
 module Luma::Compiler
@@ -27,30 +35,35 @@ module Luma::Compiler
   def new_function_state(base: CgState): CgState
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
-    CgState.new(instrs: base.instrs, consts: base.consts, slots: slots, nslots: cell, fn_index: base.fn_index)
+    CgState.new(instrs: base.instrs, consts: base.consts, slots: slots, nslots: cell, fn_index: base.fn_index,
+                array_types: base.array_types, map_types: base.map_types, enums: base.enums, syms: base.syms)
   end
 
   # 型検査を通ったプログラムのバイトコード。定義だけなら `CALL main; HALT` の後ろに各関数を定義順に並べ、単一の式なら式と HALT。
-  def compile(program: Node): BcProgram
+  def compile(program: Node, tp: TProgram): BcProgram
     items = Luma::AstAccess.items(program)
     instrs: Array[Instr] = []
     consts: Array[Const] = []
     fns: Array[FnEntry] = []
+    array_types: Array[Ty] = []
+    map_types: Array[Ty] = []
     index = Map[String, Int]()
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
-    st = CgState.new(instrs: instrs, consts: consts, slots: slots, nslots: cell, fn_index: index)
+    st = CgState.new(instrs: instrs, consts: consts, slots: slots, nslots: cell, fn_index: index,
+                     array_types: array_types, map_types: map_types, enums: tp.enums, syms: tp.syms)
     if Luma::AstAccess.all_defs(items)
-      compile_definitions(st, program, items, fns)
+      compile_definitions(st, program, items, tp, fns)
     else
-      emit_node(st, items[0])
+      emit_node(st, tp.roots[0])
       emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
-      BcProgram.new(instrs: instrs, consts: consts, fns: fns, top_locals: cell[0])
+      BcProgram.new(instrs: instrs, consts: consts, fns: fns, top_locals: cell[0], array_types: array_types,
+                    map_types: map_types, enums: tp.enums)
     end
   end
 
   # 入口は `CALL main; HALT`。続けて各関数の本体を、定義順に1本の命令列へ並べる。CALL の Span は main の def 全体。
-  def compile_definitions(st: CgState, program: Node, items: Array[Node], fns: Array[FnEntry]): BcProgram
+  def compile_definitions(st: CgState, program: Node, items: Array[Node], tp: TProgram, fns: Array[FnEntry]): BcProgram
     i = 0
     main_span = Luma::AstAccess.program_span(program)
     while i < items.len()
@@ -68,16 +81,19 @@ module Luma::Compiler
     emit(st, "CALL", OperPair(slot_of_function(st, "main"), 0), main_span)
     emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
     i = 0
+    k = 0
     while i < items.len()
       case Luma::AstAccess.def_view(items[i])
       in Some(d)
-        fns.push(compile_function(st, d))
+        fns.push(compile_function(st, d, tp.roots[k]))
+        k = k + 1
       in None
         ()
       end
       i = i + 1
     end
-    BcProgram.new(instrs: st.instrs, consts: st.consts, fns: fns, top_locals: 0)
+    BcProgram.new(instrs: st.instrs, consts: st.consts, fns: fns, top_locals: 0, array_types: st.array_types,
+                  map_types: st.map_types, enums: st.enums)
   end
 
   def slot_of_function(st: CgState, name: String): Int
@@ -89,39 +105,31 @@ module Luma::Compiler
     end
   end
 
-  def compile_function(base: CgState, d: DefView): FnEntry
+  # def の Typed(子は本体だけ)から関数表の項目を作る。引数・戻り型は、型検査が集めた署名(syms)から。
+  def compile_function(base: CgState, d: DefView, typed: Typed): FnEntry
     entry = base.instrs.len()
     st = new_function_state(base)
-    params: Array[Ty] = []
+    sig = case Luma::Symbols.find(base.syms, d.name)
+    in Some(x)
+      x
+    in None
+      none: Array[Ty] = []
+      FnSig.new(name: d.name, params: none, ret: TyUnit)
+    end
     i = 0
     while i < d.params.len()
       case Luma::AstAccess.param_view(d.params[i])
       in Some(p)
         slot_for(st, p.name)
-        params.push(ty_of(p.type))
+        ()
       in None
         ()
       end
       i = i + 1
     end
-    emit_node(st, d.body)
+    emit_node(st, typed.kids[0])
     emit(st, "RETURN", OperNone, sp(d.body))
-    FnEntry.new(name: d.name, params: params, return_type: ty_of(d.return_type), locals: st.nslots[0], entry: entry)
-  end
-
-  # 型検査を通った型注釈の名前から型へ。
-  def ty_of(node: Node): Ty
-    case node
-    in NTypeRef(name, _, _)
-      case Luma::Ty.of_name(name)
-      in Some(t)
-        t
-      in None
-        TyUnit
-      end
-    else
-      TyUnit
-    end
+    FnEntry.new(name: d.name, params: sig.params, return_type: sig.ret, locals: st.nslots[0], entry: entry)
   end
 
   # --- 命令・定数・slot ---
@@ -161,45 +169,127 @@ module Luma::Compiler
 
   # --- 式と文 ---
 
-  def emit_node(st: CgState, n: Node): Unit
-    case n
+  def emit_node(st: CgState, t: Typed): Unit
+    case t.node
     in NInt(v, s)
       emit_const(st, ConstInt(v), s)
     in NBool(b, s)
       emit_const(st, ConstBool(b), s)
+    in NStr(v, s)
+      emit_const(st, ConstStr(v), s)
+    in NInterp(_, s)
+      emit_interpolation(st, t, s)
     in NUnit(s)
       emit_unit(st, s)
     in NVar(name, s)
       emit(st, "LOAD_LOCAL", OperInt(slot_for(st, name)), s)
       ()
-    in NUnary(op, operand, s)
-      emit_unary(st, op, operand, s)
-    in NBinary(op, l, r, s)
-      emit_binary(st, op, l, r, s)
-    in NCall(name, _, args, _, s)
-      emit_call(st, name, args, s)
+    in NUnary(op, _, s)
+      emit_unary(st, op, t.kids[0], s)
+    in NBinary(op, _, _, s)
+      emit_binary(st, op, t.kids[0], t.kids[1], s)
+    in NCall(name, _, _, _, s)
+      emit_call(st, t, name, s)
     in NAssign(_, _, s)
-      emit_store(st, n)
+      emit_store(st, t)
       emit_unit(st, s)
     in NDeclare(_, _, _, s)
-      emit_store(st, n)
+      emit_store(st, t)
       emit_unit(st, s)
-    in NIf(condition, then_branch, else_branch, s)
-      emit_if(st, condition, then_branch, else_branch, s)
-    in NWhile(condition, body, s)
-      emit_while(st, condition, body, s)
+    in NIf(_, _, _, s)
+      emit_if(st, t, s)
+    in NWhile(_, _, s)
+      emit_while(st, t, s)
       emit_unit(st, s)
-    in NReturn(value, s)
-      emit_return(st, value, s)
-    in NBlock(statements, s)
-      emit_block(st, statements, s)
+    in NReturn(_, s)
+      emit_return(st, t, s)
+    in NBlock(_, s)
+      emit_block(st, t, s)
+    in NArrayLit(_, s)
+      emit_kids(st, t)
+      emit(st, "NEW_ARRAY", OperPair(Luma::Bc.add_type(st.array_types, t.ty), t.kids.len()), s)
+      ()
+    in NIndex(_, _, s)
+      emit_kids(st, t)
+      emit(st, "INDEX_GET", OperNone, s)
+      ()
+    in NMethodCall(_, name, _, _, s)
+      emit_kids(st, t)
+      emit_method(st, t, name, s)
     else
       ()
     end
   end
 
+  # 子を左から右(=評価順)に積む。
+  def emit_kids(st: CgState, t: Typed): Unit
+    i = 0
+    while i < t.kids.len()
+      emit_node(st, t.kids[i])
+      i = i + 1
+    end
+  end
+
+  # 部分を左から右に積み、String 以外(Never も)は TO_S で表示変換して、CONCAT n で1つの文字列にする(設計書3.6)。
+  def emit_interpolation(st: CgState, t: Typed, s: Span): Unit
+    i = 0
+    while i < t.kids.len()
+      part = t.kids[i]
+      emit_node(st, part)
+      case part.ty
+      in TyString
+        ()
+      else
+        emit(st, "TO_S", OperNone, sp(part.node))
+        ()
+      end
+      i = i + 1
+    end
+    emit(st, "CONCAT", OperInt(t.kids.len()), s)
+    ()
+  end
+
+  # 対象が Map なら Map の命令、そうでなければ配列の命令。結果が Option[T] の `pop`・`get` は、列挙型表の添字をオペランドにする(ADR 0059・0061)。
+  def emit_method(st: CgState, t: Typed, name: String, s: Span): Unit
+    if Luma::Ty.is_map(t.kids[0].ty)
+      emit_map_method(st, t, name, s)
+    else
+      emit_array_method(st, t, name, s)
+    end
+  end
+
+  def emit_array_method(st: CgState, t: Typed, name: String, s: Span): Unit
+    if Luma::Str.same(name, "push")
+      emit(st, "ARRAY_PUSH", OperNone, s)
+    elsif Luma::Str.same(name, "set")
+      emit(st, "ARRAY_SET", OperNone, s)
+    elsif Luma::Str.same(name, "len")
+      emit(st, "ARRAY_LEN", OperNone, s)
+    else
+      emit(st, "ARRAY_POP", OperInt(Luma::Bc.type_index(st.enums, t.ty)), s)
+    end
+    ()
+  end
+
+  def emit_map_method(st: CgState, t: Typed, name: String, s: Span): Unit
+    if Luma::Str.same(name, "set")
+      emit(st, "MAP_SET", OperNone, s)
+    elsif Luma::Str.same(name, "get")
+      emit(st, "MAP_GET", OperInt(Luma::Bc.type_index(st.enums, t.ty)), s)
+    elsif Luma::Str.same(name, "has")
+      emit(st, "MAP_HAS", OperNone, s)
+    elsif Luma::Str.same(name, "remove")
+      emit(st, "MAP_REMOVE", OperNone, s)
+    elsif Luma::Str.same(name, "len")
+      emit(st, "MAP_LEN", OperNone, s)
+    else
+      emit(st, "MAP_KEYS", OperNone, s)
+    end
+    ()
+  end
+
   # 単項 `+` は値を変えないので命令を出さない。
-  def emit_unary(st: CgState, op: UnOp, operand: Node, s: Span): Unit
+  def emit_unary(st: CgState, op: UnOp, operand: Typed, s: Span): Unit
     emit_node(st, operand)
     case op
     in OpNeg
@@ -210,7 +300,7 @@ module Luma::Compiler
     end
   end
 
-  def emit_binary(st: CgState, op: BinOp, l: Node, r: Node, s: Span): Unit
+  def emit_binary(st: CgState, op: BinOp, l: Typed, r: Typed, s: Span): Unit
     case op
     in OpAnd
       emit_logical(st, true, l, r, s)
@@ -254,7 +344,7 @@ module Luma::Compiler
   end
 
   # a && b: a が false なら右辺を評価せず false。a || b: a が true なら右辺を評価せず true。
-  def emit_logical(st: CgState, and_op: Bool, l: Node, r: Node, s: Span): Unit
+  def emit_logical(st: CgState, and_op: Bool, l: Typed, r: Typed, s: Span): Unit
     emit_node(st, l)
     to_other = emit(st, "JUMP_IF_FALSE", OperNone, s)
     if and_op
@@ -272,26 +362,35 @@ module Luma::Compiler
     patch(st, to_end)
   end
 
-  # 引数を左から右へ積んでから CALL [関数の添字, 引数の個数]。
-  def emit_call(st: CgState, name: String, args: Array[Node], s: Span): Unit
-    i = 0
-    while i < args.len()
-      emit_node(st, args[i])
-      i = i + 1
+  # `Map[K, V]()` は NEW_MAP(Map型表の添字)。それ以外は引数を左から右へ積んでから、組込み関数ならその命令、利用者の関数なら
+  # CALL [関数の添字, 引数の個数]。`string_from_utf8` だけは、結果の Option[String] の列挙型表の添字をオペランドにする(ADR 0062)。
+  def emit_call(st: CgState, t: Typed, name: String, s: Span): Unit
+    if Luma::Str.same(name, "Map")
+      emit(st, "NEW_MAP", OperInt(Luma::Bc.add_type(st.map_types, t.ty)), s)
+      return ()
     end
-    emit(st, "CALL", OperPair(slot_of_function(st, name), args.len()), s)
+    emit_kids(st, t)
+    if Luma::Symbols.is_supported_builtin(name)
+      if Luma::Str.same(name, "string_from_utf8")
+        emit(st, "STR_FROM_BYTES", OperInt(Luma::Bc.type_index(st.enums, t.ty)), s)
+      else
+        emit(st, Luma::Symbols.builtin_opcode(name), OperNone, s)
+      end
+    else
+      emit(st, "CALL", OperPair(slot_of_function(st, name), t.kids.len()), s)
+    end
     ()
   end
 
   # 値を積んでから STORE_LOCAL。slot は、値の式の中で新しく使われた slot の後に割り当てる(C0 の `emit_store`)。
-  def emit_store(st: CgState, n: Node): Unit
-    case n
-    in NAssign(name, value, s)
-      emit_node(st, value)
+  def emit_store(st: CgState, t: Typed): Unit
+    case t.node
+    in NAssign(name, _, s)
+      emit_node(st, t.kids[0])
       emit(st, "STORE_LOCAL", OperInt(slot_for(st, name)), s)
       ()
-    in NDeclare(name, _, value, s)
-      emit_node(st, value)
+    in NDeclare(name, _, _, s)
+      emit_node(st, t.kids[0])
       emit(st, "STORE_LOCAL", OperInt(slot_for(st, name)), s)
       ()
     else
@@ -299,36 +398,34 @@ module Luma::Compiler
     end
   end
 
-  def emit_if(st: CgState, condition: Node, then_branch: Node, else_branch: Option[Node], s: Span): Unit
-    emit_node(st, condition)
+  def emit_if(st: CgState, t: Typed, s: Span): Unit
+    emit_node(st, t.kids[0])
     to_else = emit(st, "JUMP_IF_FALSE", OperNone, s)
-    emit_node(st, then_branch)
+    emit_node(st, t.kids[1])
     to_end = emit(st, "JUMP", OperNone, s)
     patch(st, to_else)
-    case else_branch
-    in Some(e)
-      emit_node(st, e)
-    in None
+    if t.kids.len() > 2
+      emit_node(st, t.kids[2])
+    else
       emit_unit(st, s)
     end
     patch(st, to_end)
   end
 
-  def emit_while(st: CgState, condition: Node, body: Node, s: Span): Unit
+  def emit_while(st: CgState, t: Typed, s: Span): Unit
     start = st.instrs.len()
-    emit_node(st, condition)
+    emit_node(st, t.kids[0])
     to_end = emit(st, "JUMP_IF_FALSE", OperNone, s)
-    emit_node(st, body)
+    emit_node(st, t.kids[1])
     emit(st, "POP", OperNone, s)
     emit(st, "JUMP", OperInt(start), s)
     patch(st, to_end)
   end
 
-  def emit_return(st: CgState, value: Option[Node], s: Span): Unit
-    case value
-    in Some(v)
-      emit_node(st, v)
-    in None
+  def emit_return(st: CgState, t: Typed, s: Span): Unit
+    if t.kids.len() > 0
+      emit_node(st, t.kids[0])
+    else
       emit_unit(st, s)
     end
     emit(st, "RETURN", OperNone, s)
@@ -336,17 +433,17 @@ module Luma::Compiler
   end
 
   # 末尾の文の値がブロックの値。途中の文の値は捨てる。空のブロックは Unit。
-  def emit_block(st: CgState, statements: Array[Node], s: Span): Unit
-    if statements.len() == 0
+  def emit_block(st: CgState, t: Typed, s: Span): Unit
+    if t.kids.len() == 0
       emit_unit(st, s)
     else
       i = 0
-      last = statements.len() - 1
-      while i < statements.len()
+      last = t.kids.len() - 1
+      while i < t.kids.len()
         if i == last
-          emit_node(st, statements[i])
+          emit_node(st, t.kids[i])
         else
-          emit_discarded(st, statements[i])
+          emit_discarded(st, t.kids[i])
         end
         i = i + 1
       end
@@ -354,17 +451,17 @@ module Luma::Compiler
   end
 
   # 値を使わない文。代入・宣言・while は Unit を積まずに済ませ、それ以外は式を出して POP する。
-  def emit_discarded(st: CgState, n: Node): Unit
-    case n
+  def emit_discarded(st: CgState, t: Typed): Unit
+    case t.node
     in NAssign(_, _, _)
-      emit_store(st, n)
+      emit_store(st, t)
     in NDeclare(_, _, _, _)
-      emit_store(st, n)
-    in NWhile(condition, body, s)
-      emit_while(st, condition, body, s)
+      emit_store(st, t)
+    in NWhile(_, _, s)
+      emit_while(st, t, s)
     else
-      emit_node(st, n)
-      emit(st, "POP", OperNone, sp(n))
+      emit_node(st, t)
+      emit(st, "POP", OperNone, sp(t.node))
       ()
     end
   end

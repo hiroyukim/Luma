@@ -40,7 +40,9 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
 
     def examples
       in_scope = CASES::IN_SCOPE_FILES.map { |n| S.file_input(n) }
-      rest = Dir.glob("examples/**/*.lm", base: S::ROOT).sort - CASES::IN_SCOPE_FILES
+      # #76 で範囲に入った例は sh3_collections_diff_test.rb が比べる(ここでは範囲外として数えない)。
+      rest = Dir.glob("examples/**/*.lm", base: S::ROOT).sort - CASES::IN_SCOPE_FILES -
+             DiffSh3CollectionInputs::IN_SCOPE_FILES
       in_scope + rest.map { |n| S.file_input(n, scope: :out) }
     end
 
