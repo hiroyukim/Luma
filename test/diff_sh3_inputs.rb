@@ -659,6 +659,7 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
 
   # 範囲外(C1 が「未対応」と表示して非0。stdout は空、成功を装わない)。文字列・配列・Map・Bytes は #76(ADR 0093)で範囲内になったので、
   # その入力は test/diff_sh3_collections_inputs.rb へ移した(ここには残っていない)。名前 => [ソース, 未対応の表示に含まれる、最初に見つかった範囲外の構文の名前]。
+  # defer・do ブロックは #80(ADR 0101)で範囲内になったので、その入力は test/diff_sh3_defer_inputs.rb へ移した(ここには残っていない)。
   # 最初の範囲外は、ソースの先頭から、関数の仮引数の型・戻り型・本体の順に見る。
   UNSUPPORTED = {
     # `module`・`require` は #78(ADR 0102)で範囲内になった。module の中の範囲外の構文は、そのまま「未対応」になる。
@@ -686,24 +687,6 @@ module DiffSh3Inputs # rubocop:disable Metrics/ModuleLength -- 行数の大半�
       end
       def main: Int
         id[Int](1)
-      end
-    LUMA
-    "defer_statement" => [<<~LUMA, "defer"],
-      def main: Int
-        defer do
-          ()
-        end
-        1
-      end
-    LUMA
-    "do_block_call" => [<<~LUMA, "do ブロック"],
-      def f(n: Int): Int
-        n
-      end
-      def main: Int
-        f(1) do
-          ()
-        end
       end
     LUMA
     "builtin_call" => [<<~LUMA, "組込み関数"],

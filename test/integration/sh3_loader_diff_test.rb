@@ -222,7 +222,7 @@ class SH3LoaderDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
     end
   end
 
-  # 受け入れ条件(範囲外の明示、ADR 0088 決定1): interface・impl・defer・ジェネリック関数・do ブロックを含む入力(std/io・std/file を
+  # 受け入れ条件(範囲外の明示、ADR 0088 決定1): interface・impl・ジェネリック関数を含む入力(std/io・std/file を
   # require する入力を含む)は、「未対応」と表示して非0。表示は最初に見つかった範囲外のファイルと位置を指す。成功を装わない。
   def test_out_of_scope_syntax_is_reported_unsupported_naming_the_first_construct_and_file
     report = self.class.report(:out)

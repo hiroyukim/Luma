@@ -171,6 +171,29 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
         Std::Num.all(Std::Num.one()) + 3 + Std::Num.one()
       end
     LUMA
+    # #80 の defer・do ブロック(NDefer・NDoBlock)の中の、モジュールの中の呼出しも `Module::f` になる(ADR 0102 決定1)。
+    "mod_calls_inside_defer_and_do_blocks" => { "main.lm" => <<~LUMA },
+      module M
+        def inc(n: Int): Int
+          n + 1
+        end
+        def twice(x: Int, g: (Int) -> Int): Int
+          g(g(x))
+        end
+        def run: Int
+          defer do
+            k = inc(1)
+            ()
+          end
+          twice(1) do |v|
+            inc(v)
+          end
+        end
+      end
+      def main: Int
+        M::run()
+      end
+    LUMA
     "mod_calls_in_statements_and_patterns" => { "main.lm" => <<~LUMA },
       struct P
         x: Int
@@ -538,7 +561,7 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
     ]
   }.freeze
 
-  # 範囲外(`interface`・`impl`・`defer`・`do`・ジェネリック関数。#79・#80)。C1 は「未対応」と表示して非0。名前 => [プロジェクト, 表示に含まれる語]。
+  # 範囲外(`interface`・`impl`・ジェネリック関数。#79。`defer`・`do` は #80 で範囲内)。C1 は「未対応」と表示して非0。名前 => [プロジェクト, 表示に含まれる語]。
   # 位置は、そのファイルの名前で出る。
   UNSUPPORTED = {
     "std_io_has_interfaces" => [{ "main.lm" => "require \"std/io\"\n#{MAIN_INT}" }, "interface Reader", "std/io.lm"],
@@ -546,9 +569,8 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
     "library_generic_function" => [
       { "main.lm" => "require \"g\"\n#{MAIN_INT}", "g.lm" => "def id[T](x: T): T\n  x\nend\n" }, "ジェネリック関数 id", "g.lm"
     ],
-    "module_function_with_a_do_block" => [
-      { "main.lm" => "module M\n  def f(xs: Array[Int]): Int\n    xs.each do |x|\n      ()\n    end\n    1\n  end\nend\n#{MAIN_INT}" },
-      "do ブロック", "main.lm"
+    "module_with_a_generic_function" => [
+      { "main.lm" => "module M\n  def id[T](x: T): T\n    x\n  end\nend\n#{MAIN_INT}" }, "ジェネリック関数 id", "main.lm"
     ],
     "library_impl_block" => [
       { "main.lm" => "require \"i\"\n#{MAIN_INT}",

@@ -32,6 +32,7 @@ struct CgState
   fn_index: Map[String, Int]
   array_types: Array[Ty]
   map_types: Array[Ty]
+  block_types: Array[Ty]
   enums: Array[Ty]
   syms: SymbolTable
   decls: Decls
@@ -48,7 +49,7 @@ module Luma::Compiler
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
     CgState.new(instrs: base.instrs, consts: base.consts, slots: slots, nslots: cell, fn_index: base.fn_index,
-                array_types: base.array_types, map_types: base.map_types, enums: base.enums, syms: base.syms, decls: base.decls, ret: ret)
+                array_types: base.array_types, map_types: base.map_types, block_types: base.block_types, enums: base.enums, syms: base.syms, decls: base.decls, ret: ret)
   end
 
   # 構造体表(宣言順)と列挙型表(型検査が作った順)。.lbc の `structs`・`enums`(C0 の struct_type・enum_types)。
@@ -94,18 +95,20 @@ module Luma::Compiler
     fns: Array[FnEntry] = []
     array_types: Array[Ty] = []
     map_types: Array[Ty] = []
+    block_types: Array[Ty] = []
     index = Map[String, Int]()
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
     st = CgState.new(instrs: instrs, consts: consts, slots: slots, nslots: cell, fn_index: index,
-                     array_types: array_types, map_types: map_types, enums: tp.enums, syms: tp.syms, decls: tp.decls, ret: TyUnit)
+                     array_types: array_types, map_types: map_types, block_types: block_types, enums: tp.enums, syms: tp.syms, decls: tp.decls, ret: TyUnit)
     if Luma::AstAccess.all_defs(items)
       compile_definitions(st, program, items, tp, fns)
     else
       emit_node(st, tp.roots[0])
       emit(st, "HALT", OperNone, Luma::AstAccess.program_span(program))
       BcProgram.new(instrs: instrs, consts: consts, fns: fns, top_locals: cell[0], structs: struct_table(tp.decls),
-                    array_types: array_types, map_types: map_types, enums: enum_table(tp.decls, tp.enums))
+                    array_types: array_types, map_types: map_types, enums: enum_table(tp.decls, tp.enums),
+                    block_types: block_types)
     end
   end
 
@@ -142,7 +145,8 @@ module Luma::Compiler
       i = i + 1
     end
     BcProgram.new(instrs: st.instrs, consts: st.consts, fns: fns, top_locals: 0, structs: struct_table(tp.decls),
-                  array_types: st.array_types, map_types: st.map_types, enums: enum_table(tp.decls, tp.enums))
+                  array_types: st.array_types, map_types: st.map_types, enums: enum_table(tp.decls, tp.enums),
+                  block_types: st.block_types)
   end
 
   def slot_of_function(st: CgState, name: String): Int
@@ -243,8 +247,8 @@ module Luma::Compiler
       emit_unary(st, op, t.kids[0], s)
     in NBinary(op, _, _, s)
       emit_binary(st, op, t.kids[0], t.kids[1], s)
-    in NCall(name, _, _, _, s)
-      emit_call(st, t, name, s)
+    in NCall(name, _, _, block, s)
+      emit_call_or_invoke(st, t, name, block, s)
     in NAssign(_, _, s)
       emit_store(st, t)
       emit_unit(st, s)
@@ -268,9 +272,8 @@ module Luma::Compiler
       emit_kids(st, t)
       emit(st, "INDEX_GET", OperNone, s)
       ()
-    in NMethodCall(_, name, _, _, s)
-      emit_kids(st, t)
-      emit_method(st, t, name, s)
+    in NMethodCall(_, name, _, block, s)
+      emit_method_call(st, t, name, block, s)
     in NStructNew(name, _, s)
       emit_kids(st, t)
       emit(st, "NEW_STRUCT", OperInt(Luma::Decls.struct_index(st.decls, name)), s)
@@ -281,9 +284,150 @@ module Luma::Compiler
       emit_case(st, t, arms, s)
     in NTry(_, s)
       emit_try(st, t, s)
+    in NDefer(_, s)
+      emit_defer(st, t, s)
+    in NDoBlock(params, _, s)
+      emit_do_block(st, t, params, s)
     else
       ()
     end
+  end
+
+  # --- defer・do ブロック(C0 の compiler/statements.rb の emit_defer と compiler/blocks.rb。ADR 0020・0021。#80、ADR 0101) ---
+
+  # `defer do ... end`。`DEFER 終端` が登録して本体を飛ばし、本体は DEFER_END で終わる。本体は関数の終了時に別途実行されるので、値(Unit)は
+  # 捨ててスタックの高さを保つ。式としての defer は Unit。本体の中で作った名前の slot は、C0 と同じく戻さない(型検査が外へ出さない)。
+  def emit_defer(st: CgState, t: Typed, s: Span): Unit
+    start = emit(st, "DEFER", OperNone, s)
+    emit_node(st, t.kids[0])
+    emit(st, "POP", OperNone, s)
+    finish = emit(st, "DEFER_END", OperNone, s)
+    set_operand(st, start, OperInt(finish))
+    emit_unit(st, s)
+  end
+
+  # 分岐先が後で決まる命令のオペランドを置き換える(Span は元のまま)。
+  def set_operand(st: CgState, index: Int, operand: Operand): Unit
+    old = st.instrs[index]
+    st.instrs.set(index, Instr.new(opcode: old.opcode, operand: operand, span: old.span))
+  end
+
+  # ブロックを値(閉包)として積む。`MAKE_BLOCK` が閉包(本体の入口と、いまのフレーム)を積んで本体を飛ばし、本体は引数を STORE_LOCAL で受け
+  # (積んだ順なので、最後の引数から取る)、値を1つ残して BLOCK_END で終わる。引数と本体で作る名前は、新しい slot に置き、ブロックの外へは出さない
+  # (slot の割当ては戻さない: C0 の `@slots = outer`)。ブロック型表の添字は、本体を出した後に決める(内側のブロックが先に載る)。
+  def emit_do_block(st: CgState, t: Typed, params: Array[Node], s: Span): Unit
+    start = emit(st, "MAKE_BLOCK", OperNone, s)
+    outer = snapshot_slots(st)
+    slots: Array[Int] = []
+    i = 0
+    while i < params.len()
+      case params[i]
+      in NBlockParam(pname, _)
+        slot = new_slot(st)
+        st.slots.set(pname, slot)
+        slots.push(slot)
+      else
+        ()
+      end
+      i = i + 1
+    end
+    i = slots.len() - 1
+    while i >= 0
+      emit(st, "STORE_LOCAL", OperInt(slots[i]), s)
+      i = i - 1
+    end
+    emit_node(st, t.kids[0])
+    finish = emit(st, "BLOCK_END", OperNone, s)
+    set_operand(st, start, OperPair(finish, Luma::Bc.add_type(st.block_types, t.ty)))
+    restore_snapshot(st, outer)
+  end
+
+  # 名前 → slot の表の写し(ブロックを出し終えたら、これに戻す)。
+  def snapshot_slots(st: CgState): Array[SavedSlot]
+    names = st.slots.keys()
+    saved: Array[SavedSlot] = []
+    i = 0
+    while i < names.len()
+      saved.push(SavedSlot.new(name: names[i], old: st.slots.get(names[i])))
+      i = i + 1
+    end
+    saved
+  end
+
+  def restore_snapshot(st: CgState, saved: Array[SavedSlot]): Unit
+    names = st.slots.keys()
+    i = 0
+    while i < names.len()
+      st.slots.remove(names[i])
+      i = i + 1
+    end
+    i = 0
+    while i < saved.len()
+      case saved[i].old
+      in Some(slot)
+        st.slots.set(saved[i].name, slot)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+  end
+
+  # 呼出し。型検査が `block(x)`(関数型のローカル=ブロック引数の呼出し)に付けた印(typed.lm)なら CALL_BLOCK、そうでなければ関数・コンストラクタの呼出し。
+  def emit_call_or_invoke(st: CgState, t: Typed, name: String, block: Option[Node], s: Span): Unit
+    if Luma::Typed.is_invoke(t.node)
+      emit_kids(st, t)
+      emit(st, "CALL_BLOCK", OperPair(slot_for(st, name), t.kids.len()), s)
+      ()
+    else
+      emit_call(st, t, name, s)
+    end
+  end
+
+  # メソッド呼出し。`array.each do |x| ... end` は専用の展開(型検査は do ブロックを取るメソッドを `each` だけにする)。
+  def emit_method_call(st: CgState, t: Typed, name: String, block: Option[Node], s: Span): Unit
+    case block
+    in Some(_)
+      emit_each(st, t, s)
+    in None
+      emit_kids(st, t)
+      emit_method(st, t, name, s)
+    end
+  end
+
+  # `array.each do |item| ... end`: 配列と閉包を隠し slot に置き、添字を0から進めて、要素ごとにブロックを呼ぶ。長さは反復のたびに読む
+  # (ブロックが配列へ push しても、増えた分まで回る。C0 の emit_each)。
+  def emit_each(st: CgState, t: Typed, s: Span): Unit
+    array = store_hidden(st, t.kids[0], s)
+    closure = store_hidden(st, t.kids[1], s)
+    index = new_slot(st)
+    emit_const(st, ConstInt(0), s)
+    emit(st, "STORE_LOCAL", OperInt(index), s)
+    top = st.instrs.len()
+    emit(st, "LOAD_LOCAL", OperInt(index), s)
+    emit(st, "LOAD_LOCAL", OperInt(array), s)
+    emit(st, "ARRAY_LEN", OperNone, s)
+    emit(st, "LT", OperNone, s)
+    to_end = emit(st, "JUMP_IF_FALSE", OperNone, s)
+    emit(st, "LOAD_LOCAL", OperInt(array), s)
+    emit(st, "LOAD_LOCAL", OperInt(index), s)
+    emit(st, "INDEX_GET", OperNone, s)
+    emit(st, "CALL_BLOCK", OperPair(closure, 1), s)
+    emit(st, "POP", OperNone, s)
+    emit(st, "LOAD_LOCAL", OperInt(index), s)
+    emit_const(st, ConstInt(1), s)
+    emit(st, "ADD", OperNone, s)
+    emit(st, "STORE_LOCAL", OperInt(index), s)
+    emit(st, "JUMP", OperInt(top), s)
+    patch(st, to_end)
+    emit_unit(st, s)
+  end
+
+  def store_hidden(st: CgState, t: Typed, s: Span): Int
+    emit_node(st, t)
+    slot = new_slot(st)
+    emit(st, "STORE_LOCAL", OperInt(slot), s)
+    slot
   end
 
   # コンストラクタ(括弧のない `Name`)は NEW_VARIANT、ローカル変数は LOAD_LOCAL。コンストラクタ名はローカルの名前にできない(型検査済み)。

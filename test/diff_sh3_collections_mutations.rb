@@ -55,8 +55,8 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- 行�
           "\n    result = TyUnit\n    if Luma::Str.same(name, \"len\")",
       inputs: %w[t002_undefined_array_method] },
     { name: "each-without-block-not-rejected", file: "typecheck.lm",
-      from: "    if Luma::Str.same(name, \"each\")\n      return Err(diag(\"LUMA-T044\"",
-      to: "    if false\n      return Err(diag(\"LUMA-T044\"",
+      from: "      return Err(diag(\"LUMA-T044\", \"method 'each' needs a 'do ... end' block\", s))",
+      to: "      return Ok(leaf(node, TyUnit))",
       inputs: %w[t044_each_without_block] },
     { name: "empty-array-initializes-any-declared-type", file: "typecheck.lm",
       from: "        if Luma::Ty.is_array(declared)\n          Ok(leaf(value, declared))",
@@ -250,17 +250,6 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- 行�
       from: "Luma::Symbols.is_supported_builtin(name) == false",
       to: "false",
       inputs: %w[host_builtin_args] },
-    { name: "subset-allows-map-do-block", file: "subset.lm",
-      from: "      in Some(_)\n        hit(s, \"do ブロック\")\n      in None\n        scan_pair_lists(type_args, args)",
-      to: "      in Some(_)\n        scan_pair_lists(type_args, args)\n      in None\n        " \
-          "scan_pair_lists(type_args, args)",
-      inputs: %w[map_with_do_block] },
-    { name: "subset-allows-method-do-block", file: "subset.lm",
-      from: "      in Some(_)\n        hit(s, \"do ブロック\")\n      in None\n        scan_all(args)\n      " \
-            "end\n    end\n  end\n\n  def scan_def",
-      to: "      in Some(_)\n        scan_all(args)\n      in None\n        scan_all(args)\n      " \
-          "end\n    end\n  end\n\n  def scan_def",
-      inputs: %w[method_with_do_block] },
     { name: "subset-skips-interpolation-parts", file: "subset.lm",
       from: "    in NInterp(parts, _)\n      scan_all(parts)",
       to: "    in NInterp(parts, _)\n      None",

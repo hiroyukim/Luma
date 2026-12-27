@@ -964,23 +964,6 @@ module DiffSh3CollectionInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         open_resource("x")
       end
     LUMA
-    "method_with_do_block" => [<<~LUMA, "do ブロック"],
-      def main: Int
-        xs = [1]
-        xs.each do |x|
-          ()
-        end
-        0
-      end
-    LUMA
-    "map_with_do_block" => [<<~LUMA, "do ブロック"],
-      def main: Int
-        m = Map[Int, Int]() do
-          ()
-        end
-        0
-      end
-    LUMA
     "generic_call_on_collection" => [<<~LUMA, "型適用"],
       def f(x: Int): Int
         x

@@ -1535,31 +1535,24 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         0
       end
     LUMA
-    "unsupported_inside_case_arm" => [<<~LUMA, "defer"],
+    "unsupported_inside_case_arm" => [<<~LUMA, "組込み関数 host_args"],
       enum E
         A
       end
       def main: Int
         case A
         in A
-          defer do
-            ()
-          end
+          host_args()
           1
         end
       end
     LUMA
-    "unsupported_in_struct_field_value" => [<<~LUMA, "do ブロック"],
+    "unsupported_in_struct_field_value" => [<<~LUMA, "組込み関数 close_resource"],
       struct P
         x: Int
       end
-      def f(n: Int): Int
-        n
-      end
       def main: Int
-        P.new(x: f(1) do
-          ()
-        end).x
+        P.new(x: close_resource(1)).x
       end
     LUMA
     "unsupported_in_try_operand" => [<<~LUMA, "組込み関数 host_args"],

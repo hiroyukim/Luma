@@ -9,12 +9,13 @@ require "diff_sh3_inputs"
 require "diff_sh3_collections_inputs"
 require "diff_sh3_struct_enum_inputs"
 require "diff_sh3_loader_inputs"
+require "diff_sh3_defer_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
 # DiffHarness.compare(Issue #64、ADR 0076)の実行器の形(call(mode, path))に合わせるので、差分テスト基盤(test/diff_harness.rb)は
 # 変えずに使う。
-module SH3Helpers
+module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は、各単位の入力を並べる短い補助メソッド
   H = DiffHarness
   ROOT = H::ROOT
   COMPILER = File.join(ROOT, "compiler")
@@ -147,6 +148,24 @@ module SH3Helpers
 
   def loader_unsupported_inputs
     DiffSh3LoaderInputs::UNSUPPORTED.map { |n, (files, _what, _file)| project_input(n, files, scope: :out, kind: :sh3_loader_out) }
+  end
+
+  # Issue #80(defer と do ブロック)の入力。警告つきの入力(WARNINGS)は、stderr の警告まで C0 と一致する。
+  def defer_valid_inputs
+    all = DiffSh3DeferInputs::VALID.merge(DiffSh3DeferInputs::VALID_TRAPS)
+    all.map { |n, text| input(n, text, scope: :in, kind: :sh3_defer_valid) }
+  end
+
+  def defer_warning_inputs
+    DiffSh3DeferInputs::WARNINGS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_warning) }
+  end
+
+  def defer_error_inputs
+    DiffSh3DeferInputs::ERRORS.map { |n, (text, _c)| input(n, text, scope: :in, kind: :sh3_defer_error) }
+  end
+
+  def defer_unsupported_inputs
+    DiffSh3DeferInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_defer_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。

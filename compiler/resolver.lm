@@ -172,17 +172,8 @@ module Luma::Resolver
     in None
       Ok(def_node)
     in Some(d)
-      names: Array[String] = []
-      i = 0
-      while i < d.params.len()
-        case Luma::AstAccess.param_view(d.params[i])
-        in Some(p)
-          names.push(p.name)
-        in None
-          ()
-        end
-        i = i + 1
-      end
+      none: Array[String] = []
+      names = with_param_names(none, d.params)
       ctx = RCtx.new(st: st, module_name: module_name, in_module: in_module, shadowed: names)
       body = try(rewrite(ctx, d.body))
       if in_module
@@ -191,6 +182,27 @@ module Luma::Resolver
         Ok(Luma::AstAccess.rebuild_def(def_node, d.name, body))
       end
     end
+  end
+
+  # 仮引数・ブロック引数の名前を、いまの隠す名前の後ろに足した新しい配列(C0 は `shadowed + params`)。
+  def with_param_names(base: Array[String], params: Array[Node]): Array[String]
+    names: Array[String] = []
+    j = 0
+    while j < base.len()
+      names.push(base[j])
+      j = j + 1
+    end
+    i = 0
+    while i < params.len()
+      case Luma::AstAccess.param_view(params[i])
+      in Some(p)
+        names.push(p.name)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    names
   end
 
   def rewrite_all(ctx: RCtx, nodes: Array[Node]): Result[Array[Node], Diagnostic]
@@ -256,6 +268,12 @@ module Luma::Resolver
       na = try(rewrite_all(ctx, args))
       nblk = try(rewrite_opt(ctx, block))
       Ok(NMethodCall(no, name, na, nblk, s))
+    in NDefer(body, s)
+      Ok(NDefer(try(rewrite(ctx, body)), s))
+    in NDoBlock(params, body, s)
+      inner = RCtx.new(st: ctx.st, module_name: ctx.module_name, in_module: ctx.in_module,
+                       shadowed: with_param_names(ctx.shadowed, params))
+      Ok(NDoBlock(params, try(rewrite(inner, body)), s))
     in NFieldGet(object, name, s)
       Ok(NFieldGet(try(rewrite(ctx, object)), name, s))
     in NTry(operand, s)

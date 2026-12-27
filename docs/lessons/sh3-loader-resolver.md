@@ -62,6 +62,6 @@ bundle exec ruby -Ilib:test test/integration/sh3_loader_mutation_test.rb
 ## 実装の制約と、次に発展させる点
 - 標準ライブラリrootは `stdlib`(作業ディレクトリからの相対)に固定。C0 は「リポジトリの `stdlib/`」。ファイルの同一性は字句の正規化で、入口が `stdlib/` の中にあって絶対パスで指定されたとき、同じファイルを `std/...` でも読む入力は、C0 と判定が違いうる(ADR 0102)。シンボリックリンクは解決しない(C0 も同じ)。
 - 読み込んだファイルの名前は `lib/u.lm`・`std/io.lm`(C0 も ADR 0102 で絶対パスをやめた)。入口は、指定したパスのまま。
-- `interface`・`impl`・`defer`・`do`・ジェネリック関数を含むファイルは未対応(#79・#80)。C1 自身のソースは `std/file`(`impl`・`defer`)を読むので、**C0→C1→C2→C3 の固定点はまだできない**。
+- `interface`・`impl`・ジェネリック関数を含むファイルは未対応(#79。`defer`・`do` は #80 で範囲内)。C1 自身のソースは `std/file`(`impl`)を読むので、**C0→C1→C2→C3 の固定点はまだできない**。
 - Resolver の T005・T046・T047 は、範囲外の構文(未対応)より後に報告される(ADR 0088 決定1と同じ扱い)。
-- 次: ジェネリクス・interface/impl(#79)、defer・do(#80)、Verifier の対応命令の拡張(#81)、固定点(#82)。
+- 次: ジェネリクス・interface/impl(#79)、Verifier の対応命令の拡張(#81)、固定点(#82)。
