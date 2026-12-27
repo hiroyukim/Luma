@@ -1,6 +1,6 @@
 # Std::Regexp の ADR 案: 未決7項目の選択肢と推奨(R1)
 
-作成日: 2026-12-27 / 状態: 案(未承認。承認はユーザー)/ 対象: `docs/research/regexp-adr-draft.md` の「5. 未決事項」/ 根拠: regexp-adr-draft.md、regexp-syntax-scope.md、regexp-comparison.md、regexp-experiment-plan.md、`regexp_proto/regexp_proto.rb`(研究用プロトタイプ)、docs/spec/compiler_blueprint.md v0.8 の9節・12節 R1、CLAUDE.md 6節・8節。
+作成日: 2026-12-27 / 状態: 推奨7項目をユーザーが承認(ADR 0099 に記録、2026-12-27)/ 対象: `docs/research/regexp-adr-draft.md` の「5. 未決事項」/ 根拠: regexp-adr-draft.md、regexp-syntax-scope.md、regexp-comparison.md、regexp-experiment-plan.md、`regexp_proto/regexp_proto.rb`(研究用プロトタイプ)、docs/spec/compiler_blueprint.md v0.8 の9節・12節 R1、CLAUDE.md 6節・8節。
 
 表記: 【測】は regexp_proto で確認した事実、【文】は研究カードに記録した文献の主張、【推】は私の推測・設計判断。**他の正規表現エンジンの挙動は、この案の作成時に再確認していない**(確認していないものは「未確認」と書く)。数値は、Luma 上で未計測の仮の値で、最初の計測の後に調整する前提。
 

@@ -1,6 +1,6 @@
 # ADR 案: Std::Regexp の照合方式と初版の構文範囲(R1)
 
-状態: 案(未承認。承認はユーザー。承認後に docs/adr/ へ ADR 番号(0100 以降)を付けて移す)
+状態: 承認済み(2026-12-27。ADR 0099 として記録)。以下は、承認時点の案
 調査日: 2026-12-27 / 対象Issue: #85 / 根拠: R101〜R112、regexp-comparison.md、regexp-syntax-scope.md、regexp-experiment-plan.md
 
 ## 1. 背景
