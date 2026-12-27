@@ -1,6 +1,6 @@
 # ADR 0094: C1 の型の表・列挙型表・文字列定数・`.lbc` の書式(C0 とバイト一致させる規則)(Issue #76、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち)。根拠: ADR 0017(配列型表)・0059(`pop`)・0061(Map型表)・0062(`string_from_utf8`)・0068(決定的な出力)・0091(`.lbc` の整形)・0093、`lib/luma/compiler.rb`・`compiler/{arrays,maps,text}.rb`・`bytecode/serializer/encoder.rb`、Issue #76。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: ADR 0017(配列型表)・0059(`pop`)・0061(Map型表)・0062(`string_from_utf8`)・0068(決定的な出力)・0091(`.lbc` の整形)・0093、`lib/luma/compiler.rb`・`compiler/{arrays,maps,text}.rb`・`bytecode/serializer/encoder.rb`、Issue #76。
 
 ## 決定(C0 の観察できる挙動を写す。C0 の仕様の追加ではない)
 1. **配列型表・Map型表は、その型を使う命令を出した順**に作る(`NEW_ARRAY`・`NEW_MAP`。重複は1つ)。型検査の順ではない。関数は定義順に出し、入れ子のリテラルは内側が先(後置順)。引数の型にしか現れない型(`def f(xs: Array[String])` だけ)は載らない。C1 は `Luma::Bc.add_type`(C0 の `array_type_index`・`map_type_index`)。

@@ -1,6 +1,6 @@
 # ADR 0095: #76 の検証方針(差分入力・変異・examples と stdlib の扱い・所要時間)(Issue #76、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち)。根拠: `docs/spec/self_hosting.md` 8節、ADR 0076・0088・0090・0093・0094、Issue #76、`docs/test-time.md`。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: `docs/spec/self_hosting.md` 8節、ADR 0076・0088・0090・0093・0094、Issue #76、`docs/test-time.md`。
 
 ## 決定
 1. **差分テスト**(`test/integration/sh3_collections_diff_test.rb`): `build` の `.lbc` のバイト列・診断(code・位置・文言)・終了コードを C0 と比べる。入力は、範囲内 `VALID`(文字列・補間・Bytes と組込み・配列・Map・組合せ・trap)、診断 `ERRORS`(C0 の規則から code を手で固定。T001〜T009・T012・T022・T024・T025・T044・T046・T069・L003・L004)、範囲外 `UNSUPPORTED`(「未対応」の表示が、最初の範囲外を指すこと)。`exec` の結果と trap(範囲外の添字・負の添字・`set` の範囲外・`bytes_get`・`bytes_slice` の範囲外・`bytes_from_array` の範囲違反)は、C0 の `exec` で C0 の `.lbc` と C1 の `.lbc` を動かして比べ、さらに、C1 の `.lbc` の `exec` と元のソースの `run` が(パスの表記を除いて)一致することも見る。

@@ -1,6 +1,6 @@
 # ADR 0096: SH3 の Verifier を Luma に移す: `verify` の入口・範囲・build での検証(Issue #81、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち)。根拠: `docs/spec/self_hosting.md` 3節(決定的な出力)・4節(サブセット)・7節 SH3・8節(検証)、ADR 0004・0011(Verifier)、ADR 0015(`.lbc`)、ADR 0065・0076・0079・0081・0088・0092、Issue #81、CLAUDE.md 第6節(バイトコードは実行前に検証する。Ruby Marshal を読まない)。仕様(`docs/spec/`)は書き換えない。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: `docs/spec/self_hosting.md` 3節(決定的な出力)・4節(サブセット)・7節 SH3・8節(検証)、ADR 0004・0011(Verifier)、ADR 0015(`.lbc`)、ADR 0065・0076・0079・0081・0088・0092、Issue #81、CLAUDE.md 第6節(バイトコードは実行前に検証する。Ruby Marshal を読まない)。仕様(`docs/spec/`)は書き換えない。
 
 ## 何を作ったか
 C0 の `Bytecode::Verifier`(構造検査 `Structure`・流れ検査 `Flow`)を、C1 が出せる/扱える命令(Int・Bool・Unit。ADR 0088 と同じ範囲)について、Luma に移した。完全な検証(文字列・構造体・配列・列挙型・Map・Bytes・fd・Host・defer・ブロック)は #77〜#80 が命令を足した後に広げる。

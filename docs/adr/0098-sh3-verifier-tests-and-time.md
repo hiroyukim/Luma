@@ -1,6 +1,6 @@
 # ADR 0098: Verifier の差分テスト・変異テストの作り方と所要時間(Issue #81、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち)。根拠: `docs/spec/self_hosting.md` 8節(差分テスト・変異テスト)、ADR 0076・0090(所要時間)・0096・0097、CLAUDE.md 第4節。ADR 0090 は変えない。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: `docs/spec/self_hosting.md` 8節(差分テスト・変異テスト)、ADR 0076・0090(所要時間)・0096・0097、CLAUDE.md 第4節。ADR 0090 は変えない。
 
 ## 決定
 1. **入力は、C0 の Verifier のテスト(`test/unit/verifier_test.rb`・`verifier_structure_m4_test.rb`・`verifier_helpers.rb`)と同じ手書きバイトコード**(`Luma::Bytecode::Program` を Ruby で組み、`Serializer.dump` で `.lbc` にする)。C0 の `dump` は検証しないので、不正なバイトコードも書き出せる。JSON の形の不正(B002〜B004)は、合格するプログラムの JSON を壊して作る。`test/diff_sh3_verify_inputs.rb`(合格12・構造31・流れ24・位置5・読込み30・JSON でない8・範囲外7。計117件)。期待する code は手で固定(C0 の出力をなぞらない)。

@@ -1,6 +1,6 @@
 # ADR 0097: C1 の `.lbc` 読込み(JSON の読込みと形の検査)(Issue #81、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち)。根拠: ADR 0015(`.lbc`)・0068(決定的な出力)・0075(JSON 整形器)・0091(json gem の版に依存しない)・0096、`lib/luma/bytecode/serializer/decoder.rb`・`fields.rb`・`tables.rb`、CLAUDE.md 第1節(言語本体は外部ライブラリを使わず、Ruby Marshal を使わない)。仕様(`docs/spec/`)は書き換えない。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: ADR 0015(`.lbc`)・0068(決定的な出力)・0075(JSON 整形器)・0091(json gem の版に依存しない)・0096、`lib/luma/bytecode/serializer/decoder.rb`・`fields.rb`・`tables.rb`、CLAUDE.md 第1節(言語本体は外部ライブラリを使わず、Ruby Marshal を使わない)。仕様(`docs/spec/`)は書き換えない。
 
 ## 決定
 1. **C1 に最小の JSON 読込み(`jread.lm`)を自前で書く**。C0 の `Serializer::Decoder` は標準ライブラリの `JSON.parse` を使うが、C1 には Ruby の json が無い(`Std::JSON` は範囲外)。`.lbc` を読んで検証するには、読込みが要る。文法は RFC 8259。最大の入れ子16(C0 の `MAX_NESTING`)で、17段目を拒否する。整数は任意精度。**浮動小数点数は `JvFloat`(元の文字列)として整数と区別する**(C0 の `Float` が `Integer` でないため B004 になる挙動を保つ)。書出し用の `Json`(`json.lm`)とは別の型 `Jv`(読込み)にした(書出しの型に `JFloat` を足すと、書出しの網羅的な `case` を全部直すため)。
