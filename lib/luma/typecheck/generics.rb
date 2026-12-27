@@ -8,7 +8,7 @@ module Luma
     module Generics
       # 1つの宣言の型パラメータの上限(T023)と、単相化で作る具体的な型の総数の上限(T022)。
       MAX_PARAMS = 4
-      MAX_INSTANCES = 32
+      MAX_INSTANCES = 128 # 32 から引上げ(ADR 0088 決定5。C1 自身が使うジェネリックな型の数が32を超えたため)
 
       # 雛形。variantsはVariantDeclの列(引数の型はTypeRefのまま。型パラメータの名前を含みうる)。
       Template = Struct.new(:name, :params, :variants, :span)

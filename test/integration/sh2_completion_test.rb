@@ -64,17 +64,20 @@ class SH2CompletionTest < Minitest::Test
     assert_match(/LUMA-P\d{3}/, err1)
   end
 
-  # 受け入れ条件2(既知の差、ADR 0085・0086): 型パラメータ境界 [T: Iface] は C0 が受理し、C1 は P002 で拒否する。
-  # 境界は #36・#37 の未決の構文で、C1 の Parser への移植は別作業。差が残ることをここで固定する(黙って一致扱いにしない)。
-  # C1 に境界を移植したら、この検査は落ちるので、status.md と ADR 0086 を更新して一致の検査へ置き換える。
-  def test_known_gap_bounded_type_params_c0_accepts_c1_rejects
-    text = "def f[T: Shape](x: T): Int\n  1\nend\n"
-    _o0, _e0, code0 = h_run(c0_runner, text)
-    _o1, err1, code1 = h_run(c1_runner, text)
-    assert_equal 0, code0
-    assert_equal 2, code1
-    assert_includes err1, "LUMA-P002"
-    assert_includes File.read(File.join(ROOT, "docs/selfhost/status.md"), encoding: Encoding::UTF_8), "[T: Iface]"
+  # 受け入れ条件2(ADR 0085・0086 決定3、Issue #83): 型パラメータ境界 [T: Iface] は、C0 も C1 も受理し、`ast`・`ast --json` が
+  # バイト一致する(既知の差は解消した)。診断(P008・P009)も一致する。入力ごとの全件比較は sh2_parser_bounds_test.rb。
+  def test_bounded_type_params_c0_and_c1_agree_no_known_gap
+    ok = "def f[T: Shape](x: T): Int\n  1\nend\n"
+    bad = "def f[T: A + B](x: T): Int\n  1\nend\n"
+    [[ok, 0], [bad, 2]].each do |text, expected_code|
+      [["ast"], ["ast", "--json"]].each do |mode|
+        r0 = h_run(c0_runner, text, mode)
+        r1 = h_run(c1_runner, text, mode)
+        assert_equal r0, r1, mode.join(" ")
+        assert_equal expected_code, r1.last
+      end
+    end
+    refute_includes File.read(File.join(ROOT, "docs/selfhost/status.md"), encoding: Encoding::UTF_8), "既知の差(C0 が受理し"
   end
 
   FEATURE_SCRIPT = <<~'RUBY'
@@ -110,11 +113,11 @@ class SH2CompletionTest < Minitest::Test
 
   private
 
-  def h_run(runner, text)
+  def h_run(runner, text, mode = ["ast"])
     Dir.mktmpdir do |dir|
       path = File.join(dir, "in.lm")
       File.binwrite(path, text)
-      out, err, code = runner.call(["ast"], path)
+      out, err, code = runner.call(mode, path)
       [out, err.gsub(path, "in.lm"), code]
     end
   end

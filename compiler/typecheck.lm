@@ -1,0 +1,598 @@
+# TypeChecker(C0 の lib/luma/type_checker.rb・typecheck/{statements,expressions}.rb と、lib/luma/entry.rb の find_main に対応。
+# SH3、Issue #75、ADR 0088)。範囲は Int・Bool・Unit・Never(return で終わるブロックの内部型)。診断の code・Span・文言は C0 と同じにし、
+# 最初の診断で止める(Result の Err)。検査の順序も C0 と同じ: 関数の名前の検査(T005 の予約名)→ 全関数の署名(重複・未定義の型)→
+# 各関数の本体(定義順)→ main(T012)。式モードは式を1つ検査する。型付きの木は作らない: この範囲では型がコード生成の結果を変えない
+# (C0 の Compiler は、Int・Bool・Unit の式の命令を型で選ばない)ので、検査済みの AST をそのまま codegen.lm が読む(ADR 0088)。
+#
+# 状態(構造体のフィールドは書き換えられない。ADR 0079)は、関数ごとに作る TcState の中の Map(変数の型)と、1要素の Array(いま
+# 通っている経路で代入済みの名前の集合 Flow)。Flow は不変の値で、分岐では値を取り出して置き直す(C0 の @flow・dup・join に当たる)。
+# Flow が FlowDead なのは、return の後(到達不能)。その間はどの変数も代入済みとして扱う。
+require "std/error"
+require "ast"
+require "span"
+require "diagnostic"
+require "ty"
+require "strutil"
+require "symbols"
+require "ast_access"
+
+enum Flow
+  FlowDead
+  FlowLive(Array[String])
+end
+
+struct TcState
+  syms: SymbolTable
+  vars: Map[String, Ty]
+  flow: Array[Flow]
+  ret: Option[Ty]
+end
+
+module Luma::TypeChecker
+  def diag(code: String, message: String, s: Span): Diagnostic
+    Luma::Diagnostic.make(code, message, Some(s))
+  end
+
+  def sp(n: Node): Span
+    Luma::Ast.span_of(n)
+  end
+
+  # --- Flow(代入済みの名前の集合) ---
+
+  def flow_get(st: TcState): Flow
+    st.flow[0]
+  end
+
+  def flow_set(st: TcState, f: Flow): Unit
+    st.flow.set(0, f)
+  end
+
+  # 到達不能の間は、どの名前も代入済み(C0 は `@flow && !@flow.include?`)。
+  def flow_has(f: Flow, name: String): Bool
+    case f
+    in FlowDead
+      true
+    in FlowLive(names)
+      Luma::Str.contains(names, name)
+    end
+  end
+
+  def flow_add(f: Flow, name: String): Flow
+    case f
+    in FlowDead
+      FlowDead
+    in FlowLive(names)
+      if Luma::Str.contains(names, name)
+        f
+      else
+        copy: Array[String] = []
+        i = 0
+        while i < names.len()
+          copy.push(names[i])
+          i = i + 1
+        end
+        copy.push(name)
+        FlowLive(copy)
+      end
+    end
+  end
+
+  # 2つの経路の合流。到達不能な側は無視し、両方が到達できるなら共通の名前だけ(C0 の join)。
+  def flow_join(a: Flow, b: Flow): Flow
+    case a
+    in FlowDead
+      b
+    in FlowLive(xs)
+      case b
+      in FlowDead
+        a
+      in FlowLive(ys)
+        common: Array[String] = []
+        i = 0
+        while i < xs.len()
+          if Luma::Str.contains(ys, xs[i])
+            common.push(xs[i])
+          end
+          i = i + 1
+        end
+        FlowLive(common)
+      end
+    end
+  end
+
+  def bind(st: TcState, name: String, t: Ty): Unit
+    st.vars.set(name, t)
+    flow_set(st, flow_add(flow_get(st), name))
+  end
+
+  def new_state(syms: SymbolTable, ret: Option[Ty]): TcState
+    vars = Map[String, Ty]()
+    names: Array[String] = []
+    cell: Array[Flow] = [FlowLive(names)]
+    TcState.new(syms: syms, vars: vars, flow: cell, ret: ret)
+  end
+
+  # --- プログラム全体 ---
+
+  # 構文が正しく、範囲内(subset.lm)で、修飾名の呼出しを含まない(resolver.lm)プログラムを検査する。
+  def check_program(program: Node): Result[Unit, Diagnostic]
+    items = Luma::AstAccess.items(program)
+    if Luma::AstAccess.all_defs(items)
+      syms = try(collect_signatures(items))
+      try(check_bodies(syms, items))
+      find_main(program, items)
+    else
+      st = new_state(Luma::Symbols.empty(), None)
+      try(check_expr(st, items[0]))
+      Ok(())
+    end
+  end
+
+  # コンストラクタ名の関数は T005(C0 の collect_declarations)。続けて、定義順に署名を集める(C0 の collect_signatures):
+  # 組込み関数・先に定義された関数・`Map` と同名なら T005、仮引数の型(順に)・戻り型の名前が未定義なら T002。
+  def collect_signatures(items: Array[Node]): Result[SymbolTable, Diagnostic]
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        if Luma::Symbols.is_constructor(d.name)
+          return Err(diag("LUMA-T005", "'#{d.name}' is a constructor name and cannot name a variable or function", d.span))
+        end
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    syms = Luma::Symbols.empty()
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        if Luma::Symbols.taken(syms, d.name)
+          return Err(diag("LUMA-T005", "function '#{d.name}' is already defined or is a built-in type name", d.span))
+        end
+        params = try(resolve_params(d.params))
+        ret = try(resolve_type(d.return_type))
+        Luma::Symbols.add(syms, FnSig.new(name: d.name, params: params, ret: ret))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(syms)
+  end
+
+  def resolve_params(params: Array[Node]): Result[Array[Ty], Diagnostic]
+    out: Array[Ty] = []
+    i = 0
+    while i < params.len()
+      case Luma::AstAccess.param_view(params[i])
+      in Some(p)
+        t = try(resolve_type(p.type))
+        out.push(t)
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  # 型注釈の名前。Int・Bool・Unit 以外(未定義の名前。範囲外の型は subset.lm が先に拒否する)は T002。
+  def resolve_type(node: Node): Result[Ty, Diagnostic]
+    case node
+    in NTypeRef(name, _, s)
+      case Luma::Ty.of_name(name)
+      in Some(t)
+        Ok(t)
+      in None
+        Err(diag("LUMA-T002", "undefined type '#{name}'", s))
+      end
+    else
+      Err(diag("C1-INTERNAL", "unexpected type annotation", sp(node)))
+    end
+  end
+
+  def check_bodies(syms: SymbolTable, items: Array[Node]): Result[Unit, Diagnostic]
+    i = 0
+    while i < items.len()
+      case Luma::AstAccess.def_view(items[i])
+      in Some(d)
+        try(check_def(syms, d))
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    Ok(())
+  end
+
+  def check_def(syms: SymbolTable, d: DefView): Result[Unit, Diagnostic]
+    sig = case Luma::Symbols.find(syms, d.name)
+    in Some(s)
+      s
+    in None
+      return Err(diag("C1-INTERNAL", "signature of '#{d.name}' is missing", d.span))
+    end
+    st = new_state(syms, Some(sig.ret))
+    i = 0
+    while i < d.params.len()
+      case Luma::AstAccess.param_view(d.params[i])
+      in Some(p)
+        if st.vars.has(p.name)
+          return Err(diag("LUMA-T005", "parameter '#{p.name}' is already declared", p.span))
+        end
+        if Luma::Symbols.is_constructor(p.name)
+          return Err(diag("LUMA-T005", "'#{p.name}' is a constructor name and cannot name a variable or function", p.span))
+        end
+        bind(st, p.name, sig.params[i])
+      in None
+        ()
+      end
+      i = i + 1
+    end
+    body = try(check_expr(st, d.body))
+    if Luma::Ty.compatible(body, sig.ret)
+      Ok(())
+    else
+      Err(diag("LUMA-T007", "function '#{d.name}' must return #{Luma::Ty.name(sig.ret)} on every path, but its body has type #{Luma::Ty.name(body)}", last_statement_span(d)))
+    end
+  end
+
+  # 本体の型の不一致を指す位置: 最後の文。文が無ければ def 全体。
+  def last_statement_span(d: DefView): Span
+    case d.body
+    in NBlock(statements, _)
+      if statements.len() > 0
+        sp(statements[statements.len() - 1])
+      else
+        d.span
+      end
+    else
+      d.span
+    end
+  end
+
+  # main の規則(C0 の Entry.find_main、T012): 無い・引数がある・戻り型が Int か Unit(か Result[Unit, Error])でない。
+  # 型パラメータを持つ main は subset.lm が先に範囲外にする。Result の戻り型も範囲外。
+  def find_main(program: Node, items: Array[Node]): Result[Unit, Diagnostic]
+    found: Option[DefView] = None
+    i = 0
+    while i < items.len()
+      case found
+      in None
+        found = Luma::AstAccess.def_view(items[i])
+        case found
+        in Some(d)
+          if Luma::Str.same(d.name, "main") == false
+            found = None
+          end
+        in None
+          ()
+        end
+      in Some(_)
+        ()
+      end
+      i = i + 1
+    end
+    case found
+    in None
+      Err(diag("LUMA-T012", "program has no 'def main: Int'", Luma::AstAccess.program_span(program)))
+    in Some(d)
+      if d.params.len() > 0
+        Err(diag("LUMA-T012", "'main' must take no parameters", d.span))
+      else
+        check_main_return(d.return_type)
+      end
+    end
+  end
+
+  def check_main_return(node: Node): Result[Unit, Diagnostic]
+    case node
+    in NTypeRef(name, _, s)
+      if Luma::Str.same(name, "Int") || Luma::Str.same(name, "Unit")
+        Ok(())
+      else
+        Err(diag("LUMA-T012", "'main' must return Int, Unit or Result[Unit, Error], got #{name}", s))
+      end
+    else
+      Err(diag("C1-INTERNAL", "unexpected main return type", sp(node)))
+    end
+  end
+
+  # --- 式・文 ---
+
+  def expect(actual: Ty, expected: Ty, what: String, s: Span): Result[Ty, Diagnostic]
+    if Luma::Ty.compatible(actual, expected)
+      Ok(actual)
+    else
+      Err(diag("LUMA-T001", "#{what} must be #{Luma::Ty.name(expected)}, got #{Luma::Ty.name(actual)}", s))
+    end
+  end
+
+  def check_expr(st: TcState, node: Node): Result[Ty, Diagnostic]
+    case node
+    in NInt(_, _)
+      Ok(TyInt)
+    in NBool(_, _)
+      Ok(TyBool)
+    in NUnit(_)
+      Ok(TyUnit)
+    in NVar(name, s)
+      check_var(st, name, s)
+    in NUnary(_, operand, _)
+      t = try(check_expr(st, operand))
+      try(expect(t, TyInt, "operand of unary operator", sp(operand)))
+      Ok(TyInt)
+    in NBinary(op, l, r, _)
+      check_binary(st, op, l, r)
+    in NCall(name, _, args, _, s)
+      check_call(st, name, args, s)
+    in NAssign(name, value, s)
+      check_assign(st, name, value, s)
+    in NDeclare(name, annotation, value, s)
+      check_declare(st, name, annotation, value, s)
+    in NIf(condition, then_branch, else_branch, s)
+      check_if(st, condition, then_branch, else_branch, s)
+    in NWhile(condition, body, _)
+      check_while(st, condition, body)
+    in NReturn(value, s)
+      check_return(st, value, s)
+    in NBlock(statements, _)
+      check_block(st, statements)
+    else
+      Err(diag("C1-INTERNAL", "unexpected node (outside of the supported subset)", sp(node)))
+    end
+  end
+
+  def check_var(st: TcState, name: String, s: Span): Result[Ty, Diagnostic]
+    case st.vars.get(name)
+    in None
+      Err(diag("LUMA-T002", "undefined variable '#{name}'", s))
+    in Some(t)
+      if flow_has(flow_get(st), name)
+        Ok(t)
+      else
+        Err(diag("LUMA-T003", "variable '#{name}' is not assigned on every path before this read", s))
+      end
+    end
+  end
+
+  def is_logical(op: BinOp): Bool
+    case op
+    in OpAnd
+      true
+    in OpOr
+      true
+    else
+      false
+    end
+  end
+
+  def is_equality(op: BinOp): Bool
+    case op
+    in OpEq
+      true
+    in OpNe
+      true
+    else
+      false
+    end
+  end
+
+  def is_ordering(op: BinOp): Bool
+    case op
+    in OpLt
+      true
+    in OpLe
+      true
+    in OpGt
+      true
+    in OpGe
+      true
+    else
+      false
+    end
+  end
+
+  def check_binary(st: TcState, op: BinOp, l: Node, r: Node): Result[Ty, Diagnostic]
+    if is_logical(op)
+      check_logical(st, l, r)
+    elsif is_equality(op)
+      check_equality(st, l, r)
+    else
+      lt = try(check_expr(st, l))
+      try(expect(lt, TyInt, "left operand", sp(l)))
+      rt = try(check_expr(st, r))
+      try(expect(rt, TyInt, "right operand", sp(r)))
+      if is_ordering(op)
+        Ok(TyBool)
+      else
+        Ok(TyInt)
+      end
+    end
+  end
+
+  # 右辺は条件つきで評価される(短絡)ので、右辺の中の代入は、後ろへ持ち越さない(左辺の後の Flow に戻す)。
+  def check_logical(st: TcState, l: Node, r: Node): Result[Ty, Diagnostic]
+    lt = try(check_expr(st, l))
+    try(expect(lt, TyBool, "left operand", sp(l)))
+    after_left = flow_get(st)
+    rt = try(check_expr(st, r))
+    try(expect(rt, TyBool, "right operand", sp(r)))
+    flow_set(st, after_left)
+    Ok(TyBool)
+  end
+
+  # 両辺を先に検査してから、左辺は Int か Bool、右辺は左辺と同じ型であることを見る(C0 の check_equality)。
+  def check_equality(st: TcState, l: Node, r: Node): Result[Ty, Diagnostic]
+    lt = try(check_expr(st, l))
+    rt = try(check_expr(st, r))
+    case lt
+    in TyInt
+      ()
+    in TyBool
+      ()
+    else
+      try(expect(lt, TyInt, "operand of ==/!=", sp(l)))
+      ()
+    end
+    try(expect(rt, lt, "right operand", sp(r)))
+    Ok(TyBool)
+  end
+
+  def check_call(st: TcState, name: String, args: Array[Node], s: Span): Result[Ty, Diagnostic]
+    sig = case Luma::Symbols.find(st.syms, name)
+    in Some(x)
+      x
+    in None
+      return Err(diag("LUMA-T002", "undefined function '#{name}'", s))
+    end
+    if args.len() != sig.params.len()
+      return Err(diag("LUMA-T009", "function '#{name}' takes #{sig.params.len()} argument(s), got #{args.len()}", s))
+    end
+    i = 0
+    while i < args.len()
+      t = try(check_expr(st, args[i]))
+      try(expect(t, sig.params[i], "argument", sp(args[i])))
+      i = i + 1
+    end
+    Ok(sig.ret)
+  end
+
+  def reject_constructor(name: String, s: Span): Result[Unit, Diagnostic]
+    if Luma::Symbols.is_constructor(name)
+      Err(diag("LUMA-T005", "'#{name}' is a constructor name and cannot name a variable or function", s))
+    else
+      Ok(())
+    end
+  end
+
+  # 右辺の型が Never(return で終わる)なら Unit として束縛する。既に別の型で束縛されていれば T004。
+  def check_assign(st: TcState, name: String, value: Node, s: Span): Result[Ty, Diagnostic]
+    try(reject_constructor(name, s))
+    vt = try(check_expr(st, value))
+    t = case vt
+    in TyNever
+      TyUnit
+    else
+      vt
+    end
+    case st.vars.get(name)
+    in Some(known)
+      if Luma::Ty.same(known, t) == false
+        return Err(diag("LUMA-T004", "cannot assign #{Luma::Ty.name(t)} to '#{name}' of type #{Luma::Ty.name(known)}", s))
+      end
+    in None
+      ()
+    end
+    bind(st, name, t)
+    Ok(TyUnit)
+  end
+
+  def check_declare(st: TcState, name: String, annotation: Node, value: Node, s: Span): Result[Ty, Diagnostic]
+    try(reject_constructor(name, s))
+    declared = try(resolve_type(annotation))
+    if st.vars.has(name)
+      return Err(diag("LUMA-T005", "'#{name}' is already declared in this scope", s))
+    end
+    vt = try(check_expr(st, value))
+    try(expect(vt, declared, "initial value of '#{name}'", sp(value)))
+    bind(st, name, declared)
+    Ok(TyUnit)
+  end
+
+  # 条件は Bool(return で終わる Never も通る)。診断の位置は条件の式。
+  def check_condition(st: TcState, keyword: String, condition: Node): Result[Unit, Diagnostic]
+    t = try(check_expr(st, condition))
+    if Luma::Ty.compatible(t, TyBool)
+      Ok(())
+    else
+      Err(diag("LUMA-T006", "'#{keyword}' condition must be Bool, got #{Luma::Ty.name(t)}", sp(condition)))
+    end
+  end
+
+  def check_if(st: TcState, condition: Node, then_branch: Node, else_branch: Option[Node], s: Span): Result[Ty, Diagnostic]
+    try(check_condition(st, "if", condition))
+    entry = flow_get(st)
+    then_ty = try(check_expr(st, then_branch))
+    then_flow = flow_get(st)
+    else_ty: Option[Ty] = None
+    else_flow = entry
+    case else_branch
+    in Some(e)
+      flow_set(st, entry)
+      et = try(check_expr(st, e))
+      else_ty = Some(et)
+      else_flow = flow_get(st)
+    in None
+      ()
+    end
+    flow_set(st, flow_join(then_flow, else_flow))
+    if_type(then_ty, else_ty, s)
+  end
+
+  def if_type(then_ty: Ty, else_ty: Option[Ty], s: Span): Result[Ty, Diagnostic]
+    case else_ty
+    in None
+      if Luma::Ty.compatible(then_ty, TyUnit)
+        Ok(TyUnit)
+      else
+        Err(diag("LUMA-T008", "'if' without 'else' must have a Unit body, got #{Luma::Ty.name(then_ty)}", s))
+      end
+    in Some(et)
+      case then_ty
+      in TyNever
+        Ok(et)
+      else
+        if Luma::Ty.compatible(et, then_ty)
+          Ok(then_ty)
+        else
+          Err(diag("LUMA-T008", "'if' branches have different types: #{Luma::Ty.name(then_ty)} and #{Luma::Ty.name(et)}", s))
+        end
+      end
+    end
+  end
+
+  # 本体は一度も実行されないことがあるので、本体の中の代入は後ろへ持ち越さない(条件の後の Flow に戻す)。
+  def check_while(st: TcState, condition: Node, body: Node): Result[Ty, Diagnostic]
+    try(check_condition(st, "while", condition))
+    entry = flow_get(st)
+    try(check_expr(st, body))
+    flow_set(st, entry)
+    Ok(TyUnit)
+  end
+
+  def check_return(st: TcState, value: Option[Node], s: Span): Result[Ty, Diagnostic]
+    case st.ret
+    in None
+      Err(diag("LUMA-T007", "'return' outside of a function", s))
+    in Some(rt)
+      actual = TyUnit
+      place = s
+      case value
+      in Some(v)
+        actual = try(check_expr(st, v))
+        place = sp(v)
+      in None
+        ()
+      end
+      if Luma::Ty.compatible(actual, rt) == false
+        return Err(diag("LUMA-T007", "return type mismatch: expected #{Luma::Ty.name(rt)}, got #{Luma::Ty.name(actual)}", place))
+      end
+      flow_set(st, FlowDead)
+      Ok(TyNever)
+    end
+  end
+
+  # 最後の文の型がブロックの型。空のブロックは Unit。
+  def check_block(st: TcState, statements: Array[Node]): Result[Ty, Diagnostic]
+    last = TyUnit
+    i = 0
+    while i < statements.len()
+      last = try(check_expr(st, statements[i]))
+      i = i + 1
+    end
+    Ok(last)
+  end
+end

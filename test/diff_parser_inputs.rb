@@ -265,16 +265,56 @@ module DiffParserInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
     "impl_inside_def" => "def f: Int\n  impl I for P\n  end\nend\n"
   }.freeze
 
+  # 境界つき型パラメータ(Issue #83、ADR 0080・0085)。C0 が受理する形と、P008・P009・P005・P002 の診断入力。
+  BOUNDS = {
+    "bound_single" => "def f[T: Shape](x: T): Int\n  1\nend\n",
+    "bound_two" => "def copy[R: Reader, W: Writer](r: R, w: W): Int\n  1\nend\n",
+    "bound_unbounded_first" => "def g[U, T: Shape](x: T, y: U): Int\n  1\nend\n",
+    "bound_only_second" => "def g[U, V, T: Shape](x: T): Int\n  1\nend\n",
+    "bound_multiline" => "def f[\n  T: Shape\n](x: T): Int\n  1\nend\n",
+    "bound_no_params" => "def f[T: Shape]: Int\n  1\nend\n",
+    "bound_three" => "def f[A: X, B: Y, C: Z](a: A): Int\n  1\nend\n",
+    "bound_multibyte_span" => "def f[T: Shape](x: T): String\n  \"あ\"\nend\n",
+    "bound_plus" => "def f[T: A + B](x: T): Int\n  1\nend\n",
+    "bound_comma_second" => "def f[T: A, B](x: T): Int\n  1\nend\n",
+    "bound_unbounded_after_bound" => "def f[T: A, U, V: C](x: T): Int\n  1\nend\n",
+    "bound_unbounded_after_newline" => "def f[T: A,\n  U](x: T): Int\n  1\nend\n",
+    "bound_with_args" => "def f[T: Box[Int]](x: T): Int\n  1\nend\n",
+    "bound_function_type" => "def f[T: (Int) -> Int](x: T): Int\n  1\nend\n",
+    "bound_missing_name" => "def f[T: ](x: T): Int\n  1\nend\n",
+    "bound_missing_param" => "def f[: A](x: Int): Int\n  1\nend\n",
+    "bound_literal" => "def f[T: 1](x: T): Int\n  1\nend\n",
+    "bound_lowercase_param" => "def f[t: A](x: Int): Int\n  1\nend\n",
+    "bound_unclosed" => "def f[T: A(x: Int): Int\n  1\nend\n",
+    "bound_enum_rejected" => "enum E[T: X]\n  A\nend\n",
+    "bound_duplicate_name" => "def f[T: A, T: B](x: T): Int\n  1\nend\n",
+    "bound_comma_then_newline_bound" => "def f[T: A,\n  U: B](x: T): Int\n  1\nend\n",
+    "bound_comma_eof" => "def f[T: A,"
+  }.freeze
+
   # 前半の「範囲外」は、後半の実装(ADR 0084)で無くなった。C1 の Parser が「未対応」と明示する構文は、今は無い。
   # (差分テスト基盤の「範囲外」の仕組み自体は、将来の構文追加に備えて残す。)
   UNSUPPORTED = {}.freeze
 
   # 範囲内の全入力(前半・後半。名前は一意)。
-  SOURCES = FRONT_HALF.merge(BACK_HALF).freeze
+  SOURCES = FRONT_HALF.merge(BACK_HALF).merge(BOUNDS).freeze
 
   # 範囲内で、構文エラーとして C0 と同じ診断が出る入力の、手で決めた期待値(code と開始位置 行:列)。
   # 位置は ADR 0009 の規則(P001=読めない式のトークン、P003=余剰トークン等)と C0 の Parser のソースから読んだ値で、C0 の出力のコピーではない。
   EXPECTED_ERRORS = {
+    # 境界(ADR 0085): P008=複数の境界(`+` の位置、境界の後の境界なしの型パラメータの名前の位置)、P009=境界の型の先頭、
+    # P005=期待したトークンの位置、P002=enum は境界を受け付けず `]` を期待する位置(`:`)
+    "bound_plus" => ["LUMA-P008", "1:12"],
+    "bound_comma_second" => ["LUMA-P008", "1:13"],
+    "bound_unbounded_after_bound" => ["LUMA-P008", "1:13"],
+    "bound_unbounded_after_newline" => ["LUMA-P008", "2:3"],
+    "bound_with_args" => ["LUMA-P009", "1:10"],
+    "bound_function_type" => ["LUMA-P009", "1:10"],
+    "bound_missing_name" => ["LUMA-P005", "1:10"],
+    "bound_missing_param" => ["LUMA-P005", "1:7"],
+    "bound_literal" => ["LUMA-P005", "1:10"],
+    "bound_enum_rejected" => ["LUMA-P002", "1:9"],
+    "bound_comma_eof" => ["LUMA-P008", "1:12"],
     "empty" => ["LUMA-P001", "1:1"],
     "extra_after_expression" => ["LUMA-P003", "1:3"],
     "missing_operand" => ["LUMA-P001", "2:1"],
@@ -303,5 +343,8 @@ module DiffParserInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
   BACK_MUTATION = %w[struct_new_multiline enum_generic case_with_else_and_bindings case_empty_arm_bodies
                      case_underscore_pattern case_in_parens do_block_two_params do_block_on_call
                      qualified_nested_module_call qualified_space_before_colons module_lowercase_name
-                     require_interpolated impl_missing_for defer_without_do impl_def require_stmt].freeze
+                     require_interpolated impl_missing_for defer_without_do impl_def require_stmt
+                     bound_single bound_two bound_unbounded_first bound_plus bound_comma_second
+                     bound_unbounded_after_bound bound_with_args bound_missing_name bound_duplicate_name
+                     bound_comma_then_newline_bound].freeze
 end

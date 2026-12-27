@@ -1,0 +1,55 @@
+# 型(C0 の型の記号 :Int :Bool :Unit と、return で終わるブロックの内部型 :Never に対応。SH3、Issue #75、ADR 0088)。
+# この単位の範囲は Int・Bool・Unit だけ。文字列・配列・構造体・列挙型・関数型は、型の位置に現れたら範囲外として拒否する(subset.lm)。
+# 列挙型どうしは `==` で比べられないので、same・compatible で比べる。変種名はプログラム全体で1つの名前空間(T005)なので、Ty で始める。
+require "std/bytes"
+require "strutil"
+
+enum Ty
+  TyInt
+  TyBool
+  TyUnit
+  TyNever
+end
+
+module Luma::Ty
+  # 診断の文言・.lbc の型名に使う名前(C0 の Symbol の to_s)。
+  def name(t: Ty): String
+    case t
+    in TyInt
+      "Int"
+    in TyBool
+      "Bool"
+    in TyUnit
+      "Unit"
+    in TyNever
+      "Never"
+    end
+  end
+
+  def same(a: Ty, b: Ty): Bool
+    Luma::Str.same(name(a), name(b))
+  end
+
+  # C0 の `compatible?(actual, expected)`: Never(return で終わる)はどの型にも合う。
+  def compatible(actual: Ty, expected: Ty): Bool
+    case actual
+    in TyNever
+      true
+    else
+      same(actual, expected)
+    end
+  end
+
+  # 型注釈の名前(引数なし)から型へ。Int・Bool・Unit だけ。それ以外(未定義の名前を含む)は None。
+  def of_name(n: String): Option[Ty]
+    if Luma::Str.same(n, "Int")
+      Some(TyInt)
+    elsif Luma::Str.same(n, "Bool")
+      Some(TyBool)
+    elsif Luma::Str.same(n, "Unit")
+      Some(TyUnit)
+    else
+      None
+    end
+  end
+end

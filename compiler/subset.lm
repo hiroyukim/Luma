@@ -1,0 +1,201 @@
+# C1 の build の範囲の検査(SH3 の最初の縦スライス、Issue #75、ADR 0088)。範囲は Int・Bool・Unit、算術・比較・論理、ローカル変数、代入、
+# if/while、`def`(型注釈つき、再帰)、`main`。それ以外(文字列・配列・構造体・列挙型・module・require・interface・impl・case・try・defer・
+# do ブロック・ジェネリック関数・組込み関数・コンストラクタ・メソッド・フィールドなど)を最初に見つけた位置で返す。
+# 字句・構文エラーは Parser が先に C0 と同じ診断で報告する。この検査は、構文が正しい AST を、ソースの先頭から(関数なら仮引数の型・戻り型・
+# 本体の順に、各ノードは自分を先に、子を左から右に)見て、最初の範囲外を返す。範囲外を見つけたら、C1 は「未対応」と表示して非0で終わる
+# (成功を装うスタブにしない)。型の名前が未定義かどうか(T002)・関数が未定義かどうかは、範囲内の検査(typecheck.lm)が見る。
+require "ast"
+require "span"
+require "symbols"
+require "ast_access"
+require "strutil"
+
+struct Unsup
+  span: Span
+  what: String
+end
+
+module Luma::Subset
+  # プログラム全体で最初の範囲外。無ければ None(C1 が build できる)。
+  def check(program: Node): Option[Unsup]
+    scan_all(Luma::AstAccess.items(program))
+  end
+
+  def hit(s: Span, what: String): Option[Unsup]
+    Some(Unsup.new(span: s, what: what))
+  end
+
+  def scan_all(nodes: Array[Node]): Option[Unsup]
+    found: Option[Unsup] = None
+    i = 0
+    while i < nodes.len()
+      case found
+      in None
+        found = scan(nodes[i])
+      in Some(_)
+        ()
+      end
+      i = i + 1
+    end
+    found
+  end
+
+  def scan_opt(n: Option[Node]): Option[Unsup]
+    case n
+    in Some(x)
+      scan(x)
+    in None
+      None
+    end
+  end
+
+  # 左から右の順に、最初の範囲外。
+  def scan_pair(a: Node, b: Node): Option[Unsup]
+    case scan(a)
+    in Some(u)
+      Some(u)
+    in None
+      scan(b)
+    end
+  end
+
+  def scan(n: Node): Option[Unsup]
+    if Luma::AstAccess.is_def(n)
+      return scan_def(n)
+    end
+    case n
+    in NInt(_, _)
+      None
+    in NBool(_, _)
+      None
+    in NUnit(_)
+      None
+    in NVar(name, s)
+      if Luma::Symbols.is_constructor(name)
+        hit(s, "コンストラクタ #{name}")
+      else
+        None
+      end
+    in NUnary(_, operand, _)
+      scan(operand)
+    in NBinary(_, l, r, _)
+      scan_pair(l, r)
+    in NCall(name, type_args, args, block, s)
+      scan_call(name, type_args, args, block, s)
+    in NBlock(statements, _)
+      scan_all(statements)
+    in NAssign(_, value, _)
+      scan(value)
+    in NDeclare(_, ty, value, _)
+      scan_pair(ty, value)
+    in NIf(condition, then_branch, else_branch, _)
+      case scan_pair(condition, then_branch)
+      in Some(u)
+        Some(u)
+      in None
+        scan_opt(else_branch)
+      end
+    in NWhile(condition, body, _)
+      scan_pair(condition, body)
+    in NReturn(value, _)
+      scan_opt(value)
+    in NParam(_, ty, _)
+      scan(ty)
+    in NTypeRef(name, args, s)
+      scan_type(name, args, s)
+    in NFuncType(_, _, s)
+      hit(s, "関数型")
+    else
+      hit(Luma::Ast.span_of(n), construct_name(n))
+    end
+  end
+
+  def scan_call(name: String, type_args: Array[Node], args: Array[Node], block: Option[Node], s: Span): Option[Unsup]
+    if type_args.len() > 0
+      hit(s, "型適用 #{name}[...]")
+    elsif Luma::Symbols.is_constructor(name)
+      hit(s, "コンストラクタ #{name}")
+    elsif Luma::Str.same(name, "Map")
+      hit(s, "組込み型 Map")
+    elsif Luma::Symbols.is_builtin(name)
+      hit(s, "組込み関数 #{name}")
+    else
+      case block
+      in Some(_)
+        hit(s, "do ブロック")
+      in None
+        scan_all(args)
+      end
+    end
+  end
+
+  def scan_def(n: Node): Option[Unsup]
+    case Luma::AstAccess.def_view(n)
+    in None
+      None
+    in Some(d)
+      if d.type_params.len() > 0
+        hit(d.span, "ジェネリック関数 #{d.name}")
+      else
+        case scan_all(d.params)
+        in Some(u)
+          Some(u)
+        in None
+          scan_pair(d.return_type, d.body)
+        end
+      end
+    end
+  end
+
+  # 型注釈。Int・Bool・Unit は範囲内。未定義の名前(引数なし)は型検査が T002 にする。型引数を持つもの・String など組込みの型は範囲外。
+  def scan_type(name: String, args: Array[Node], s: Span): Option[Unsup]
+    if args.len() > 0
+      hit(s, "#{name} 型(型引数つき)")
+    elsif Luma::Str.contains(["String", "Bytes", "Array", "Map", "Option", "Result"], name)
+      hit(s, "#{name} 型")
+    else
+      None
+    end
+  end
+
+  def construct_name(n: Node): String
+    case n
+    in NStr(_, _)
+      "文字列リテラル"
+    in NInterp(_, _)
+      "文字列補間"
+    in NArrayLit(_, _)
+      "配列リテラル"
+    in NIndex(_, _, _)
+      "添字"
+    in NMethodCall(_, name, _, _, _)
+      "メソッド呼出し #{name}"
+    in NFieldGet(_, name, _)
+      "フィールド参照 #{name}"
+    in NTry(_, _)
+      "try"
+    in NStructDef(name, _, _)
+      "struct #{name}"
+    in NStructNew(name, _, _)
+      "構造体の生成 #{name}"
+    in NEnumDef(name, _, _, _)
+      "enum #{name}"
+    in NCase(_, _, _)
+      "case"
+    in NDefer(_, _)
+      "defer"
+    in NDoBlock(_, _, _)
+      "do ブロック"
+    in NModuleDef(name, _, _)
+      "module #{name}"
+    in NRequire(_, _, _)
+      "require"
+    in NInterfaceDef(name, _, _)
+      "interface #{name}"
+    in NImplDef(name, _, _, _, _)
+      "impl #{name}"
+    else
+      "この単位の範囲外の構文"
+    end
+  end
+end

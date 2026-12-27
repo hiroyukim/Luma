@@ -1,0 +1,45 @@
+# 文字列の小さな部品(SH3、Issue #75)。Luma の `==` は Int と Bool だけなので、文字列の比較はバイト列で行う。
+require "std/bytes"
+
+module Luma::Str
+  def same(a: String, b: String): Bool
+    Std::Bytes.equals(to_bytes(a), to_bytes(b))
+  end
+
+  # 最後の `/` より後ろ(C0 の `File.basename`)。`/` が無ければ全体。
+  def basename(path: String): String
+    b = to_bytes(path)
+    n = byte_length(b)
+    start = 0
+    i = 0
+    while i < n
+      if bytes_get(b, i) == 47
+        start = i + 1
+      end
+      i = i + 1
+    end
+    if start == 0
+      path
+    else
+      case string_from_utf8(bytes_slice(b, start, n - start))
+      in Some(s)
+        s
+      in None
+        path
+      end
+    end
+  end
+
+  # names に text が含まれるか。
+  def contains(names: Array[String], text: String): Bool
+    found = false
+    i = 0
+    while found == false && i < names.len()
+      if same(names[i], text)
+        found = true
+      end
+      i = i + 1
+    end
+    found
+  end
+end

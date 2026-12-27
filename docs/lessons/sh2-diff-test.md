@@ -42,5 +42,5 @@ bundle exec rake diff:mutate                                # 変異テスト
 `test/diff_harness.rb`(`DiffHarness.compare`・`parallel_map`、`Corpus`、`Mutation`、`Runners`、`C1Build`)、`test/diff_lexer_inputs.rb`・`test/diff_lexer_mutations.rb`、`test/diff_main.rb`、`Rakefile`。ハーネス自身のテストは `test/unit/diff_harness_test.rb`(偽のコマンド出力)。
 
 ## 制約と次に進める点
-- Lexer(Issue #65)・Parser(Issue #66 の前半・後半)は全入力で一致し(範囲外は0)、変異は全件(Lexer 12件、Parser 35件)検出される。C0 にだけある構文(#73 の型パラメータ境界など)が増えたら、`Corpus::OUT_OF_SCOPE` にその字句のパターンを足して「範囲外」と数えられる。
+- Lexer(Issue #65)・Parser(Issue #66 の前半・後半)は全入力で一致し(範囲外は0)、変異は全件(Lexer 12件、Parser 44件)検出される。C0 にだけある構文(#73 の型パラメータ境界など)が増えたら、`Corpus::OUT_OF_SCOPE` にその字句のパターンを足して「範囲外」と数えられる。
 - `build`・`run` の比較、固定点(C2==C3)の検査、CIへの追加は、SH3の範囲。

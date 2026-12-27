@@ -83,7 +83,7 @@ ruby --disable-gems -Ilib -Itest test/diff_main.rb short                        
 | `xs.each do |x\n  1\nend` | `in.lm:1:14: error[LUMA-P005]: expected '|' to close the block parameters but found newline "\n"` |
 
 ## 実装の制約と、次に発展させる点
-- C0 の文法は全部読める(範囲外の構文は無い)。ただし**型パラメータ境界 `[T: Iface]`(#73)は C1 未対応**: C0 が受理するようになると、C1 は P002 で拒否し、差分テストは不一致になる(別 Issue で移植する)。
+- C0 の文法は全部読める(範囲外の構文は無い)。型パラメータ境界 `[T: Iface]`(#73、ADR 0085)も読める(Issue #83、ADR 0089)。`NDef` の `bounds`(`Array[Option[Node]]`、境界なしは `None`)は C0 の `Def#bounds` に対応し、`ast` は `Def(f, T: Shape, ...)`、`--json` は境界があるときだけ `bounds: {"T": "Shape"}`、子は境界の型参照・引数・戻り型・本体の順。P008(複数の境界。`T: A, B` は境界の後の境界なしの型パラメータとして拒否)・P009(境界が型引数つき・関数型)・`enum E[T: X]` の P002 も C0 と同じ。例: `def f[T: Shape](x: T): Int`。実行: `ruby -Ilib bin/luma exec c1.lbc -- ast FILE --json`(C1 のビルドは `rake diff` 系と同じ)。意図的な失敗例: `def f[T: A + B]` は `LUMA-P008`。制約: C1 の型検査・単相化は境界を知らない(SH3)。
 - 括弧の入れ子は約81段、`if` 65段、`case` 61段、`do` ブロック 54段まで(VM の呼出し深さ 1000。実測)。C0 との差は、`LUMA-R002` として見える。
 - 構造体の `with`(ADR 0079)は構文が未決で、未実装。
 - 差分テストは全入力(`examples/` 全件を含む)で一致し、範囲外は0。変異テスト(`rake diff:mutate`、前半17件・後半18件)で、検査が働くことを確かめた。
