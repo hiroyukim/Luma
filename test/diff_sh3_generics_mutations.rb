@@ -304,8 +304,8 @@ module DiffSh3GenericsMutations # rubocop:disable Metrics/ModuleLength -- 行数
       inputs: %w[t046_qualified_call_inside_an_impl_method] },
     { name: "resolver-skips-generic-function-bodies", file: "resolver.lm",
       from: "      body = try(rewrite(ctx, d.body))\n      if in_module",
-      to: "      body = d.body\n      if d.type_params.len() == 0\n        body = try(rewrite(ctx, d.body))\n      end\n      " \
-          "if in_module",
+      to: "      body = d.body\n      if d.type_params.len() == 0\n" \
+          "        body = try(rewrite(ctx, d.body))\n      end\n      if in_module",
       inputs: %w[t046_qualified_call_inside_a_generic_function] }
   ].freeze
 
