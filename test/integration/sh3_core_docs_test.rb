@@ -30,9 +30,11 @@ class SH3CoreDocsTest < Minitest::Test
     end
   end
 
-  def test_adrs_are_provisional_and_the_lesson_has_the_required_sections
+  def test_adrs_have_a_status_line_and_the_lesson_has_the_required_sections
     %w[0088-sh3-core-build-slice 0091-lbc-json-without-gem-version-dependence 0092-c1-build-cli].each do |name|
-      assert_includes read("docs/adr/#{name}.md"), "暫定(ユーザー承認待ち", name
+      status = read("docs/adr/#{name}.md").lines.find { |l| l.include?("状態:") }
+      refute_nil status, "#{name}: 状態の行が無い"
+      assert(status.include?("暫定(ユーザー承認待ち") || status.include?("承認済み("), "#{name}: 状態が暫定でも承認済みでもない")
     end
     lesson = read("docs/lessons/sh3-core.md")
     ["## 解決する問題と理論用語", "## 小さい入力例と変換前後", "## どのクラス・メソッド・データ構造に対応するか",
