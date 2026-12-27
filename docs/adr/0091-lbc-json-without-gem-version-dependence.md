@@ -1,6 +1,6 @@
 # ADR 0091: `.lbc` の JSON 書出しを、json gem の版に依存させない(Issue #75、暫定)
 
-日付: 2026-12-27 / 状態: **暫定(ユーザー承認待ち。後から覆せる)**。根拠: `docs/spec/self_hosting.md` 3節(5. ホストが変わっても同じバイト列)、ADR 0068(決定的な出力)、ADR 0078 決定1(`ast --json` の空の配列・オブジェクトの書式)、Issue #75(C1 の `.lbc` を C0 とバイト一致させる)。仕様(`docs/spec/`)は書き換えない。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: `docs/spec/self_hosting.md` 3節(5. ホストが変わっても同じバイト列)、ADR 0068(決定的な出力)、ADR 0078 決定1(`ast --json` の空の配列・オブジェクトの書式)、Issue #75(C1 の `.lbc` を C0 とバイト一致させる)。仕様(`docs/spec/`)は書き換えない。
 
 ## 背景(確認した事実)
 - C0 の `Bytecode::Serializer.dump` は `JSON.pretty_generate` を使っていた。空の配列の書式が json gem の版で違う: `--disable-gems`(Ruby 3.2.3 に同梱の json 2.6.3)は `"structs": [\n\n  ]`、`bundle exec`(json 3.3.2)は `"structs": []`。同じ入力から、実行の仕方で別のバイト列になり、spec 3節の5(ホストが変わっても同じバイト列)を満たさない。`ast --json`・`tokens --json` は ADR 0078 で自前整形 `Luma::JsonWriter` に替え済み(空は `[]`・`{}`)。

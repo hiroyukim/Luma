@@ -1,6 +1,6 @@
 # ADR 0089: C1(Luma製 Parser)の境界つき型パラメータ `[T: Iface]` の移植(Issue #83、暫定)
 
-日付: 2026-12-27 / 状態: 暫定(ユーザー承認待ち。後から覆せる)。根拠: ADR 0080・0085・0086 決定3、`docs/spec/self_hosting.md` 7節(SH2)、Issue #83。仕様(`docs/spec/`)は書き換えない。**C1 の Parser・AST・`ast` だけ。C1 の型検査・単相化の境界は SH3(#79)で、触れない。**
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: ADR 0080・0085・0086 決定3、`docs/spec/self_hosting.md` 7節(SH2)、Issue #83。仕様(`docs/spec/`)は書き換えない。**C1 の Parser・AST・`ast` だけ。C1 の型検査・単相化の境界は SH3(#79)で、触れない。**
 
 ## 決めたこと(ADR 0085 にない、C1 の実装上の判断)
 1. **AST の形**: `NDef` を `NDef(名前, 型パラメータ名, 境界, 引数, 戻り型, 本体, Span)` にした。`境界` は `Array[Option[Node]]`(型パラメータ名と同じ長さ。境界なしは `None`、ありは `NTypeRef`)で、C0 の `Def#bounds`(`nil` / `TypeRef`)と同じ形。名前の列は変えない。

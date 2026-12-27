@@ -1,6 +1,6 @@
 # ADR 0092: C1 の `build` の入口(引数・終了コード・書出しの失敗の文言)(Issue #75、暫定)
 
-日付: 2026-12-27 / 状態: **暫定(ユーザー承認待ち。後から覆せる)**。根拠: ADR 0015(`build`/`exec`)、ADR 0068・0072・0073(読込み失敗の文言)・0074(`host_exit`)、ADR 0088、`lib/luma/cli/lbc_commands.rb`(C0 の `run_build`)。仕様(`docs/spec/`)は書き換えない。
+日付: 2026-12-27 / 状態: 承認済み(2026-12-27、luma-cycleが自動承認。ユーザー委任)。根拠: ADR 0015(`build`/`exec`)、ADR 0068・0072・0073(読込み失敗の文言)・0074(`host_exit`)、ADR 0088、`lib/luma/cli/lbc_commands.rb`(C0 の `run_build`)。仕様(`docs/spec/`)は書き換えない。
 
 ## 決定
 1. **引数は C0 と同じ規則**(C0 の `take_option("-o")`・`with_source` の順): 最初の `-o` とその次の値を取り除く(値が無ければ使い方のエラー `luma: build needs -o <program.lbc>` + USAGE、終了コード2)。残りから `--json` をすべて取り除く(`build` では意味を持たず、無視する)。残りがちょうど1つでなければ `luma: expected exactly one source path` + USAGE(2)。順序に依存する(`-o` の検査が先)。
