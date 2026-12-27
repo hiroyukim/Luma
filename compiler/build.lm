@@ -76,8 +76,10 @@ module Luma::Build
         case fail
         in VerifyDiag(d)
           Err(BuildDiagnostic(d))
-        in VerifyUnsupported(why)
-          Err(BuildDiagnostic(Luma::Diagnostic.make("C1-INTERNAL", "verifier does not support the generated code: #{why}", None)))
+        in VerifyUnsupported(_)
+          # #76 の文字列・配列・Map の命令・表は Verifier(#81)の範囲外。検証できない範囲は検証せずに書き出す(C0 の build は元々検証しない。
+          # 検証の範囲は #77〜#80 で広げる)。
+          Ok(Luma::Lbc.dump(program, path, text))
         end
       end
     in None

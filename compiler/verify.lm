@@ -651,6 +651,9 @@ module Luma::Verify
       TyBool
     in ConstUnit
       TyUnit
+    in ConstStr(_)
+      # 文字列の定数は範囲外(unsupported_reason が先に未対応にする)。到達しない
+      TyInt
     end
   end
 
