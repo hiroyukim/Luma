@@ -1,0 +1,84 @@
+# 検証の対象のバイトコード(C0 の Bytecode::Program に対応。SH3、Issue #81、ADR 0096)。
+# `.lbc` を読んだ結果(lbc_read.lm)と、C1 自身の BcProgram(bytecode.lm。build が書き出す前に検証する)の両方を、この形にして
+# verify.lm が検証する。コード生成が出す BcProgram は検証の前提を満たす形(型は Int・Bool・Unit、オペランドは決まった形)だが、
+# `.lbc` は何でも書ける(未知の opcode・オペランドの形・型名)ので、opcode は文字列、オペランドは整数のリストまで持てる形にする。
+# 型は名前の文字列で持つ(C0 は Symbol)。範囲外の表・命令・型は「未対応」の理由として unsupported に溜める(成功を装わない)。
+require "span"
+require "bytecode"
+require "ty"
+
+# `null`・整数・整数2〜3個のリスト(C0 の Decoder#decode_operand が受け付ける形。意味の検査は Verifier)。
+enum VOperand
+  VoNone
+  VoInt(Int)
+  VoList(Array[Int])
+end
+
+struct VInstr
+  opcode: String
+  operand: VOperand
+  span: Option[Span]
+end
+
+struct VFn
+  name: String
+  params: Array[String]
+  return_type: String
+  locals: Int
+  entry: Int
+end
+
+struct VSource
+  path: String
+  text: String
+end
+
+struct VProg
+  instrs: Array[VInstr]
+  consts: Array[Const]
+  fns: Array[VFn]
+  top_locals: Int
+  source: Option[VSource]
+  unsupported: Array[String]
+end
+
+module Luma::Vprog
+  # C1 の BcProgram を検証の形へ。型の名前・オペランドの形・Span を写すだけ(検証の前提を作るのではない)。
+  def of_bc(p: BcProgram, path: String, text: String): VProg
+    instrs: Array[VInstr] = []
+    i = 0
+    while i < p.instrs.len()
+      ins = p.instrs[i]
+      instrs.push(VInstr.new(opcode: ins.opcode, operand: operand_of(ins.operand), span: Some(ins.span)))
+      i = i + 1
+    end
+    fns: Array[VFn] = []
+    i = 0
+    while i < p.fns.len()
+      f = p.fns[i]
+      names: Array[String] = []
+      k = 0
+      while k < f.params.len()
+        names.push(Luma::Ty.name(f.params[k]))
+        k = k + 1
+      end
+      fns.push(VFn.new(name: f.name, params: names, return_type: Luma::Ty.name(f.return_type), locals: f.locals, entry: f.entry))
+      i = i + 1
+    end
+    none: Array[String] = []
+    VProg.new(instrs: instrs, consts: p.consts, fns: fns, top_locals: p.top_locals,
+              source: Some(VSource.new(path: path, text: text)), unsupported: none)
+  end
+
+  def operand_of(o: Operand): VOperand
+    case o
+    in OperNone
+      VoNone
+    in OperInt(n)
+      VoInt(n)
+    in OperPair(a, b)
+      pair: Array[Int] = [a, b]
+      VoList(pair)
+    end
+  end
+end

@@ -1,0 +1,360 @@
+# コンパイラ内部用の最小JSON読込み(C0 の Bytecode::Serializer::Decoder が使う標準ライブラリの `JSON.parse` に対応。SH3、Issue #81、ADR 0096)。
+# 汎用の Std::JSON(M12)ではない。`.lbc` を読んで Verifier に渡すためだけに使う。書出し(json.lm)とは別の型 `Jv` で持つ
+# (JSON の浮動小数点数 `1.5` を、C0 と同じく「整数でない値」として区別するため)。
+# 受理する文法は RFC 8259(Ruby の json 2.6.3 / 3.3.2 が共通で受理するもの)。最大の入れ子は16(C0 の `MAX_NESTING`)で、17段目で拒否する。
+# 制約(C0 と違う点。status.md に記録): (1) Ruby の json が読み飛ばす `/* */`・`//` のコメントは拒否する。(2) 対のない
+# サロゲート(`\ud800` 単独)は拒否する。(3) エラーの文言は C1 独自(C0 は Ruby の json のメッセージで、版で変わる)。
+# 入力は有効な UTF-8 であること(呼出し側が先に検査する)。キーの重複は、最後のものが勝つ(Ruby の Hash と同じ)。
+# 状態はフィールドに書かず、(値, 次の位置)を返す。
+require "std/bytes"
+
+enum Jv
+  JvNull
+  JvBool(Bool)
+  JvInt(Int)
+  JvFloat(String)
+  JvStr(String)
+  JvArr(Array[Jv])
+  JvObj(Array[JvMember])
+end
+
+struct JvMember
+  key: String
+  value: Jv
+end
+
+struct JvStep
+  value: Jv
+  pos: Int
+end
+
+struct JvTextStep
+  text: String
+  pos: Int
+end
+
+module Luma::Jread
+  def max_nesting: Int
+    16
+  end
+
+  # 文書全体。前後の空白は許す。値の後ろに他の文字が残れば Err。
+  def parse(b: Bytes): Result[Jv, String]
+    n = byte_length(b)
+    start = skip_ws(b, n, 0)
+    step = try(parse_value(b, n, start, 0))
+    rest = skip_ws(b, n, step.pos)
+    if rest != n
+      Err("unexpected token at byte #{rest}")
+    else
+      Ok(step.value)
+    end
+  end
+
+  def skip_ws(b: Bytes, n: Int, pos: Int): Int
+    i = pos
+    while i < n && (bytes_get(b, i) == 32 || bytes_get(b, i) == 9 || bytes_get(b, i) == 10 || bytes_get(b, i) == 13)
+      i = i + 1
+    end
+    i
+  end
+
+  def parse_value(b: Bytes, n: Int, pos: Int, depth: Int): Result[JvStep, String]
+    if pos >= n
+      return Err("unexpected end of input")
+    end
+    c = bytes_get(b, pos)
+    if c == 123
+      parse_object(b, n, pos, depth + 1)
+    elsif c == 91
+      parse_array(b, n, pos, depth + 1)
+    elsif c == 34
+      s = try(parse_string(b, n, pos))
+      Ok(JvStep.new(value: JvStr(s.text), pos: s.pos))
+    elsif c == 45 || (c >= 48 && c <= 57)
+      parse_number(b, n, pos)
+    elsif literal_at(b, n, pos, "true")
+      Ok(JvStep.new(value: JvBool(true), pos: pos + 4))
+    elsif literal_at(b, n, pos, "false")
+      Ok(JvStep.new(value: JvBool(false), pos: pos + 5))
+    elsif literal_at(b, n, pos, "null")
+      Ok(JvStep.new(value: JvNull, pos: pos + 4))
+    else
+      Err("unexpected token at byte #{pos}")
+    end
+  end
+
+  def literal_at(b: Bytes, n: Int, pos: Int, word: String): Bool
+    Std::Bytes.match_at(b, pos, to_bytes(word))
+  end
+
+  def parse_array(b: Bytes, n: Int, pos: Int, depth: Int): Result[JvStep, String]
+    if depth > max_nesting()
+      return Err("nesting of #{depth} is too deep")
+    end
+    items: Array[Jv] = []
+    i = skip_ws(b, n, pos + 1)
+    if i < n && bytes_get(b, i) == 93
+      return Ok(JvStep.new(value: JvArr(items), pos: i + 1))
+    end
+    done = false
+    while done == false
+      step = try(parse_value(b, n, i, depth))
+      items.push(step.value)
+      i = skip_ws(b, n, step.pos)
+      if i >= n
+        return Err("unexpected end of input")
+      elsif bytes_get(b, i) == 44
+        i = skip_ws(b, n, i + 1)
+      elsif bytes_get(b, i) == 93
+        done = true
+      else
+        return Err("unexpected token at byte #{i}")
+      end
+    end
+    Ok(JvStep.new(value: JvArr(items), pos: i + 1))
+  end
+
+  def parse_object(b: Bytes, n: Int, pos: Int, depth: Int): Result[JvStep, String]
+    if depth > max_nesting()
+      return Err("nesting of #{depth} is too deep")
+    end
+    members: Array[JvMember] = []
+    i = skip_ws(b, n, pos + 1)
+    if i < n && bytes_get(b, i) == 125
+      return Ok(JvStep.new(value: JvObj(members), pos: i + 1))
+    end
+    done = false
+    while done == false
+      if i >= n || bytes_get(b, i) != 34
+        return Err("unexpected token at byte #{i}")
+      end
+      key = try(parse_string(b, n, i))
+      i = skip_ws(b, n, key.pos)
+      if i >= n || bytes_get(b, i) != 58
+        return Err("unexpected token at byte #{i}")
+      end
+      value = try(parse_value(b, n, skip_ws(b, n, i + 1), depth))
+      members.push(JvMember.new(key: key.text, value: value.value))
+      i = skip_ws(b, n, value.pos)
+      if i >= n
+        return Err("unexpected end of input")
+      elsif bytes_get(b, i) == 44
+        i = skip_ws(b, n, i + 1)
+      elsif bytes_get(b, i) == 125
+        done = true
+      else
+        return Err("unexpected token at byte #{i}")
+      end
+    end
+    Ok(JvStep.new(value: JvObj(members), pos: i + 1))
+  end
+
+  def is_digit(c: Int): Bool
+    c >= 48 && c <= 57
+  end
+
+  # `-`? (`0` | 1-9 数字*) の後に、小数部か指数部があれば浮動小数点数(値は持たず、元の文字列)。なければ任意精度の整数。
+  def parse_number(b: Bytes, n: Int, pos: Int): Result[JvStep, String]
+    i = pos
+    negative = false
+    if bytes_get(b, i) == 45
+      negative = true
+      i = i + 1
+    end
+    if i >= n || is_digit(bytes_get(b, i)) == false
+      return Err("unexpected token at byte #{pos}")
+    end
+    value = 0
+    if bytes_get(b, i) == 48
+      i = i + 1
+    else
+      while i < n && is_digit(bytes_get(b, i))
+        value = value * 10 + (bytes_get(b, i) - 48)
+        i = i + 1
+      end
+    end
+    is_float = false
+    if i < n && bytes_get(b, i) == 46
+      is_float = true
+      i = i + 1
+      if i >= n || is_digit(bytes_get(b, i)) == false
+        return Err("unexpected token at byte #{i}")
+      end
+      while i < n && is_digit(bytes_get(b, i))
+        i = i + 1
+      end
+    end
+    if i < n && (bytes_get(b, i) == 101 || bytes_get(b, i) == 69)
+      is_float = true
+      i = i + 1
+      if i < n && (bytes_get(b, i) == 43 || bytes_get(b, i) == 45)
+        i = i + 1
+      end
+      if i >= n || is_digit(bytes_get(b, i)) == false
+        return Err("unexpected token at byte #{i}")
+      end
+      while i < n && is_digit(bytes_get(b, i))
+        i = i + 1
+      end
+    end
+    if i < n && is_digit(bytes_get(b, i))
+      return Err("unexpected token at byte #{i}")
+    end
+    if is_float
+      case string_from_utf8(bytes_slice(b, pos, i - pos))
+      in Some(t)
+        Ok(JvStep.new(value: JvFloat(t), pos: i))
+      in None
+        Err("unexpected token at byte #{pos}")
+      end
+    elsif negative
+      Ok(JvStep.new(value: JvInt(0 - value), pos: i))
+    else
+      Ok(JvStep.new(value: JvInt(value), pos: i))
+    end
+  end
+
+  # pos は開きの `"`。閉じの `"` の次を返す。制御文字(U+0000..U+001F)は、エスケープなしでは置けない。
+  def parse_string(b: Bytes, n: Int, pos: Int): Result[JvTextStep, String]
+    out: Array[Int] = []
+    i = pos + 1
+    done = false
+    while done == false
+      if i >= n
+        return Err("unexpected end of input")
+      end
+      c = bytes_get(b, i)
+      if c == 34
+        done = true
+        i = i + 1
+      elsif c < 32
+        return Err("invalid control character in string at byte #{i}")
+      elsif c == 92
+        i = try(parse_escape(b, n, i, out))
+      else
+        out.push(c)
+        i = i + 1
+      end
+    end
+    case string_from_utf8(bytes_from_array(out))
+    in Some(t)
+      Ok(JvTextStep.new(text: t, pos: i))
+    in None
+      Err("invalid UTF-8 in string")
+    end
+  end
+
+  # `\` の位置 i から1つのエスケープを読み、out に UTF-8 のバイトを足し、次の位置を返す。未知のエスケープは、その文字そのもの(Ruby の json と同じ)。
+  def parse_escape(b: Bytes, n: Int, i: Int, out: Array[Int]): Result[Int, String]
+    if i + 1 >= n
+      return Err("unexpected end of input")
+    end
+    e = bytes_get(b, i + 1)
+    if e == 117
+      parse_unicode_escape(b, n, i, out)
+    else
+      if e == 98
+        out.push(8)
+      elsif e == 102
+        out.push(12)
+      elsif e == 110
+        out.push(10)
+      elsif e == 114
+        out.push(13)
+      elsif e == 116
+        out.push(9)
+      else
+        out.push(e)
+      end
+      Ok(i + 2)
+    end
+  end
+
+  def hex_value(c: Int): Int
+    if c >= 48 && c <= 57
+      c - 48
+    elsif c >= 97 && c <= 102
+      c - 87
+    elsif c >= 65 && c <= 70
+      c - 55
+    else
+      0 - 1
+    end
+  end
+
+  # `\uXXXX` の4桁。無効なら -1。
+  def hex4(b: Bytes, n: Int, pos: Int): Int
+    if pos + 4 > n
+      return 0 - 1
+    end
+    v = 0
+    k = 0
+    while k < 4
+      h = hex_value(bytes_get(b, pos + k))
+      if h < 0
+        return 0 - 1
+      end
+      v = v * 16 + h
+      k = k + 1
+    end
+    v
+  end
+
+  def parse_unicode_escape(b: Bytes, n: Int, i: Int, out: Array[Int]): Result[Int, String]
+    first = hex4(b, n, i + 2)
+    if first < 0
+      return Err("incomplete unicode escape at byte #{i}")
+    end
+    next_pos = i + 6
+    code = first
+    if first >= 55296 && first <= 56319
+      if next_pos + 1 < n && bytes_get(b, next_pos) == 92 && bytes_get(b, next_pos + 1) == 117
+        low = hex4(b, n, next_pos + 2)
+        if low >= 56320 && low <= 57343
+          code = 65536 + (first - 55296) * 1024 + (low - 56320)
+          next_pos = next_pos + 6
+        else
+          return Err("unpaired surrogate at byte #{i}")
+        end
+      else
+        return Err("unpaired surrogate at byte #{i}")
+      end
+    elsif first >= 56320 && first <= 57343
+      return Err("unpaired surrogate at byte #{i}")
+    end
+    push_utf8(out, code)
+    Ok(next_pos)
+  end
+
+  def push_utf8(out: Array[Int], code: Int): Unit
+    if code < 128
+      out.push(code)
+    elsif code < 2048
+      out.push(192 + code / 64)
+      out.push(128 + code % 64)
+    elsif code < 65536
+      out.push(224 + code / 4096)
+      out.push(128 + (code / 64) % 64)
+      out.push(128 + code % 64)
+    else
+      out.push(240 + code / 262144)
+      out.push(128 + (code / 4096) % 64)
+      out.push(128 + (code / 64) % 64)
+      out.push(128 + code % 64)
+    end
+  end
+
+  # キー key の値(キーが重複すれば最後)。無ければ None。
+  def get(members: Array[JvMember], key: String): Option[Jv]
+    found: Option[Jv] = None
+    i = 0
+    while i < members.len()
+      if Std::Bytes.equals(to_bytes(members[i].key), to_bytes(key))
+        found = Some(members[i].value)
+      end
+      i = i + 1
+    end
+    found
+  end
+end

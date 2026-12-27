@@ -11,6 +11,7 @@ Luma製コンパイラ(C1)のLumaソースを置く場所。入口は `compiler/
 | `token.lm`・`lexer.lm`・`inspect.lm`・`token_print.lm` | Lexer(Issue #65、ADR 0077)。`TokenType`(列挙型)・`Token`(構造体)、字句解析、Ruby の `inspect` と同じ表示、`tokens`・`tokens --json` の出力。教材は `docs/lessons/sh2-lexer.md` |
 | `ast.lm`・`parser.lm`・`ast_print.lm` | AST と Parser 前半(Issue #66、ADR 0083、暫定)。不変の列挙型 `Node`、再帰下降Parser(`Result` と `try`)、`ast`・`ast --json` の出力。範囲外: struct・enum・module・require・interface・impl・case・defer・do ブロック・`A::b`・`Name.new(...)`。教材は `docs/lessons/sh2-parser.md` |
 | `json.lm` | コンパイラ内部用の最小JSON整形器(`Luma::Json.pretty`。C0の `Luma::JsonWriter` とバイト一致、空は `[]`・`{}`。Issue #63・#72、ADR 0075・0078) |
+| `vprog.lm`・`verify_ops.lm`・`verify.lm`・`lbc_read.lm`・`jread.lm`・`rbinspect.lm` | Verifier(Issue #81、ADR 0096・0097、暫定)。検証の入力 `VProg`、命令の表、構造検査・流れ検査、`.lbc` の読込み(自前の JSON 読込み)、Ruby の `inspect` の表示。範囲は Int・Bool・Unit の命令だけ(範囲外は「未対応」)。`luma exec c1.lbc -- verify FILE.lbc` と、`build` の書出し前の検証。教材は `docs/lessons/sh3-verifier.md` |
 
 実行: `ruby -Ilib bin/luma run compiler/main.lm -- tokens examples/arithmetic.lm`(C0の `tokens` と同じ出力)、`... -- ast examples/arithmetic.lm [--json]`(C0の `ast` と同じ出力。範囲外の構文は未対応と表示して終了コード2)。
 Parser 後半(struct・enum・case・module 等)のLuma化は後続の Issue。段階の定義は `docs/spec/self_hosting.md` 7節、進み具合は `docs/selfhost/status.md`、教材は `docs/lessons/sh2-entry-source-diagnostic.md`。

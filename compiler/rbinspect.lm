@@ -1,0 +1,141 @@
+# Ruby の `inspect` と同じ表示(C0 の Verifier・Decoder の診断メッセージが、`#{value.inspect}` で値を埋め込むため。SH3、Issue #81、ADR 0096)。
+# 文字列は inspect.lm(Issue #65)。ここは、診断に現れる値(nil・整数・整数の配列・型名の Symbol・JSON の値)だけ。
+# Ruby 3.2 の表示(ハッシュは `{"a"=>1}`。3.4 以降は `{"a" => 1}` で違う)。浮動小数点数は、JSON に書かれた文字列をそのまま出す
+# (Ruby の `Float#inspect` と違いうる。診断に現れるのは、JSON の型名の位置に浮動小数点数が書かれた不正な .lbc のときだけ)。
+require "std/text"
+require "std/bytes"
+require "inspect"
+require "jread"
+require "vprog"
+
+module Luma::RbInspect
+  # 整数の配列(CALL・GET_FIELD などのオペランド)。`[1, 2]`。
+  def ints(xs: Array[Int]): String
+    text = "["
+    i = 0
+    while i < xs.len()
+      if i > 0
+        text = "#{text}, "
+      end
+      text = "#{text}#{xs[i]}"
+      i = i + 1
+    end
+    "#{text}]"
+  end
+
+  # オペランド(nil・整数・整数のリスト)。
+  def operand(o: VOperand): String
+    case o
+    in VoNone
+      "nil"
+    in VoInt(n)
+      "#{n}"
+    in VoList(xs)
+      ints(xs)
+    end
+  end
+
+  # 型名の Symbol。`:Int`、記号を含む名前(`Array[Int]` など)は `:"Array[Int]"`。型名は ASCII の英数字・`_`・`[`・`]`・`,` だけ(.lbc の読込みで保証)。
+  def symbol(name: String): String
+    b = to_bytes(name)
+    n = byte_length(b)
+    plain = true
+    i = 0
+    while i < n
+      c = bytes_get(b, i)
+      ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+      if ok == false
+        plain = false
+      end
+      i = i + 1
+    end
+    if plain
+      ":#{name}"
+    else
+      ":\"#{name}\""
+    end
+  end
+
+  # 型名の Symbol の配列(スタックの表示)。`[:Int, :Bool]`。
+  def symbols(names: Array[String]): String
+    text = "["
+    i = 0
+    while i < names.len()
+      if i > 0
+        text = "#{text}, "
+      end
+      text = "#{text}#{symbol(names[i])}"
+      i = i + 1
+    end
+    "#{text}]"
+  end
+
+  # JSON の値の inspect。
+  def jv(v: Jv): String
+    case v
+    in JvNull
+      "nil"
+    in JvBool(b)
+      if b
+        "true"
+      else
+        "false"
+      end
+    in JvInt(n)
+      "#{n}"
+    in JvFloat(t)
+      t
+    in JvStr(s)
+      Luma::Inspect.string(s)
+    in JvArr(items)
+      text = "["
+      i = 0
+      while i < items.len()
+        if i > 0
+          text = "#{text}, "
+        end
+        text = "#{text}#{jv(items[i])}"
+        i = i + 1
+      end
+      "#{text}]"
+    in JvObj(members)
+      if members.len() == 0
+        "{}"
+      else
+        text = "{"
+        i = 0
+        while i < members.len()
+          if i > 0
+            text = "#{text}, "
+          end
+          text = "#{text}#{Luma::Inspect.string(members[i].key)}=>#{jv(members[i].value)}"
+          i = i + 1
+        end
+        "#{text}}"
+      end
+    end
+  end
+
+  # 先頭 limit 文字(Unicode スカラー値)。Ruby の `s[0, limit]`。
+  def first_chars(s: String, limit: Int): String
+    b = to_bytes(s)
+    n = byte_length(b)
+    pos = 0
+    count = 0
+    while pos < n && count < limit
+      case Std::Text.decode_scalar(b, pos)
+      in Some(d)
+        pos = pos + d.width
+      in None
+        pos = pos + 1
+      end
+      count = count + 1
+    end
+    case string_from_utf8(bytes_slice(b, 0, pos))
+    in Some(t)
+      t
+    in None
+      s
+    end
+  end
+end

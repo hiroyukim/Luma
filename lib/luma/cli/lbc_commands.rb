@@ -2,7 +2,7 @@
 
 module Luma
   class CLI
-    # build / exec / disasm(.lbc、ADR 0015)。CLIが使う。
+    # build / exec / disasm / verify(.lbc、ADR 0015・0096)。CLIが使う。
     module LbcCommands
       private
 
@@ -43,6 +43,15 @@ module Luma
       def run_disasm
         with_lbc do |program, source|
           @stdout.print(Bytecode::Disassembler.new.disassemble(program, source: source))
+          0
+        end
+      end
+
+      # luma verify program.lbc(ADR 0096)。読込みと Verifier だけを行い、実行しない。合格なら stdout に1行、不合格は exec と同じ診断。
+      def run_verify
+        with_lbc do |program, _source|
+          @stdout.puts("ok: verified #{program.instructions.length} instructions, " \
+                       "#{program.functions.length} functions")
           0
         end
       end

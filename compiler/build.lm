@@ -1,7 +1,8 @@
 # build の工程(C0 の cli/lbc_commands.rb の run_build と cli/compilation.rb の compile_source に対応。SH3、Issue #75、ADR 0088)。
 # 順序は C0 と同じ: 字句(Lexer)→ 構文(Parser)→ [C1 だけ: 範囲の検査 subset.lm]→ 名前(resolver.lm)→ 型検査(typecheck.lm、main の
 # 検査を含む)→ コード生成(codegen.lm)→ `.lbc` の文字列(lbc.lm)。Verifier は通さない(生成したバイトコードは C0 の `exec` が読込み時に
-# 検証する。Verifier の移植は SH3 の別の単位)。ファイルの読み書き・引数の処理は cli.lm。最初の診断で止め、`.lbc` は作らない。
+# 検証する)。**Issue #81(ADR 0096)から、`.lbc` の文字列を作る前に、C1 の Verifier(verify.lm)で同じ検証をする**(通らなければ診断を
+# 返し、`.lbc` は作らない。C0 の `build` は検証せず、`exec`・`verify` が読込み時に検証する)。ファイルの読み書き・引数の処理は cli.lm。最初の診断で止め、`.lbc` は作らない。
 # 結果は、成功なら `.lbc` の文字列、失敗なら診断(C0 と同じ文面・終了コード2)か「未対応」(範囲外の構文。成功を装わない)。
 require "std/error"
 require "std/bytes"
@@ -18,6 +19,8 @@ require "typecheck"
 require "codegen"
 require "lbc"
 require "strutil"
+require "vprog"
+require "verify"
 
 enum BuildError
   BuildDiagnostic(Diagnostic)
@@ -75,7 +78,18 @@ module Luma::Build
   def emit_text(src: Source, program: BcProgram): Result[String, BuildError]
     case string_from_utf8(src.bytes)
     in Some(text)
-      Ok(Luma::Lbc.dump(program, Luma::Str.basename(src.path), text))
+      path = Luma::Str.basename(src.path)
+      case Luma::Verify.verify(Luma::Vprog.of_bc(program, path, text))
+      in Ok(_)
+        Ok(Luma::Lbc.dump(program, path, text))
+      in Err(fail)
+        case fail
+        in VerifyDiag(d)
+          Err(BuildDiagnostic(d))
+        in VerifyUnsupported(why)
+          Err(BuildDiagnostic(Luma::Diagnostic.make("C1-INTERNAL", "verifier does not support the generated code: #{why}", None)))
+        end
+      end
     in None
       Err(BuildDiagnostic(Luma::Diagnostic.make("C1-INTERNAL", "source is not valid UTF-8", None)))
     end
