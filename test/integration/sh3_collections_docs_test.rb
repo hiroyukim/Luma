@@ -36,7 +36,8 @@ class SH3CollectionsDocsTest < Minitest::Test
       text = read("docs/adr/#{name}.md")
       status = text.lines.find { |l| l.include?("状態:") }
       refute_nil status, "#{name}: 状態の行が無い"
-      assert_includes status, "暫定", name
+      assert(status.include?("暫定(ユーザー承認待ち") || status.include?("承認済み("), "#{name}: 状態が暫定でも承認済みでもない")
+      assert_includes text, "暫定", "#{name}: 本文に暫定判断の記録が無い"
       assert_includes text, "#76", name
     end
     assert_includes read("docs/adr/0093-sh3-collections-slice.md"), "型付きの木を作る"
