@@ -17,7 +17,7 @@ module SH2LexerHelpers
 
   # テストクラスごとにビルドする(クラスをまたぐ共有状態にしない)。
   module ClassMethods
-    def lbc = H::Memo.fetch([:lbc, self]) { H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc")) }
+    def lbc = H::Memo.fetch([:lbc, self]) { H::C1Build.build(COMPILER, H::Scratch.lbc_path) }
   end
 
   def c1_runner = H::Runners.c1(self.class.lbc)

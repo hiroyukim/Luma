@@ -37,12 +37,19 @@ module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は�
 
   # 出力先を一時ディレクトリにして build を動かし、.lbc の内容(作られなければ空文字列)・stderr・終了コードを返す。stdout も空であること
   # を確かめるため、stdout に出たものは .lbc の前に付ける(通常は空)。
+  # cmd: 実行するコマンドの配列(別プロセス)、または常駐の C1(DiffHarness::C1Pool。Issue #87)。結果は同じ形。
   def build_with(cmd, path, extra_args = [])
     Dir.mktmpdir("luma-sh3-out") do |dir|
       out_path = File.join(dir, "out.lbc")
-      stdout, stderr, status = Open3.capture3(*cmd, "build", path, "-o", out_path, *extra_args, chdir: ROOT)
+      args = ["build", path, "-o", out_path, *extra_args]
+      stdout, stderr, code = if cmd.respond_to?(:capture)
+                               cmd.capture(args)
+                             else
+                               o, e, status = Open3.capture3(*cmd, *args, chdir: ROOT)
+                               [o, e, status.exitstatus]
+                             end
       lbc = File.file?(out_path) ? File.binread(out_path) : ""
-      ["#{stdout}#{lbc}", stderr, status.exitstatus]
+      ["#{stdout}#{lbc}", stderr, code]
     end
   end
 
@@ -51,9 +58,10 @@ module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は�
   end
 
   # C1 の build は `exec c1.lbc -- build PATH -o OUT`。`--` の後ろは host_args になる。
+  # 常駐の C1(Issue #87)で動かす。結果は `exec` を毎回起こしたときと同じ(C1PoolTest)。
   def c1_runner(lbc)
-    cmd = [*H::Runners.ruby_cmd, "exec", lbc, "--"]
-    ->(_mode, path) { build_with(cmd, path) }
+    pool = H::C1Pool.shared(lbc)
+    ->(_mode, path) { build_with(pool, path) }
   end
 
   # テスト用の入力(固定の名前、一時ディレクトリ)。プロセス終了時に消す。

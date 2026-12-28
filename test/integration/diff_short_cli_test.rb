@@ -18,7 +18,7 @@ class DiffShortCLITest < Minitest::Test
 
   def self.report
     H::Memo.fetch([:diff_short_report]) do
-      lbc = H::C1Build.build(COMPILER, File.join(Dir.mktmpdir, "c1.lbc"))
+      lbc = H::C1Build.build(COMPILER, H::Scratch.lbc_path)
       H.compare(H::Corpus.short(root: ROOT), c0: H::Runners.shared_c0, c1: H::Runners.c1(lbc))
     end
   end

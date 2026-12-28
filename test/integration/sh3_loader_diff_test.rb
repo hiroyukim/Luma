@@ -288,7 +288,7 @@ class SH3LoaderDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
                        "s = Luma::Source.make(0, \"x\", to_bytes(\"ab\\ncd\"))\n  " \
                        "s.line_starts.len() + Luma::Span.length(Luma::Span.make(0, 1, 5))\nend\n")
       c0 = S.build_with(H::Runners.ruby_cmd, main)
-      c1 = S.build_with([*H::Runners.ruby_cmd, "exec", self.class.lbc, "--"], main)
+      c1 = S.build_with(H::C1Pool.shared(self.class.lbc), main)
       assert_equal [0, ""], c0.last(2).reverse, c0[1]
       assert_equal c0, c1
       assert_operator JSON.parse(c1.first)["functions"].size, :>=, 8

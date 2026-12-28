@@ -124,7 +124,7 @@ class TryM6Test < Minitest::Test
   private
 
   def write_source(text)
-    @dir ||= Dir.mktmpdir
+    @dir ||= Dir.mktmpdir("luma-try")
     path = File.join(@dir, "t.lm")
     File.write(path, text)
     path

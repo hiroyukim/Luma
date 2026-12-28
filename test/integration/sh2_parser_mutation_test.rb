@@ -25,18 +25,30 @@ class SH2ParserMutationTest < Minitest::Test
 
   def self.c0 = H::Runners.shared_c0
 
+  # 変異ごとに .lbc が違うので、使い終えたら常駐の C1 を終わらせ、.lbc の置き場所も消す(Issue #87)。
+  def self.with_c1(dir)
+    Dir.mktmpdir("luma-parmut") do |out|
+      lbc = H::C1Build.build(dir, File.join(out, "c1.lbc"))
+      yield lbc
+    ensure
+      H::C1Pool.release(lbc) if lbc
+    end
+  end
+
   def self.run_with(dir, suite)
-    lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
-    H.compare(corpus(suite), c0: c0, c1: H::Runners.c1(lbc), modes: H::AST_MODES)
+    with_c1(dir) { |lbc| H.compare(corpus(suite), c0: c0, c1: H::Runners.c1(lbc), modes: H::AST_MODES) }
   end
 
   # 検出は「基準が全件一致で、不一致が増えた」(定義は変えない)。手がかりの入力を先に比べ、検出できなければ全入力へ広げる
   # (Issue #84、ADR 0090。DiffHarness::Mutation.detect)。
   def self.detect(mutation, dir)
-    lbc = H::C1Build.build(dir, File.join(Dir.mktmpdir, "c1.lbc"))
     suite = mutation.suite
-    H::Mutation.detect(corpus(suite), DiffMutationHints.for(mutation.name), baseline: baseline(suite), c0: c0,
-                                                                            c1: H::Runners.c1(lbc), modes: H::AST_MODES)
+    with_c1(dir) do |lbc|
+      # 変異どうしを並列に走らせるので、1つの変異の中は順に比べる(不一致で打ち切れる。常駐の C1 も1つでよい)。
+      H::Mutation.detect(corpus(suite), DiffMutationHints.for(mutation.name), baseline: baseline(suite), c0: c0,
+                                                                              c1: H::Runners.c1(lbc, workers: 1),
+                                                                              modes: H::AST_MODES, jobs: 1)
+    end
   end
 
   def self.baseline(suite) = H::Memo.fetch([:parser_mutation_baseline, suite]) { run_with(COMPILER, suite) }
