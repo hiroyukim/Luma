@@ -137,3 +137,39 @@ SH3 の各スライス(単独。CPU時間。前 → 後。差分 + 変異): core
 - **変異ごとの C0 ビルド**(約1.75秒 × SH3 の約570件。CPU の約3割): 変異した1ファイルだけを作り直せない(C0 は全ファイルをコンパイルする)。C0 の高速化は `lib/` の変更なので範囲外。
 - **夜間 CI の分割**(ADR 0090 の案5): ユーザーの判断待ち。この Issue でも採らない。
 - **CI の実測**: 変更後の最初の CI の所要時間を、この表の「CI は未計測」へ書き足す。
+
+## Issue #105: 変異ごとの C0 ビルドの短縮(ADR 0116・0117)
+根拠: Issue #105、[ADR 0116](adr/0116-resident-c0-build-for-mutation-tests.md)(暫定。ユーザー承認待ち)、[ADR 0117](adr/0117-incremental-build-proposal.md)(提案のみ)。`lib/`・`compiler/`・`docs/spec/` は変えない。
+
+### 測定(段階1)
+- 日付: 2026-12-29。Ruby 4.1.0、機体は12スレッド。**全テストの前後の測定は、他のエージェントが同じ機体で動いていたため(load average 約6〜18)、実時間の差は目安**。CPU時間(user+sys)を併記する。
+- `luma build compiler/main.lm`(1.77秒、約14000行・約36ファイル)の内訳: 読込み(Lexer+Parser)0.51秒、型検査0.31秒、コード生成0.22秒、直列化(`Serializer.dump`)0.75秒、書出し0.01秒、起動 約0.05秒。**C0 は変異しない**(変異するのは compiler/ の1ファイルだけ。同じ入力から同じ .lbc。ADR 0068)ので、変わるのは約36ファイル中の1ファイルの構文解析だけ。型検査・コード生成・直列化は全体を通る処理で、`lib/` を変えずには部分的に再利用できない(ADR 0117 に案)。
+- 効かなかった案: GC の設定(変化なし)、`--zjit`(遅い。1.95秒)、新しいプロセスでの `--yjit`(約10%。1.64秒)。
+
+### 採用した変更(段階2)
+常駐の C0 ビルダ(`DiffHarness::C0BuildPool`、`test/c0_build_worker.rb`)で、ruby の起動・lib の読込みを1回にし、YJIT を有効にし、変えていないファイルの構文解析(AST)を使い回す。結果の .lbc はバイト列まで本物の `luma build` と同じ。
+
+| 測定 | 前(`LUMA_C0_WORKERS=0`。従来の別プロセスの `luma build`) | 後(既定。子プロセスごとに常駐4) |
+|---|---|---|
+| 変異1件の C1 のビルド(Lexer の12件の平均) | 約1.75秒 | 0.83秒(−53%) |
+| 変異1件の C1 のビルド(SH3 の collections・generics の132件の平均。常駐のピークRSS 275MB) | 約1.75秒(同じ機体の単独の測定) | 0.97秒(−45%) |
+| `sh3_collections_mutation_test` 単独(65 runs) | 実時間 69秒、CPU 458秒 | 実時間 64秒、CPU 306秒(−33%) |
+| 全テスト(同じ木、同じコマンド) | 実時間 1190秒(19分50秒)、CPU 10772秒 | 実時間 1143秒(19分03秒)、CPU 9548秒(−11%) |
+| runs / assertions | 4471 / 76070、失敗0・エラー0・skip 0 | 4471 / 76070、失敗0・エラー0・skip 0(新規テスト8件を含む。前も同じ木なので同数) |
+
+- 全テストの実時間の差が小さいのは、(a) 全体の実時間は機体の CPU で頭打ち(CPU使用 約830〜900%)で、CPU時間の約11%減が、そのまま実時間の約4%減にしか出ていない、(b) 測定中の他の負荷(load average 約6〜18)が変動した、ため。**実時間の短縮は、測定の誤差の範囲内かもしれない。確かに言えるのは、CPU時間の約11%減と、変異のビルドそのものの約45〜53%減**。全テストを伸ばしていない(目標: 約17〜19分を伸ばさない)ことは確認した。
+- 常駐の数を増やしても(8)、単独のテストの実時間は変わらなかった(64秒 → 62秒)。メモリを抑えるため、既定は子プロセスごとに4。
+- 検出力: 変異した C1 の .lbc がバイト列まで同じなので、検出の結果は変わらない。検出の定義・手がかり・登録簿は変えていない。全件(変異テストを含む)が前と同じ件数で合格。
+
+### 仕様の項目 → テスト(Issue #105 の受け入れ条件)
+| 受け入れ条件 | テスト |
+|---|---|
+| 常駐の C0 の結果が本物の `luma build` と同じ(.lbc のバイト列・stdout・stderr・終了コード) | `C0BuildPoolTest#test_pool_build_is_byte_identical_to_real_build_for_the_baseline`・`#test_pool_build_of_mutants_is_byte_identical_and_reverts_cleanly`・`#test_pool_build_failure_is_reported_exactly_as_real_build_does`・`#test_concurrent_builds_match_real_build` |
+| 状態が漏れない(変異の後で元に戻しても同じ) | `#test_pool_build_of_mutants_is_byte_identical_and_reverts_cleanly` |
+| 常駐は使い回され、使わない設定は本物の `luma build` | `#test_workers_are_reused`・`#test_size_zero_uses_real_build` |
+| 一時ディレクトリ・プロセスを残さない | `#test_close_terminates_every_worker`、既存の `C1PoolTest#test_no_test_file_creates_anonymous_temp_dirs_without_cleanup`・`#test_c1_building_test_leaves_nothing_in_tmpdir` |
+| `lib/` の挙動を変えない | `#test_lib_has_no_test_only_cache_hooks`(静的)、`git diff` に `lib/` が無いこと |
+| 変異テスト全件の検出・テストを弱めない | 既存の変異テスト全件が合格(上の全テスト) |
+
+### 残りの案(この Issue では実施しない)
+ADR 0117: 直列化(0.75秒)の差分化、型検査・コード生成の関数単位の使い回し、`Loader` への構文解析の使い回しの入口。いずれも `lib/` の変更を伴う。

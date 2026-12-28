@@ -735,6 +735,164 @@ module DiffHarness
     end
   end
 
+  # 常駐の C0 ビルダ(Issue #105、ADR 0116)。変異ごとの C1 のビルド(`luma build compiler/main.lm`。約1.75秒)の、ruby の起動・lib の
+  # 読込み・変えていないファイルの構文解析を、使い回す。ビルドそのものは本物の `Luma::CLI` なので、結果([stdout, stderr, 終了コード]と
+  # .lbc のバイト列)は `luma build` と同じ(C0BuildPoolTest)。常駐を起こせない・要求の途中で落ちたときは、その要求を本物の
+  # `luma build` でやり直す。同時に動かす数は、プロセスをまたぐスロット(PROCESS_SLOTS)が止める。
+  class C0BuildPool # rubocop:disable Metrics/ClassLength -- 常駐の起動・要求・後始末を1か所に置く(C1Pool と同じ形)
+    WORKER = File.join(ROOT, "test/c0_build_worker.rb")
+    Worker = Struct.new(:stdin, :stdout, :wait, :pid, :drain)
+    @shared = nil
+    @shared_lock = Mutex.new
+
+    class << self
+      def shared = @shared_lock.synchronize { @shared ||= new(size: default_workers) }
+
+      # 常駐1つが約150〜300MB(構文解析の表を含む)。既定は、JOBS を4で頭打ちにする(テストファイルを分けた子プロセスごとに持つので、機体全体の常駐の数を抑える)。0で常駐を使わない。
+      def default_workers
+        raw = ENV.fetch("LUMA_C0_WORKERS", nil)
+        return [JOBS, 4].min if raw.nil?
+        raise ArgumentError, "LUMA_C0_WORKERS は0以上の整数: #{raw.inspect}" unless raw.match?(/\A\d+\z/)
+
+        raw.to_i
+      end
+
+      def close_all
+        pool = @shared_lock.synchronize { @shared.tap { @shared = nil } }
+        pool&.close
+      end
+    end
+
+    at_exit { close_all }
+    Minitest.after_run { close_all } if defined?(Minitest)
+
+    def initialize(size:, slots: PROCESS_SLOTS)
+      raise ArgumentError, "常駐の数は0以上: #{size}" unless size.is_a?(Integer) && size >= 0
+
+      @size = size
+      @slots = slots
+      @lock = Mutex.new
+      @cond = ConditionVariable.new
+      @idle = []
+      @workers = []
+      @starting = 0
+      @unavailable = size.zero?
+    end
+
+    # main: ビルドする入口の .lm、out: .lbc の出力先。戻り値は [stdout, stderr, 終了コード]。
+    def build(main, out)
+      @slots.run { ask_worker(main, out) || real_build(main, out) }
+    end
+
+    def worker_pids = @lock.synchronize { @workers.map(&:pid) }
+
+    def close
+      workers = @lock.synchronize do
+        @unavailable = true
+        @idle.clear
+        @workers.dup.tap { @workers.clear }
+      end
+      workers.each { |w| stop(w) }
+      @lock.synchronize { @cond.broadcast }
+    end
+
+    private
+
+    def real_build(main, out)
+      o, e, status = Open3.capture3(*Runners.ruby_cmd, "build", main, "-o", out, chdir: ROOT)
+      [o, e, status.exitstatus]
+    end
+
+    def ask_worker(main, out)
+      worker = take_worker
+      return nil unless worker
+
+      reply = converse(worker, main, out)
+      reply ? give_back(worker) : discard(worker)
+      reply
+    end
+
+    def converse(worker, main, out)
+      worker.stdin.puts([main, out].map { |a| [a.b].pack("m0") }.join(" "))
+      parts = worker.stdout.gets&.chomp&.split(/ /, 4)
+      return nil unless parts && parts[0] == "ok"
+
+      [decode(parts[2]), decode(parts[3]), parts[1].to_i]
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    def decode(text) = text.to_s.unpack1("m").force_encoding(Encoding.default_external)
+
+    def take_worker
+      @lock.synchronize do
+        loop do
+          return nil if @unavailable
+          return @idle.pop unless @idle.empty?
+
+          if @workers.size + @starting < @size
+            @starting += 1
+            break
+          end
+          @cond.wait(@lock)
+        end
+      end
+      start_worker
+    end
+
+    def start_worker
+      worker = spawn_worker
+      @lock.synchronize do
+        @starting -= 1
+        if worker
+          @workers << worker
+        else
+          @unavailable = true
+          @cond.broadcast
+        end
+      end
+      worker
+    end
+
+    def spawn_worker
+      cmd = [RbConfig.ruby, "--disable-gems", "-I#{File.join(ROOT, 'lib')}", WORKER]
+      stdin, stdout, stderr, wait = Open3.popen3(*cmd, chdir: ROOT)
+      worker = Worker.new(stdin, stdout, wait, wait.pid, Thread.new { stderr.read })
+      return worker if stdout.gets&.chomp == "ready"
+
+      stop(worker)
+      nil
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    def give_back(worker)
+      @lock.synchronize do
+        @idle << worker
+        @cond.signal
+      end
+    end
+
+    def discard(worker)
+      @lock.synchronize do
+        @workers.delete(worker)
+        @cond.broadcast
+      end
+      stop(worker)
+    end
+
+    # 標準入力を閉じると常駐は終わる。終わらなければ強制終了する(孤児を残さない)。
+    def stop(worker)
+      worker.stdin.close unless worker.stdin.closed?
+      Process.kill("KILL", worker.pid) unless worker.wait.join(5)
+      worker.wait.join
+      worker.stdout.close unless worker.stdout.closed?
+      worker.drain.join
+    rescue SystemCallError, IOError
+      nil
+    end
+  end
+
   # 同じソース(*.lm の名前と内容)の C1 は、決定的に同じ .lbc になる(ADR 0068)ので、プロセス内で1回だけ作る。
   # 作る処理は builder(dir, out_path) -> out_path。失敗(例外)は覚えない。出力先ごとにファイルへ書き出す。
   class BuildCache
@@ -787,9 +945,8 @@ module DiffHarness
     def build(dir, out_path) = CACHE.build(dir, out_path)
 
     def build_uncached(dir, out_path)
-      cmd = [*Runners.ruby_cmd, "build", File.join(dir, "main.lm"), "-o", out_path]
-      _o, err, status = PROCESS_SLOTS.run { Open3.capture3(*cmd, chdir: ROOT) }
-      raise LoadFailure, "C1のビルドに失敗: #{err}" unless status.success?
+      _o, err, code = C0BuildPool.shared.build(File.join(dir, "main.lm"), out_path)
+      raise LoadFailure, "C1のビルドに失敗: #{err}" unless code.zero?
 
       out_path
     end
