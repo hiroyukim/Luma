@@ -1,6 +1,6 @@
 # ADR 0104: SH3 の Host 組込み `host_*` と、標準ライブラリ(`std/io`・`std/file`・`std/fs`・`std/memio`)の `require` を C1(Luma)に移す(Issue #86、暫定)
 
-日付: 2026-12-28 / 状態: **暫定判断(承認待ち)**。Issue #86 の実装で、仕様(`docs/spec/`)と既存 ADR に無い判断を、下の決定に記録した。**C0 の挙動は変えない**(C0 の診断・`.lbc`・終了コードは、この Issue の前後で同じ)。ADR 0065(Host ABI)の枠を超える変更(新しい Host 呼出しの追加、名前・型・命令の変更)は無い。ADR 0102 のように C0 の出力を変える決定を含まないので、自動承認の対象になりうる(判断は luma-cycle に委ねる)。根拠: `docs/spec/self_hosting.md` 4節・5節/6節(Host ABI)・7節 SH3・8節、ADR 0065(最小 Host ABI の名前・型)・0066(fd 操作)・0073(`host_exit`)・0074・0088 決定1・0100 決定5(Verifier の暫定挙動)・0102、Issue #86・#78。仕様と ADR 0090 は書き換えない。
+日付: 2026-12-28 / 状態: **承認済み(2026-12-29、luma-cycle が自動承認。ユーザー委任)**。Issue #86 の実装で、仕様(`docs/spec/`)と既存 ADR に無い判断を、下の決定に記録した。**C0 の挙動は変えない**(C0 の診断・`.lbc`・終了コードは、この Issue の前後で同じ)。ADR 0065(Host ABI)の枠を超える変更(新しい Host 呼出しの追加、名前・型・命令の変更)は無い。ADR 0102 のように C0 の出力を変える決定を含まないので、自動承認の対象になりうる(判断は luma-cycle に委ねる)。根拠: `docs/spec/self_hosting.md` 4節・5節/6節(Host ABI)・7節 SH3・8節、ADR 0065(最小 Host ABI の名前・型)・0066(fd 操作)・0073(`host_exit`)・0074・0088 決定1・0100 決定5(Verifier の暫定挙動)・0102、Issue #86・#78。仕様と ADR 0090 は書き換えない。
 
 ## 何を作ったか
 ADR 0102 の範囲(module・静的 require・Loader・Resolver)に、**Host の組込み関数 `host_*` 8個**を足した。工程は変えない(字句 → 構文 → Loader → [C1 だけ: 範囲の検査] → Resolver → 型検査 → コード生成 → `.lbc`)。
