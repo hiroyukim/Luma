@@ -55,8 +55,8 @@
 - 変異の手がかりの作り直し(新しい変異を足したとき、または `compiler/` を変えたとき): `ruby --disable-gems -Ilib -Itest test/diff_main.rb mutate-hints` の出力を `test/diff_mutation_hints.rb` の `TABLE` へ貼る。作り直さなくても検出の強さは変わらない(全入力へ広げるので遅くなるだけ)。
 - `rake diff:mutate` は手がかりを使わず、全入力(不一致で打ち切り)で比べる。
 
-## Issue #87: テスト時間の追加の短縮(ADR 0105、暫定)
-根拠: Issue #87、[ADR 0105](adr/0105-resident-c1-for-differential-tests.md)(暫定)、ADR 0090・0076。SH3 の #78〜#86 で差分・変異テストが増え、全テストが約30分に戻っていたので、さらに縮めた。
+## Issue #87: テスト時間の追加の短縮(ADR 0105)
+根拠: Issue #87、[ADR 0105](adr/0105-resident-c1-for-differential-tests.md)(承認済み)、ADR 0090・0076。SH3 の #78〜#86 で差分・変異テストが増え、全テストが約30分に戻っていたので、さらに縮めた。
 
 ### 計測の条件
 - 日付: 2026-12-28。基準: `main` の `7c7dd27`。機体: AMD Ryzen 5 5500U(6コア・12スレッド。SMT)、Ruby 3.2.3。**計測の前に `ps` で、無関係の重いプロセスが無いことを確認した**(負荷は、計測の前で load average 約1〜4。計測の中の負荷は、そのテスト自身のもの)。CPU時間は user+sys。「単独」は、テストファイルを1つだけ `LUMA_TEST_JOBS=1 LUMA_TEST_FILES=<ファイル> ruby -Ilib:test test/run.rb` で走らせた値(差分テストの子プロセスは12並列)。
