@@ -27,7 +27,7 @@ class SH2CompletionDocsTest < Minitest::Test
   # 受け入れ条件3: SH2 では C0 の Resolver 以降は未移植のまま(完了を広げて述べない)。
   def test_status_md_keeps_back_end_unported
     text = read("docs/selfhost/status.md")
-    %w[Resolver TypeChecker Verifier].each do |m|
+    %w[Resolver TypeChecker].each do |m|
       row = text.lines.find { |l| l.start_with?("| #{m}") }
       assert row, m
       assert_includes row, "未移植", m

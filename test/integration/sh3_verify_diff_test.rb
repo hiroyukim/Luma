@@ -16,7 +16,6 @@ class SH3VerifyDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
   S = SH3Helpers
   V = DiffSh3VerifyInputs
   MODE = ["verify"].freeze
-  UNSUPPORTED = /\Aluma: verify は C1 では未対応です\([^\n]*\)\n\z/
 
   class << self
     def lbc = @lbc ||= S.build_c1
@@ -53,8 +52,6 @@ class SH3VerifyDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
     attr_accessor :c0_built
 
     def in_scope = corpus.select { |c, _| c.scope == :in }
-
-    def out_of_scope = corpus.select { |c, _| c.scope == :out }
 
     def verify_c1(input) = c1.call(MODE, input.path)
   end
@@ -118,21 +115,23 @@ class SH3VerifyDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
     assert_equal "error[LUMA-B001]: bytecode is not valid JSON: invalid UTF-8\n", invalid_utf8[1]
   end
 
-  # 受け入れ条件5・「未対応と明示」: C1 が出せない/扱えない範囲(文字列・構造体・配列・範囲外の命令と型)は、成功を装わず、未対応と表示して非0。
-  def test_out_of_scope_programs_are_reported_unsupported_not_accepted
-    inputs = self.class.out_of_scope.map(&:last)
-    assert_operator inputs.size, :>=, 6
-    report = self.class.report(:out_of_scope, inputs)
-    assert_equal inputs.size, report.count(:out_of_scope), report.to_s
-    inputs.each do |input|
+  # 第1段(ADR 0096)で「未対応」だった入力(文字列定数・構造体表・配列型表・範囲外の命令・範囲外の型)は、完全な検証(ADR 0108)で C0 と完全に一致する。
+  # もう「未対応」と表示しない(成功を装わないために出していた表示が不要になった)。
+  def test_inputs_that_were_out_of_scope_in_stage_one_now_match_c0
+    pairs = V.formerly_out_of_scope.map { |name, (text, code)| [name, code, self.class.input(name, text)] }
+    assert_operator pairs.size, :>=, 6
+    report = self.class.report(:formerly_out, pairs.map(&:last))
+    assert_equal pairs.size, report.count(:match), report.to_s
+    pairs.each do |name, code, input|
       out, err, status = self.class.verify_c1(input)
-      assert_equal ["", 2], [out, status], input.name
-      assert_match UNSUPPORTED, err, input.name
+      refute_match(/未対応/, err, name)
+      code ? assert_equal(["", 2], [out, status], name) : assert_equal(0, status, name)
+      assert_includes err, "error[#{code}]", name if code
     end
   end
 
-  # 受け入れ条件2: C0 が出す正しい .lbc。範囲内(Int/Bool/Unit)の全件(DiffSh3Inputs の範囲内39件と examples/・bench/ の範囲内8件)を
-  # C1 の Verifier が受理する。範囲外の examples/ は C0 が受理するが、C1 は未対応と表示する(成功を装わない)。
+  # 受け入れ条件2(第1段の範囲): C0 が出す Int/Bool/Unit だけの .lbc(DiffSh3Inputs の39件と examples/・bench/ の8件)を C1 の Verifier が受理する。
+  # 全部の命令・表を含む全件(examples/ の C0 が build できる29件を含む)は sh3_verify_full_diff_test.rb。
   def test_every_in_scope_lbc_from_c0_is_accepted_by_c1
     inputs = c0_built_inputs
     in_scope = inputs.select { |i| i.scope == :in }
@@ -146,24 +145,12 @@ class SH3VerifyDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
     end
   end
 
-  def test_out_of_scope_examples_from_c0_are_reported_unsupported
-    out_of_scope = c0_built_inputs.select { |i| i.scope == :out }
-    assert_operator out_of_scope.size, :>=, 5
-    report = self.class.report(:c0_built_out, out_of_scope)
-    # C1 は未対応と表示する(範囲外)。範囲内の命令だけの .lbc(例: モジュールを平坦化した examples/modules.lm)なら、C0 と一致して受理する。
-    assert_equal out_of_scope.size, report.count(:out_of_scope) + report.count(:match), report.to_s
-    assert_operator report.count(:out_of_scope), :>=, 3, report.to_s
-  end
-
   # C0 の `build`(進程内)で作った .lbc。範囲内の入力は :in、範囲外の examples/ は :out。
   def c0_built_inputs = self.class.c0_built ||= build_c0_inputs
 
-  def build_c0_inputs # rubocop:disable Metrics/AbcSize -- 入力の組み立て
+  def build_c0_inputs
     sources = DiffSh3Inputs::VALID.map { |n, text| ["valid_#{n}", text, :in] }
     sources += DiffSh3Inputs::IN_SCOPE_FILES.map { |f| ["file_#{f.tr('/.', '__')}", File.read(File.join(S::ROOT, f)), :in] }
-    # 範囲外の examples/ は、3件に1件を見本にする(C1 の起動が1回 約1秒かかるので、全件は走らせない)。
-    rest = (Dir.glob("examples/**/*.lm", base: S::ROOT).sort - DiffSh3Inputs::IN_SCOPE_FILES).each_slice(3).map(&:first)
-    sources += rest.map { |f| ["file_#{f.tr('/.', '__')}", File.read(File.join(S::ROOT, f)), :out] }
     built = sources.filter_map { |name, text, scope| (lbc = c0_build(name, text)) && [name, lbc, scope] }
     built.map { |name, lbc, scope| self.class.input(name, lbc, scope: scope) }
   end

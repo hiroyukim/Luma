@@ -1,0 +1,192 @@
+# 型の名前(文字列)の規則(C0 の lib/luma/types.rb の Types に対応。SH3、Issue #81、ADR 0108)。Verifier は、.lbc の型を名前の文字列のまま扱う
+# (C0 は Symbol)。配列は要素の型の名前を `Array[` と `]` で囲んだ名前(`Array[Int]`、入れ子は `Array[Array[Int]]`)、Map は `Map[キー,値]`、
+# 関数型(ブロックの型)は `Fn[引数の型...,戻り型]`、単相化した列挙型は `Option[Int]` のように型引数をカンマ区切り(空白なし)で並べた名前。
+# `split` は、最初の `[` で名前と型引数に分け、入れ子の `[ ]` の中のカンマでは区切らない(C0 の Types.split と同じ。形が不正なら None)。
+# 名前の検査はバイト列で行う(型の名前は ASCII の英数字・`_`・`[`・`]`・`,` だけ。構造体・列挙型の名前は任意の文字列だが、`[`・`]`・`,` は ASCII なので、
+# バイトで分けても UTF-8 の文字の途中では切れない)。文字列の比較は Luma::Str.same(Luma の `==` は Int と Bool だけ)。
+require "std/bytes"
+require "strutil"
+
+struct TypeParts
+  name: String
+  args: Array[String]
+end
+
+module Luma::VTypes
+  # 位置 start から len バイト(切り出せなければ空の文字列。呼ぶ側が範囲を保証する)。
+  def slice(b: Bytes, start: Int, len: Int): String
+    case string_from_utf8(bytes_slice(b, start, len))
+    in Some(s)
+      s
+    in None
+      ""
+    end
+  end
+
+  def array_of(element: String): String
+    "Array[#{element}]"
+  end
+
+  # `Array[` で始まり `]` で終わり、間が空でない(C0 の Types.array?)。
+  def is_array(t: String): Bool
+    b = to_bytes(t)
+    n = byte_length(b)
+    n > 7 && Std::Bytes.starts_with(b, to_bytes("Array[")) && bytes_get(b, n - 1) == 93
+  end
+
+  # 配列型の要素の型(配列型でなければ空の文字列)。
+  def element(t: String): String
+    if is_array(t)
+      b = to_bytes(t)
+      slice(b, 6, byte_length(b) - 7)
+    else
+      ""
+    end
+  end
+
+  # 型の名前を [名前, 型引数の列] に分ける。型引数を持たない(または形が不正な)型は None。
+  def split(t: String): Option[TypeParts]
+    b = to_bytes(t)
+    n = byte_length(b)
+    open = 0 - 1
+    i = 0
+    while open < 0 && i < n
+      if bytes_get(b, i) == 91
+        open = i
+      end
+      i = i + 1
+    end
+    if open > 0 && bytes_get(b, n - 1) == 93
+      Some(TypeParts.new(name: slice(b, 0, open), args: split_arguments(b, open + 1, n - 1)))
+    else
+      None
+    end
+  end
+
+  # b の [from, to) をカンマで区切る。入れ子の `[ ]` の中のカンマでは区切らない(C0 の Types.split_arguments。深さは `[` で +1、`]` で -1)。
+  def split_arguments(b: Bytes, from: Int, to: Int): Array[String]
+    parts: Array[String] = []
+    depth = 0
+    start = from
+    i = from
+    while i < to
+      c = bytes_get(b, i)
+      if c == 91
+        depth = depth + 1
+      end
+      if c == 93
+        depth = depth - 1
+      end
+      if c == 44 && depth == 0
+        parts.push(slice(b, start, i - start))
+        start = i + 1
+      end
+      i = i + 1
+    end
+    parts.push(slice(b, start, to - start))
+    parts
+  end
+
+  def parts_name_is(t: String, name: String): Option[Array[String]]
+    case split(t)
+    in Some(parts)
+      if Luma::Str.same(parts.name, name)
+        Some(parts.args)
+      else
+        None
+      end
+    in None
+      None
+    end
+  end
+
+  # `Map[K,V]`(型引数がちょうど2つ。C0 の Types.map?)。
+  def is_map(t: String): Bool
+    case parts_name_is(t, "Map")
+    in Some(args)
+      args.len() == 2
+    in None
+      false
+    end
+  end
+
+  def map_key(t: String): String
+    case parts_name_is(t, "Map")
+    in Some(args)
+      if args.len() == 2
+        args[0]
+      else
+        ""
+      end
+    in None
+      ""
+    end
+  end
+
+  def map_value(t: String): String
+    case parts_name_is(t, "Map")
+    in Some(args)
+      if args.len() == 2
+        args[1]
+      else
+        ""
+      end
+    in None
+      ""
+    end
+  end
+
+  def map_of(key: String, value: String): String
+    "Map[#{key},#{value}]"
+  end
+
+  # Map のキーにできる型(Int・String・Bool。C0 の Types::MAP_KEY_TYPES)。
+  def is_map_key(t: String): Bool
+    Luma::Str.same(t, "Int") || Luma::Str.same(t, "String") || Luma::Str.same(t, "Bool")
+  end
+
+  # `Fn[...]`(ブロックの型。C0 の Types.function?)。
+  def is_function(t: String): Bool
+    case parts_name_is(t, "Fn")
+    in Some(_)
+      true
+    in None
+      false
+    end
+  end
+
+  # 関数型の引数の型の列(関数型でなければ空)。
+  def function_params(t: String): Array[String]
+    out: Array[String] = []
+    case parts_name_is(t, "Fn")
+    in Some(args)
+      i = 0
+      while i < args.len() - 1
+        out.push(args[i])
+        i = i + 1
+      end
+    in None
+      ()
+    end
+    out
+  end
+
+  # 関数型の戻り型(関数型でなければ空の文字列)。
+  def function_return(t: String): String
+    case parts_name_is(t, "Fn")
+    in Some(args)
+      args[args.len() - 1]
+    in None
+      ""
+    end
+  end
+
+  def is_builtin(t: String): Bool
+    Luma::Str.same(t, "Int") || Luma::Str.same(t, "Bool") || Luma::Str.same(t, "Unit") || Luma::Str.same(t, "String") || Luma::Str.same(t, "Bytes")
+  end
+
+  # TO_S が文字列にできる型(C0 の Builtins::DISPLAYABLE)。
+  def is_displayable(t: String): Bool
+    Luma::Str.same(t, "Int") || Luma::Str.same(t, "Bool") || Luma::Str.same(t, "Unit") || Luma::Str.same(t, "String")
+  end
+end

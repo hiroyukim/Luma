@@ -1,4 +1,4 @@
-# 教材: Verifier を Luma で書く(バイトコードの実行前検証、Issue #81、ADR 0096・0097・0098)
+# 教材: Verifier を Luma で書く(バイトコードの実行前検証、Issue #81、ADR 0096・0097・0098・0108)
 
 ## 解決する問題と理論用語
 `.lbc`(バイトコードの JSON)は、人が書き換えたり、壊れたコンパイラが出したりしうる。VM が壊れたバイトコードをそのまま実行すると、スタックの底を割る・範囲外のローカルを読む・存在しない関数を呼ぶといった**実装の不具合**が、利用者のプログラムの trap と見分けがつかなくなる。そこで、**実行の前に**バイトコードを検査する(Verifier。CLAUDE.md 第6節)。不正なら `LUMA-V0xx` で拒否し、実行時の trap(`LUMA-R…`)とは区別する。
@@ -54,16 +54,22 @@ bundle exec ruby -Ilib:test test/integration/sh3_verify_mutation_test.rb     # �
 ```
 C1 の `build` も、`.lbc` を書く前に同じ検証をする。コード生成にわざと誤りを入れると、バイト列の不一致に加えて `LUMA-V0xx` で拒否され、出力のファイルは作られない。
 
+## 完全な検証の追加部分(ADR 0108)
+- **型の表の検査の順序**(C0 と同じ): 空(V005)→ 列挙型の名前(V015)→ 構造体表(V013)→ 列挙型の変種(V015)→ 配列型表・Map型表(V014)→ ブロック型表(V017)→ 関数表(V011)。構造体表の名前は組込み型名(`Int`・`Bool`・`Unit`・`String`・`Bytes`・`Never`・`Array`・`Map`・`Fn`)と衝突せず、空でなく、重複しない。
+- **defer・ブロックの領域**: `DEFER` の本体は後ろの `DEFER_END` までで、`RETURN`・`HALT`・入れ子の `DEFER` を含まず、本体を出入りする分岐が無く、スタックは入口と同じ(V016)。`MAKE_BLOCK` の本体は後ろの `BLOCK_END` までで、結果をちょうど1つ(戻り型)残し、`RETURN`・`DEFER` を含まず、本体が重なるときは入れ子(V017)。本体の `STORE_LOCAL` は、外側の型を壊さない(V018)。
+
 ## 意図的な失敗例
 - スタック不整合: `CONST 0; ADD; HALT` → `LUMA-V003 stack underflow at ADD`。`HALT` の値が2つなら `LUMA-V004`。
 - 不正な分岐先: `JUMP 99`(関数の外)→ `LUMA-V007`。関数の末尾の一つ先(`JUMP 5`、関数の命令は 2〜4)も拒否する(領域は半開区間)。
 - 型の合わないオペランド: Bool の定数を `ADD` に渡す → `LUMA-V012`。`==` は Unit どうしを比べられない(`LUMA-V012`)。
 - 未定義の関数: `CALL 3,0`(関数表に無い)→ `LUMA-V002`。引数の個数が違えば `LUMA-V010`。
 - 読込みの失敗: JSON でない → `LUMA-B001`、`format_version` が違う → `LUMA-B003`、`instructions` が配列でない → `LUMA-B004`(Verifier の前に拒否する)。
-- **未対応**: 文字列の定数や `CONCAT` を含む .lbc は、C1 は検証せず `luma: verify は C1 では未対応です(命令 CONCAT(3番目)。この単位の範囲は Int・Bool・Unit だけ)`(終了コード2)。成功を装わない。C0 は検証できる。
+- 文字列・表の違反(ADR 0108): `CONCAT 2` の部品が Int → `LUMA-V012 part of CONCAT must be String, got Int`。構造体表に同じ名前が2つ → `LUMA-V013`。配列型表の項目が `Array[…]` でない → `LUMA-V014`。列挙型の変種に未知の型 → `LUMA-V015`。
+- defer・ブロック(ADR 0108): 本体の中の `RETURN` → `LUMA-V016`(defer)・`LUMA-V017`(ブロック)。本体がスタックの下の値を消す → `LUMA-V016`。ブロック本体が外側のローカルへ別の型を `STORE_LOCAL` する → `LUMA-V018`。
+- **未対応は無い**: ADR 0096 の第1段にあった「未対応」の表示(範囲外の命令・表・型)は、ADR 0108 で無くなった。C1 の `verify` は C0 と同じ診断を出す。
 
 ## 実装の制約と、次に発展させる点
-- **範囲**: Int・Bool・Unit の命令21個(CONST・NEG・算術・比較・LOAD/STORE_LOCAL・POP・JUMP・JUMP_IF_FALSE・CALL・RETURN・HALT)。文字列・構造体・配列・列挙型・Map・Bytes・fd・Host・defer・ブロックの命令45個と、その表は**未対応**(#77〜#80 が足す)。`examples/` のうち C0 が単独で build できる29件を C1 の `verify` にかけると、8件を受理し、21件(文字列・構造体・配列・列挙型などを使うもの)は「未対応」になる(C0 は29件とも受理する)。**全機能の Verifier ではない**。
-- **C0 と違う点**(隠さない): B001 の後ろの文言(C0 は Ruby の json のメッセージで、版で変わる)、JSON のコメント・対のないサロゲートの扱い、範囲外の要素と範囲内の違反が両方ある .lbc(C0 は違反を、C1 は未対応を出す)、関数署名の `Array[…]`・`Map[…]` の中身の検査。
+- **範囲(ADR 0108)**: C0 の命令66個すべて(Int・Bool・Unit・文字列・Bytes・構造体・列挙型・配列・Map・fd・Host・資源・defer・ブロック)と、構造体表・列挙型表・配列型表・Map型表・ブロック型表、文字列の定数、`String`・`Bytes`・`Array[…]`・`Map[…]`・`Fn[…]` の型。型は**名前の文字列**で持ち(C0 は Symbol)、`vtypes.lm` が括弧の深さを数えて組み立て・分解する。`examples/` のうち C0 が単独で build できる全件を、C1 の `verify` が受理する。C1 の `build` は、すべての命令・表を、`.lbc` を書く前に検証する(ADR 0100 決定5を置き換えた)。
+- **C0 と違う点**(隠さない): B001 の後ろの文言(C0 は Ruby の json のメッセージで、版で変わる)、JSON のコメント・対のないサロゲートの扱い、Ruby の `inspect` が出す未割当の符号位置の表記。
 - **Ruby 製 Verifier**: C1 自身の .lbc を C0 の `exec` が読むとき、Ruby 製の Verifier は動く(実行基盤)。C1 の `verify`・`build` の判定がそれを使わないことは、差分テストと、C0 の Verifier を緩める変異で確かめる。
-- 次: #77〜#80 が命令を足すたびに、`verify_ops.lm` の範囲と `verify.lm` の効果を広げ、`.lbc` の全件(`examples/` の全件)を C1 が受理するようにする。その後に HIR/MIR/SSA の Verifier(SH4)。
+- 次: HIR/MIR/SSA の Verifier(SH4)。C1 が C1 自身を読み込んで実行する(Ruby 製 Verifier を通らない)のは、Ruby を要らなくするネイティブ実行の段階(未着手)。

@@ -1,8 +1,8 @@
 # 検証の対象のバイトコード(C0 の Bytecode::Program に対応。SH3、Issue #81、ADR 0096)。
 # `.lbc` を読んだ結果(lbc_read.lm)と、C1 自身の BcProgram(bytecode.lm。build が書き出す前に検証する)の両方を、この形にして
-# verify.lm が検証する。コード生成が出す BcProgram は検証の前提を満たす形(型は Int・Bool・Unit、オペランドは決まった形)だが、
-# `.lbc` は何でも書ける(未知の opcode・オペランドの形・型名)ので、opcode は文字列、オペランドは整数のリストまで持てる形にする。
-# 型は名前の文字列で持つ(C0 は Symbol)。範囲外の表・命令・型は「未対応」の理由として unsupported に溜める(成功を装わない)。
+# verify.lm が検証する。コード生成が出す BcProgram は検証の前提を満たす形(オペランドは決まった形)だが、`.lbc` は何でも書ける
+# (未知の opcode・オペランドの形・型名)ので、opcode は文字列、オペランドは整数のリストまで持てる形にする。
+# 型は名前の文字列で持つ(C0 は Symbol)。表(構造体・配列型・Map型・列挙型・ブロック型)も持つので、全部の命令・表・型を検証できる(ADR 0108)。
 require "span"
 require "bytecode"
 require "ty"
@@ -33,13 +33,48 @@ struct VSource
   text: String
 end
 
+# 構造体表の項目(C0 の Bytecode::StructType)。フィールドは宣言順の [名前, 型の名前]。
+struct VStructField
+  name: String
+  type_name: String
+end
+
+struct VStruct
+  name: String
+  fields: Array[VStructField]
+end
+
+# 列挙型表の項目(C0 の Bytecode::EnumType)。変種は宣言順の [コンストラクタ名, payload の型の名前の列]。
+struct VVariant
+  name: String
+  fields: Array[String]
+end
+
+struct VEnum
+  name: String
+  variants: Array[VVariant]
+end
+
+# 型の表5つ(構造体表・配列型表・Map型表・列挙型表・ブロック型表)。型は名前の文字列で持つ(`Array[Int]`・`Map[String,Int]`・`Fn[Int,Int]`)。
+struct VTables
+  structs: Array[VStruct]
+  array_types: Array[String]
+  map_types: Array[String]
+  enums: Array[VEnum]
+  block_types: Array[String]
+end
+
 struct VProg
   instrs: Array[VInstr]
   consts: Array[Const]
   fns: Array[VFn]
   top_locals: Int
   source: Option[VSource]
-  unsupported: Array[String]
+  structs: Array[VStruct]
+  array_types: Array[String]
+  map_types: Array[String]
+  enums: Array[VEnum]
+  block_types: Array[String]
 end
 
 module Luma::Vprog
@@ -65,21 +100,54 @@ module Luma::Vprog
       fns.push(VFn.new(name: f.name, params: names, return_type: Luma::Ty.name(f.return_type), locals: f.locals, entry: f.entry))
       i = i + 1
     end
-    VProg.new(instrs: instrs, consts: p.consts, fns: fns, top_locals: p.top_locals,
-              source: Some(VSource.new(path: path, text: text)), unsupported: unsupported_tables(p))
+    VProg.new(instrs: instrs, consts: p.consts, fns: fns, top_locals: p.top_locals, source: Some(VSource.new(path: path, text: text)),
+              structs: structs_of(p), array_types: names_of(p.array_types), map_types: names_of(p.map_types), enums: enums_of(p),
+              block_types: names_of(p.block_types))
   end
 
-  # 構造体表・列挙型表が空でないプログラムは、検証の範囲外(型の名前 `Point`・`Option[Int]` を関数表の型として知らない。ADR 0100)。範囲外の命令
-  # (NEW_STRUCT・NEW_VARIANT ほか)だけでは、引数・戻り型にだけ構造体・列挙型を使う関数を見落とすので、表の有無でも「未対応」にする。
-  def unsupported_tables(p: BcProgram): Array[String]
-    reasons: Array[String] = []
-    if p.structs.len() > 0
-      reasons.push("構造体表(#{p.structs.len()}個)")
+  # 型の表(`TyArray`・`TyMap`・`TyFn` の列)を、型の名前の列に。
+  def names_of(types: Array[Ty]): Array[String]
+    names: Array[String] = []
+    i = 0
+    while i < types.len()
+      names.push(Luma::Ty.name(types[i]))
+      i = i + 1
     end
-    if p.enums.len() > 0
-      reasons.push("列挙型表(#{p.enums.len()}個)")
+    names
+  end
+
+  def structs_of(p: BcProgram): Array[VStruct]
+    out: Array[VStruct] = []
+    i = 0
+    while i < p.structs.len()
+      fields: Array[VStructField] = []
+      k = 0
+      while k < p.structs[i].fields.len()
+        f = p.structs[i].fields[k]
+        fields.push(VStructField.new(name: f.name, type_name: Luma::Ty.name(f.ty)))
+        k = k + 1
+      end
+      out.push(VStruct.new(name: p.structs[i].name, fields: fields))
+      i = i + 1
     end
-    reasons
+    out
+  end
+
+  def enums_of(p: BcProgram): Array[VEnum]
+    out: Array[VEnum] = []
+    i = 0
+    while i < p.enums.len()
+      variants: Array[VVariant] = []
+      k = 0
+      while k < p.enums[i].variants.len()
+        v = p.enums[i].variants[k]
+        variants.push(VVariant.new(name: v.name, fields: names_of(v.types)))
+        k = k + 1
+      end
+      out.push(VEnum.new(name: p.enums[i].name, variants: variants))
+      i = i + 1
+    end
+    out
   end
 
   def operand_of(o: Operand): VOperand

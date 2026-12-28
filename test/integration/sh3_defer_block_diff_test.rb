@@ -224,7 +224,7 @@ class SH3DeferBlockDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
     end
   end
 
-  # ADR 0100 決定5・ADR 0101: C1 の Verifier は defer・ブロックの命令とブロック型表を未対応として検証せずに書き出す(C0 の build も検証しない)。
+  # ADR 0108(ADR 0100 決定5を置き換え): C1 の build は defer・ブロックの命令・型の表も検証して書き出す。C0 の `luma verify` は全件受理する。
   # その代わり、C1 が書いた .lbc は、C0 の Verifier(`luma verify`)が全件受理する。
   def test_lbc_written_by_c1_is_accepted_by_the_verifier_of_c0
     self.class.report(:valid)
@@ -240,9 +240,9 @@ class SH3DeferBlockDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
     end
   end
 
-  # ADR 0100 決定5・ADR 0101 決定6: C1 の `verify` は、defer・ブロックの命令・ブロック型表・関数型の仮引数を「未対応」と表示して終了コード2にする
-  # (成功を装わず、V011 などの誤った検証エラーにもしない)。
-  def test_c1_verify_reports_defer_and_block_lbc_unsupported_never_as_a_verification_error
+  # ADR 0108(ADR 0100 決定5・ADR 0101 決定6を置き換え): C1 の `verify` は、defer・ブロックの命令・ブロック型表・関数型の仮引数を含む .lbc を、
+  # 「未対応」とせず検証し、C0 の `verify` と同じく受理する(合格の1行まで同じ)。
+  def test_c1_verify_accepts_defer_and_block_lbc_like_c0
     self.class.report(:valid)
     %w[df_basic_runs_at_exit bk_two_parameter_block
        bk_function_with_a_block_parameter_never_given_a_block].each do |name|
@@ -251,9 +251,10 @@ class SH3DeferBlockDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
         file = File.join(dir, "#{name}.lbc")
         File.binwrite(file, lbc)
         out, err, status = Open3.capture3(*H::Runners.ruby_cmd, "exec", self.class.lbc, "--", "verify", file, chdir: S::ROOT)
-        assert_equal ["", 2], [out, status.exitstatus], name
-        assert_match(/未対応/, err, name)
-        refute_includes err, "LUMA-V", name
+        expected_out, expected_err, expected_code = run_luma("verify", file)
+        assert_equal [expected_out, expected_err, expected_code], [out, err, status.exitstatus], name
+        assert_equal 0, status.exitstatus, name
+        refute_match(/未対応/, err, name)
       end
     end
   end

@@ -259,32 +259,38 @@ module DiffSh3VerifyInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
     }
   end
 
-  # C1 が未対応と表示して非0で終わる(範囲外: 文字列定数・構造体表・範囲外の命令・範囲外の型)。成功を装わない。
-  def out_of_scope
+  # 第1段(ADR 0096)では C1 が「未対応」と表示して非0で終わった入力(文字列定数・構造体表・配列型表・範囲外の命令・範囲外の型)。
+  # 完全な検証(ADR 0108)で範囲内になり、C0 と完全に一致する。期待する code は手で固定(nil は合格)。
+  def formerly_out_of_scope
     string_const = JSON.parse(dump(program([ins(:CONST, 0), ins(:RETURN)])))
     string_const["constants"] = [{ "type" => "string", "value" => "x" }]
     struct_table = base_document.merge("structs" => [{ "name" => "P", "fields" => [{ "name" => "x", "type" => "Int" }] }])
     {
-      "out_string_constant" => JSON.generate(string_const),
-      "out_struct_table" => JSON.generate(struct_table),
-      "out_array_type_table" => JSON.generate(base_document.merge("array_types" => ["Array[Int]"])),
-      "out_concat_opcode" => dump(program([ins(:CONST, 0), ins(:CONCAT, 1), ins(:RETURN)])),
-      "out_new_array_opcode" => dump(program([ins(:NEW_ARRAY, [0, 0]), ins(:RETURN)])),
-      "out_string_param_type" => dump(program([ins(:CONST, 0), ins(:RETURN)], functions: [fn(2, params: [:String], locals: 1)])),
-      "out_array_return_type" => dump(program([ins(:CONST, 0), ins(:RETURN)], functions: [fn(2, ret: :"Array[Int]")]))
+      # 戻り値が String で、関数の戻り型 Int と合わない。
+      "out_string_constant" => [JSON.generate(string_const), "LUMA-V012"],
+      "out_struct_table" => [JSON.generate(struct_table), nil],
+      "out_array_type_table" => [JSON.generate(base_document.merge("array_types" => ["Array[Int]"])), nil],
+      "out_concat_opcode" => [dump(program([ins(:CONST, 0), ins(:CONCAT, 1), ins(:RETURN)])), "LUMA-V012"],
+      "out_new_array_opcode" => [dump(program([ins(:NEW_ARRAY, [0, 0]), ins(:RETURN)])), "LUMA-V002"],
+      # 入口の `CALL 0,0` の引数の個数が、関数の引数の個数(1)と合わない。
+      "out_string_param_type" => [dump(program([ins(:CONST, 0), ins(:RETURN)], functions: [fn(2, params: [:String], locals: 1)])),
+                                  "LUMA-V010"],
+      "out_array_return_type" => [dump(program([ins(:CONST, 0), ins(:RETURN)], functions: [fn(2, ret: :"Array[Int]")])), "LUMA-V012"]
     }
   end
 
   # rubocop:enable Metrics/AbcSize, Metrics/MethodLength, Layout/LineLength
 
-  # 全入力。範囲内(scope: :in。C0 と完全に一致する)と範囲外(scope: :out。C1 は未対応と表示して非0)。
+  # 全入力(すべて scope: :in。C0 と完全に一致する。第1段の範囲外は、完全な検証で範囲内になった。ADR 0108)。
   def corpus
     cases = []
     [valid, structure, flow, with_source, decode].each do |table|
       table.each { |name, (text, code)| cases << Case.new(name: name, text: text, code: code, scope: :in) }
     end
     not_json.each { |name, text| cases << Case.new(name: name, text: text, code: "LUMA-B001", scope: :in) }
-    out_of_scope.each { |name, text| cases << Case.new(name: name, text: text, code: nil, scope: :out) }
+    formerly_out_of_scope.each do |name, (text, code)|
+      cases << Case.new(name: name, text: text, code: code, scope: :in)
+    end
     cases
   end
 end

@@ -41,8 +41,9 @@ class SH0BaseDocsTest < Minitest::Test
   end
 
   # 4節: C0の機能(モジュール)単位の表。Lexer だけが移植済み(Issue #65。差分テストで一致、制約を理由に記録)、Parser は前半だけ
-  # 部分的に移植(Issue #66。下の別のテスト)で、残りは未移植、理由つき。
-  C0_MODULES = %w[Resolver Loader TypeChecker Compiler Verifier Serializer VM Heap Evaluator HIR MIR
+  # 部分的に移植(Issue #66。下の別のテスト)で、残りは未移植、理由つき。Verifier は Issue #81(ADR 0108)で全部を移したので、
+  # この表から外し、下の「移植済みの行」のテストで差分テストの根拠と制約を検査する。
+  C0_MODULES = %w[Resolver Loader TypeChecker Compiler Serializer VM Heap Evaluator HIR MIR
                   Host].freeze
 
   def status_rows
@@ -71,14 +72,15 @@ class SH0BaseDocsTest < Minitest::Test
 
   # 4節: 「移植済み」は差分テストで一致したときだけ。SH2 完了(Issue #67)で、フロントエンド(Lexer・Parser・診断・Span)の行が移植済みになった。
   # どの行も一致の根拠(差分テスト)を持ち、Lexer と Parser の行は制約も持つ。それ以外(SH3 以降)の行は移植済みと言わない。
-  def test_status_table_marks_only_the_front_end_as_ported_with_their_evidence
-    ported = %w[Lexer Parser 診断 Span]
+  # ただし Verifier は、Issue #81(ADR 0108)で C0 の命令66個・全部の表・型を移し、差分テストで一致したので、移植済み(制約つき)。
+  def test_status_table_marks_only_the_front_end_and_the_verifier_as_ported_with_their_evidence
+    ported = %w[Lexer Parser 診断 Span Verifier]
     ported.each do |name|
       row = status_rows.find { |r| r.first.start_with?(name) }
       assert row, name
       assert_includes row[1], "移植済み", name
       assert_includes row[2], "差分テスト", name
-      assert_includes row[2], "制約", name if %w[Lexer Parser].include?(name)
+      assert_includes row[2], "制約", name if %w[Lexer Parser Verifier].include?(name)
     end
     status_rows.reject { |r| ported.any? { |name| r.first.start_with?(name) } }.each do |other|
       refute_match(/\A移植済み/, other[1].to_s, other.first)
