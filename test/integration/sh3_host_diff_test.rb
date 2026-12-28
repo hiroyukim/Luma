@@ -72,7 +72,9 @@ class SH3HostDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
     { "host_open_returns_int" => "FD_OPEN", "host_read_returns_int" => "FD_READ",
       "host_write_returns_int" => "FD_WRITE", "host_close_returns_int" => "FD_CLOSE",
       "host_args_returns_array_of_string" => "HOST_ARGS", "host_take_error_message_returns_string" => "HOST_TAKE_ERROR",
-      "host_take_bytes_returns_bytes" => "HOST_TAKE_BYTES", "host_exit_returns_unit" => "HOST_EXIT" }.each do |name, op|
+      "host_take_bytes_returns_bytes" => "HOST_TAKE_BYTES", "host_exit_returns_unit" => "HOST_EXIT",
+      "host_term_raw_returns_int" => "TERM_RAW", "host_term_size_returns_int" => "TERM_SIZE",
+      "host_poll_returns_int" => "POLL" }.each do |name, op|
       instrs = lbc_json(name)["instructions"].select { |i| i["op"] == op }
       assert_equal 1, instrs.size, "#{name}: #{op}"
       assert_nil instrs.first["operand"], "#{name}: #{op} はオペランドを持たない"

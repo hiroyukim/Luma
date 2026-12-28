@@ -77,7 +77,8 @@ module Luma::VerifyOps
      "STR_SCALARS", "STR_TO_BYTES", "BYTES_SIZE", "NEW_STRUCT", "GET_FIELD", "NEW_VARIANT", "IS_VARIANT", "GET_VARIANT_FIELD",
      "NEW_ARRAY", "INDEX_GET", "ARRAY_PUSH", "ARRAY_SET", "LOAD_LOCAL", "STORE_LOCAL", "POP", "JUMP", "JUMP_IF_FALSE", "CALL",
      "RETURN", "RETURN_UNWIND", "HALT", "DEFER", "DEFER_END", "RES_OPEN", "RES_CLOSE", "BYTES_TO_ARRAY", "FD_OPEN", "FD_READ",
-     "FD_WRITE", "FD_CLOSE", "HOST_ARGS", "HOST_TAKE_ERROR", "HOST_TAKE_BYTES", "HOST_EXIT", "MAKE_BLOCK", "BLOCK_END",
+     "FD_WRITE", "FD_CLOSE", "HOST_ARGS", "HOST_TAKE_ERROR", "HOST_TAKE_BYTES", "HOST_EXIT", "TERM_RAW", "TERM_SIZE", "POLL",
+     "MAKE_BLOCK", "BLOCK_END",
      "CALL_BLOCK", "ARRAY_LEN", "ARRAY_POP", "BYTES_GET", "BYTES_SLICE", "BYTES_CONCAT", "BYTES_FROM_ARRAY", "STR_FROM_BYTES",
      "NEW_MAP", "MAP_SET", "MAP_GET", "MAP_HAS", "MAP_REMOVE", "MAP_LEN", "MAP_KEYS"]
   end
@@ -141,6 +142,9 @@ module Luma::VerifyOps
     m.set("HOST_TAKE_ERROR", VxFixed(types0(), "String", true))
     m.set("HOST_TAKE_BYTES", VxFixed(types0(), "Bytes", true))
     m.set("HOST_EXIT", VxFixed(types1("Int"), "Unit", true))
+    m.set("TERM_RAW", VxFixed(types2("Int", "Int"), "Int", true))
+    m.set("TERM_SIZE", VxFixed(types1("Int"), "Int", true))
+    m.set("POLL", VxFixed(types2("Int", "Int"), "Int", true))
     m.set("NEW_STRUCT", VxNewStruct)
     m.set("GET_FIELD", VxGetField)
     m.set("NEW_VARIANT", VxNewVariant)

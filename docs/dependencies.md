@@ -7,8 +7,11 @@
 | require名 | 用途 | 区分 | 直接依存 |
 |---|---|---|---|
 | `json` | `luma tokens --json` の出力 | Ruby標準ライブラリ | lib/luma/cli.rb |
+| `io/console` | 端末の制御: `host_term_raw`(`IO#raw!`・`IO#cooked!`・`IO#console_mode`)・`host_term_size`(`IO#winsize`)。`host_poll` は `IO#wait_readable`(Ruby 本体)。実の IO を渡されたときだけ遅延して読む(ADR 0107・0113・0115) | Ruby標準ライブラリ(拡張ライブラリ `io/console.so`。**default gem**。公式の標準ライブラリ情報 https://docs.ruby-lang.org/en/4.1/standard_library_md.html の "Default gems" の "Extensions" に掲載。2026-12-29 に WebFetch で確認。bundled gem ではない。確認した Ruby 版: 4.1.0) | lib/luma/host/terminal.rb(他の lib/ は読み込まない) |
 
-他のlib/配下はrequire_relativeのみで、標準ライブラリの追加依存はない(2026-12-29確認、Ruby 4.1.0)。
+他のlib/配下はrequire_relativeのみで、標準ライブラリの追加依存はない(2026-12-29確認、Ruby 4.1.0)。`io/console` は `lib/luma/host/terminal.rb` だけが読む(Issue #102)。
+
+`io/console` の確認(CLAUDE.md 3節、Issue #102、ADR 0115): 配布区分は、Ruby 公式ドキュメントの標準ライブラリ一覧(4.1 版)で default gem の拡張として確認した。default gem という形態だけで認定せず、この環境(Ruby 4.1.0)で `--disable-gems` でも `require "io/console"` が拡張 `io/console.so` を読むこと(`test/integration/host_term_disable_gems_test.rb`)、`IO#console_mode`・`#console_mode=`・`#raw!`・`#cooked!`・`#winsize` が使えることを実測した。FFI・独自C拡張・gem は使わない。**未検証**: 実端末(人間の入力)・`SIGWINCH`・`SIGTSTP`・`SIGHUP`・他の OS(macOS・Windows)での挙動。擬似端末(`PTY`)での手元の実験(下記 ADR 0115)は、テストに入れていない。
 
 `--disable-gems` で `tokens`、`tokens --json`、`ast`、`run`、`build`/`exec`/`disasm`/`verify` が動くことを確認した(Ruby 4.1.0)。`--disable-gems` で `io/console`・`open3`・`digest/sha2`・`json`・`tmpdir`・`set` がrequireできることも4.1.0で確認した(本体が読むのは `json` のみ。他はテストと道具)。4.1.0同梱のjsonは `JSON.pretty_generate([])` が `[]` を返す(3.2.3同梱の2.6系は `[\n\n]`)。本体は開発gem、`bundler/setup`、`Bundler.require` を読み込まない。
 
