@@ -40,12 +40,13 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
 
     def examples
       in_scope = CASES::IN_SCOPE_FILES.map { |n| S.file_input(n) }
-      # #76〜#78・#80 で範囲に入った例は、sh3_collections_・sh3_struct_enum_・sh3_loader_・sh3_defer_block_diff_test.rb が比べる
+      # #76〜#78・#80・#86 で範囲に入った例は、sh3_collections_・sh3_struct_enum_・sh3_loader_・sh3_defer_block_・
+      # sh3_host_diff_test.rb が比べる
       # (ここでは範囲外として数えない)。
       rest = Dir.glob("examples/**/*.lm", base: S::ROOT).sort - CASES::IN_SCOPE_FILES -
              DiffSh3CollectionInputs::IN_SCOPE_FILES - DiffSh3StructEnumInputs::IN_SCOPE_FILES -
              DiffSh3LoaderInputs::IN_SCOPE_FILES - DiffSh3DeferInputs::IN_SCOPE_FILES -
-             DiffSh3GenericsInputs::IN_SCOPE_FILES
+             DiffSh3GenericsInputs::IN_SCOPE_FILES - DiffSh3HostInputs::IN_SCOPE_FILES
       in_scope + rest.map { |n| S.file_input(n, scope: :out) }
     end
 
@@ -82,7 +83,9 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
   # examples/ の残りも、C1 が(一致するのでなければ)未対応と明示する。
   def test_out_of_scope_examples_are_reported_unsupported
     out = self.class.inputs(:examples).select { |i| i.scope == :out }
-    assert_operator out.size + DiffSh3LoaderInputs::IN_SCOPE_FILES.size, :>=, 15 # #78 で範囲に入った分を足す
+    # #78・#86 で範囲に入った分を足す
+    in_other_tests = DiffSh3LoaderInputs::IN_SCOPE_FILES.size + DiffSh3HostInputs::IN_SCOPE_FILES.size
+    assert_operator out.size + in_other_tests, :>=, 15
     results = H.parallel_map(out.map { |i| [i] }) { |input| [input, self.class.output_of(self.class.c1, input)] }
     results.each do |input, (lbc, err, code)|
       assert_match UNSUPPORTED, err, input.name

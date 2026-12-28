@@ -25,12 +25,14 @@ module Luma::Symbols
      "host_args", "host_take_error_message", "host_take_bytes", "host_exit"]
   end
 
-  # この単位(#76)で C1 が扱う組込み関数: [名前, 引数の型, 結果の型, 命令]。C0 の Builtins::FUNCTIONS のうち、文字列と Bytes の純粋な10個
-  # (ADR 0012・0025・0057・0062)。残りの Host の組込み(host_*・open_resource・close_resource)は範囲外(subset.lm が「未対応」にする)。
+  # C1 が扱う組込み関数: [名前, 引数の型, 結果の型, 命令]。C0 の Builtins::FUNCTIONS のうち、文字列と Bytes の純粋な10個(#76。ADR 0012・
+  # 0025・0057・0062)と、最小 Host ABI の `host_*` 8個(#86。ADR 0065・0066・0073・0104。名前・型・命令は C0 と同じ)。残りの `open_resource`・
+  # `close_resource`(ADR 0020 の資源の窓口)は範囲外(subset.lm が「未対応」にする)。
   # string_from_utf8 の結果 Option[String] は、型検査がその場で単相化して列挙型表に載せる(C0 の call_result_type)。
   def supported_builtins: Array[String]
     ["bytesize", "scalar_count", "to_bytes", "byte_length", "bytes_get", "bytes_slice", "bytes_concat", "bytes_from_array",
-     "string_from_utf8", "byte_array"]
+     "string_from_utf8", "byte_array", "host_open", "host_read", "host_write", "host_close", "host_args", "host_take_error_message",
+     "host_take_bytes", "host_exit"]
   end
 
   def is_supported_builtin(name: String): Bool
@@ -58,6 +60,30 @@ module Luma::Symbols
     elsif Luma::Str.same(name, "byte_array")
       Some(FnSig.new(name: name, params: [TyBytes], ret: int_array))
     else
+      host_sig(name)
+    end
+  end
+
+  # Host の組込み(最小 Host ABI。C0 の Builtins::FUNCTIONS の host_*)。0以上が成功・負が失敗で、-r が種別コード(ADR 0065 決定1)。
+  def host_sig(name: String): Option[FnSig]
+    no_params: Array[Ty] = []
+    if Luma::Str.same(name, "host_open")
+      Some(FnSig.new(name: name, params: [TyString, TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "host_read")
+      Some(FnSig.new(name: name, params: [TyInt, TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "host_write")
+      Some(FnSig.new(name: name, params: [TyInt, TyBytes], ret: TyInt))
+    elsif Luma::Str.same(name, "host_close")
+      Some(FnSig.new(name: name, params: [TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "host_args")
+      Some(FnSig.new(name: name, params: no_params, ret: TyArray(TyString)))
+    elsif Luma::Str.same(name, "host_take_error_message")
+      Some(FnSig.new(name: name, params: no_params, ret: TyString))
+    elsif Luma::Str.same(name, "host_take_bytes")
+      Some(FnSig.new(name: name, params: no_params, ret: TyBytes))
+    elsif Luma::Str.same(name, "host_exit")
+      Some(FnSig.new(name: name, params: [TyInt], ret: TyUnit))
+    else
       None
     end
   end
@@ -82,8 +108,31 @@ module Luma::Symbols
       "BYTES_FROM_ARRAY"
     elsif Luma::Str.same(name, "string_from_utf8")
       "STR_FROM_BYTES"
-    else
+    elsif Luma::Str.same(name, "byte_array")
       "BYTES_TO_ARRAY"
+    else
+      host_opcode(name)
+    end
+  end
+
+  # Host の組込みの命令(C0 の Builtins::FUNCTIONS の opcode。オペランドなし)。
+  def host_opcode(name: String): String
+    if Luma::Str.same(name, "host_open")
+      "FD_OPEN"
+    elsif Luma::Str.same(name, "host_read")
+      "FD_READ"
+    elsif Luma::Str.same(name, "host_write")
+      "FD_WRITE"
+    elsif Luma::Str.same(name, "host_close")
+      "FD_CLOSE"
+    elsif Luma::Str.same(name, "host_args")
+      "HOST_ARGS"
+    elsif Luma::Str.same(name, "host_take_error_message")
+      "HOST_TAKE_ERROR"
+    elsif Luma::Str.same(name, "host_take_bytes")
+      "HOST_TAKE_BYTES"
+    else
+      "HOST_EXIT"
     end
   end
 

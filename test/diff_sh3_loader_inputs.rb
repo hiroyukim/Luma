@@ -573,10 +573,8 @@ module DiffSh3LoaderInputs # rubocop:disable Metrics/ModuleLength -- 行数の�
   # 範囲外(`interface`・`impl`・ジェネリック関数。#79。`defer`・`do` は #80 で範囲内)。C1 は「未対応」と表示して非0。名前 => [プロジェクト, 表示に含まれる語]。
   # 位置は、そのファイルの名前で出る。
   UNSUPPORTED = {
-    # #79 で interface・impl・ジェネリック関数が範囲に入ったので、`std/io` の範囲外は interface ではなく、最初に見つかる Host の組込み関数 `host_write`
-    # (std/io.lm:34)になった。`std/file` は先に `std/io` を読むので同じ場所で止まる。
-    "std_io_uses_a_host_builtin" => [{ "main.lm" => "require \"std/io\"\n#{MAIN_INT}" }, "組込み関数 host_write", "std/io.lm"],
-    "std_file_stops_at_the_first_host_builtin_in_std_io" => [{ "main.lm" => "require \"std/file\"\n#{MAIN_INT}" }, "組込み関数 host_write", "std/io.lm"],
+    # `std/io`・`std/file` は #86(ADR 0104)で Host の組込み `host_*` が範囲内になり、範囲内になった(入力は diff_sh3_host_inputs.rb)。
+    # 資源の組込み(open_resource・close_resource)だけが範囲外のまま残る。
     "module_with_a_host_builtin" => [
       { "main.lm" => "module M\n  def f(h: Int): Int\n    close_resource(h)\n    h\n  end\nend\n#{MAIN_INT}" }, "組込み関数 close_resource", "main.lm"
     ]

@@ -11,6 +11,7 @@ require "diff_sh3_struct_enum_inputs"
 require "diff_sh3_generics_inputs"
 require "diff_sh3_loader_inputs"
 require "diff_sh3_defer_inputs"
+require "diff_sh3_host_inputs"
 
 # Issue #75(SH3 の最初の縦スライス)のテストで共有する補助。C0 の `build` と C1(compiler/main.lm を C0 で build した .lbc を
 # `exec` したもの)の `build` を、別Rubyプロセス(--disable-gems)で動かし、[.lbc の内容, stderr, 終了コード] を返す実行器にする。
@@ -191,6 +192,19 @@ module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は�
 
   def defer_unsupported_inputs
     DiffSh3DeferInputs::UNSUPPORTED.map { |n, (text, _w)| input(n, text, scope: :out, kind: :sh3_defer_out) }
+  end
+
+  # Issue #86(Host 組込み host_*・std/io・std/file・std/fs・std/memio の require)の入力。プロジェクト形式(ADR 0104)。
+  def host_valid_inputs
+    DiffSh3HostInputs::VALID.map { |n, files| project_input(n, files, scope: :in, kind: :sh3_host_valid) }
+  end
+
+  def host_error_inputs
+    DiffSh3HostInputs::ERRORS.map { |n, (files, _code)| project_input(n, files, scope: :in, kind: :sh3_host_error) }
+  end
+
+  def host_unsupported_inputs
+    DiffSh3HostInputs::UNSUPPORTED.map { |n, (files, _what, _file)| project_input(n, files, scope: :out, kind: :sh3_host_out) }
   end
 
   # C1 の .lbc を、同じプロセスの中で1回だけ作る(テストクラスごとに作り直さない。時間を伸ばさないため)。
