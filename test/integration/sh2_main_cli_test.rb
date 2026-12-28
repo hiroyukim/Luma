@@ -3,6 +3,7 @@
 require "minitest/autorun" unless defined?(Minitest::Test)
 require "test_helper"
 require "tmpdir"
+require "fileutils"
 
 # Issue #62(SH2): compiler/main.lm(C1の入口)のCLIを別Rubyプロセス(--disable-gems)で検査する。C0を基準に比べる。
 # 根拠: Issue #62 の受け入れ条件1・4・5・6、docs/spec/self_hosting.md 2節・7節(SH2)、6節(host_args)、ADR 0067。
@@ -16,7 +17,8 @@ class SH2MainCLITest < Minitest::Test
 
   def self.c1_lbc
     @c1_lbc ||= begin
-      dir = Dir.mktmpdir
+      dir = Dir.mktmpdir("luma-main-cli")
+      at_exit { FileUtils.remove_entry(dir) if File.directory?(dir) }
       path = File.join(dir, "c1.lbc")
       out, err, code = Open3.capture3(RbConfig.ruby, "--disable-gems", "-I#{LIB}",
                                       File.join(LumaTestHelper::ROOT, "bin/luma"), "build", MAIN, "-o", path,

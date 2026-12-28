@@ -160,7 +160,7 @@ class SH3CoreDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -- 
     self.class.report(:valid)
     input = self.class.input(:valid, "fib")
     first = self.class.output_of(self.class.c1, input)
-    assert_equal first, S.build_with([*H::Runners.ruby_cmd, "exec", self.class.lbc, "--"], input.path)
+    assert_equal first, S.build_with(H::C1Pool.shared(self.class.lbc), input.path)
     assert_equal first.first, build_in_other_directory(input)
     assert_includes first.first, "\"path\": \"fib.lm\""
     refute_includes first.first, S.inputs_dir

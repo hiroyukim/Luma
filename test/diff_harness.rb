@@ -311,7 +311,10 @@ module DiffHarness
 
     private
 
+    # 空きが無いときは待つ。待ち時間は 0.01 秒から 0.05 秒まで伸ばす(待つスレッドが多いと、全スロットを開いて調べる回数が
+    # 全体の CPU を食うため。Issue #87)。1回の実行は 0.1 秒以上なので、待ちの伸びは実行時間に比べて小さい。
     def acquire
+      wait = 0.01
       loop do
         @paths.each do |path|
           file = File.new(path, File::RDWR | File::CREAT, 0o600)
@@ -319,7 +322,8 @@ module DiffHarness
 
           file.close
         end
-        sleep 0.01
+        sleep(wait)
+        wait = [wait * 1.5, 0.05].min
       end
     end
   end
@@ -520,15 +524,214 @@ module DiffHarness
       end
     end
 
-    def c1(lbc)
+    # C1 の実行器。常駐の C1(C1Pool)で動かす(Issue #87)。workers: 同時に動かす常駐の上限(省略時は LUMA_C1_WORKERS または 6。
+    # 0 なら常駐させず、毎回 `luma exec` の別プロセス)。
+    def c1(lbc, workers: C1Pool.default_workers)
       lambda do |mode, path|
         raise LoadFailure, "C1の .lbc がありません: #{lbc}" unless File.file?(lbc)
 
-        out, err, status = PROCESS_SLOTS.run do
-          Open3.capture3(*ruby_cmd, "exec", lbc, "--", mode.first, path, *mode.drop(1), chdir: ROOT)
-        end
-        [out, err, status.exitstatus]
+        C1Pool.shared(lbc, size: workers).capture([mode.first, path, *mode.drop(1)])
       end
+    end
+  end
+
+  # 常駐の C1(Issue #87)。`luma exec <c1.lbc> -- 引数...` は、1回ごとに .lbc(約7MB)の読込みと検証に約0.6秒かかる。差分テストは
+  # C1 を数千回動かすので、test/c1_worker.rb を常駐させ、読込みと検証を最初の1回にする。結果([stdout, stderr, 終了コード])は
+  # 本物の exec と同じ(実行ごとに VM・Heap を作り直す。C1PoolTest が同じであることを検査する)。常駐を起こせない・要求の途中で
+  # 落ちたときは、その要求を本物の exec でやり直す(診断も実装バグの表示も、従来のまま)。同時に動かす数は、プロセスをまたぐ
+  # スロット(PROCESS_SLOTS)が止める。
+  class C1Pool # rubocop:disable Metrics/ClassLength -- 常駐の起動・要求・後始末を1か所に置く
+    WORKER = File.join(ROOT, "test/c1_worker.rb")
+    Worker = Struct.new(:stdin, :stdout, :wait, :pid, :drain)
+    @shared = {}
+    @shared_lock = Mutex.new
+
+    # 常駐を持つ .lbc の数の上限。変異ごとに .lbc が違うので、使い終えた(動いていない)古いものから終わらせる(メモリを溜めない)。
+    MAX_POOLS = 8
+
+    class << self
+      # 同じ .lbc(パスと大きさ・更新時刻が同じ)には1つの常駐を共有する。
+      def shared(lbc, size: default_workers)
+        key = [lbc, File.size(lbc), File.mtime(lbc).to_r, size]
+        evicted = []
+        pool = @shared_lock.synchronize do
+          @shared[key] ||= new(lbc, size: size).tap { evicted = evict_idle(key) }
+        end
+        evicted.each(&:close)
+        pool
+      end
+
+      def default_workers
+        raw = ENV.fetch("LUMA_C1_WORKERS", nil)
+        return 6 if raw.nil?
+        raise ArgumentError, "LUMA_C1_WORKERS は0以上の整数: #{raw.inspect}" unless raw.match?(/\A\d+\z/)
+
+        raw.to_i
+      end
+
+      def close_all
+        pools = @shared_lock.synchronize { @shared.values.tap { @shared.clear } }
+        pools.each(&:close)
+      end
+
+      # 上限を超えた分を、動いていない古いものから外す(@shared_lock の中で呼ぶ。閉じるのは呼出し側が外でする)。
+      def evict_idle(keep)
+        victims = @shared.keys.reject { |k| k == keep }.select { |k| @shared[k].idle? }
+        victims.first([@shared.size - MAX_POOLS, 0].max).map { |k| @shared.delete(k) }
+      end
+
+      # 使い終わった .lbc の常駐を終わらせる(変異ごとに .lbc が違うので、溜めない)。
+      def release(lbc)
+        pools = @shared_lock.synchronize { @shared.keys.select { |k| k.first == lbc }.map { |k| @shared.delete(k) } }
+        pools.each(&:close)
+      end
+    end
+
+    # 終了時に常駐を終わらせる。Minitest の実行(at_exit)より後に走るよう、after_run にも登録する(どちらも何度呼んでも安全)。
+    at_exit { close_all }
+    Minitest.after_run { close_all } if defined?(Minitest)
+
+    attr_reader :lbc
+
+    def initialize(lbc, size:, slots: PROCESS_SLOTS)
+      raise ArgumentError, "常駐の数は0以上: #{size}" unless size.is_a?(Integer) && size >= 0
+
+      @lbc = lbc
+      @size = size
+      @slots = slots
+      @lock = Mutex.new
+      @cond = ConditionVariable.new
+      @idle = []
+      @workers = []
+      @starting = 0
+      @busy = 0
+      @unavailable = size.zero? # 起動に失敗したら、以後は本物の exec だけ
+    end
+
+    # args: `exec <lbc> --` の後ろの引数。戻り値は [stdout, stderr, 終了コード]。
+    def capture(args)
+      @lock.synchronize { @busy += 1 }
+      @slots.run { ask_worker(args) || real_exec(args) }
+    ensure
+      @lock.synchronize { @busy -= 1 }
+    end
+
+    # 要求を処理している最中でない(終わらせても、誰も待たされない)。
+    def idle? = @lock.synchronize { @busy.zero? }
+
+    def worker_count = @lock.synchronize { @workers.size }
+
+    def worker_pids = @lock.synchronize { @workers.map(&:pid) }
+
+    def close
+      workers = @lock.synchronize do
+        @unavailable = true
+        @idle.clear
+        @workers.dup.tap { @workers.clear }
+      end
+      workers.each { |w| stop(w) }
+      @lock.synchronize { @cond.broadcast }
+    end
+
+    private
+
+    def real_exec(args)
+      out, err, status = Open3.capture3(*Runners.ruby_cmd, "exec", @lbc, "--", *args, chdir: ROOT)
+      [out, err, status.exitstatus]
+    end
+
+    def ask_worker(args)
+      worker = take_worker
+      return nil unless worker
+
+      reply = converse(worker, args)
+      if reply
+        give_back(worker)
+      else
+        discard(worker)
+      end
+      reply
+    end
+
+    def converse(worker, args)
+      worker.stdin.puts("#{args.size} #{args.map { |a| [a.b].pack('m0') }.join(' ')}")
+      parts = worker.stdout.gets&.chomp&.split(/ /, 4) # 空の出力も1つの欄なので、空白の連なりを1つにまとめる split(" ") は使わない
+      return nil unless parts && parts[0] == "ok"
+
+      [decode(parts[2]), decode(parts[3]), parts[1].to_i]
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    # Open3.capture3 と同じく、出力は標準の外部エンコーディングの文字列にする(中身は同じバイト列)。
+    def decode(text) = text.to_s.unpack1("m").force_encoding(Encoding.default_external)
+
+    def take_worker
+      @lock.synchronize do
+        loop do
+          return nil if @unavailable
+          return @idle.pop unless @idle.empty?
+
+          if @workers.size + @starting < @size
+            @starting += 1
+            break
+          end
+          @cond.wait(@lock)
+        end
+      end
+      start_worker
+    end
+
+    def start_worker
+      worker = spawn_worker
+      @lock.synchronize do
+        @starting -= 1
+        if worker
+          @workers << worker
+        else
+          @unavailable = true # .lbc を読めない・検証に通らない: 以後は本物の exec が診断を出す
+          @cond.broadcast
+        end
+      end
+      worker
+    end
+
+    def spawn_worker
+      cmd = [RbConfig.ruby, "--disable-gems", "-I#{File.join(ROOT, 'lib')}", WORKER, @lbc]
+      stdin, stdout, stderr, wait = Open3.popen3(*cmd, chdir: ROOT)
+      worker = Worker.new(stdin, stdout, wait, wait.pid, Thread.new { stderr.read })
+      return worker if stdout.gets&.chomp == "ready"
+
+      stop(worker)
+      nil
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    def give_back(worker)
+      @lock.synchronize do
+        @idle << worker
+        @cond.signal
+      end
+    end
+
+    def discard(worker)
+      @lock.synchronize do
+        @workers.delete(worker)
+        @cond.broadcast
+      end
+      stop(worker)
+    end
+
+    # 標準入力を閉じると常駐は終わる。終わらなければ強制終了する(孤児を残さない)。
+    def stop(worker)
+      worker.stdin.close unless worker.stdin.closed?
+      Process.kill("KILL", worker.pid) unless worker.wait.join(5)
+      worker.wait.join
+      worker.stdout.close unless worker.stdout.closed?
+      worker.drain.join
+    rescue SystemCallError, IOError
+      nil
     end
   end
 
@@ -568,6 +771,9 @@ module DiffHarness
     def dir(prefix)
       Dir.mktmpdir(prefix).tap { |d| DIRS << d }
     end
+
+    # C1 の .lbc(約7MB)の置き場所。終了時に消える一時ディレクトリの中の c1.lbc。
+    def lbc_path = File.join(dir("luma-c1"), "c1.lbc")
 
     def cleanup
       FileUtils.rm_rf(DIRS.pop) until DIRS.empty?

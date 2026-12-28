@@ -43,8 +43,13 @@ class SH0ExecPartsTest < Minitest::Test
   COMPILER_PARTS = %r{\Aluma/(lexer|parser|resolver|resolver_names|type_checker|typecheck|compiler|loader|ast|
                               ast_printer|hir|mir|interfaces)(\.rb|/)}x
 
+  def teardown
+    (@dirs || []).each { |d| FileUtils.remove_entry(d) if File.directory?(d) }
+  end
+
   def lbc_of(example)
-    dir = Dir.mktmpdir
+    dir = Dir.mktmpdir("luma-parts")
+    (@dirs ||= []) << dir
     lbc = File.join(dir, "p.lbc")
     assert_equal ["", "", 0], luma("build", example, "-o", lbc)
     lbc

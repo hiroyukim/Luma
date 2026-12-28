@@ -215,7 +215,7 @@ class SH3VerifyDiffTest < Minitest::Test # rubocop:disable Metrics/ClassLength -
       mutation.apply(S::COMPILER, dir)
       lbc = S.build_c1(dir)
       src = S.write_input("verify_before_write", "1 + 2\n")
-      lbc_out = S.build_with([*H::Runners.ruby_cmd, "exec", lbc, "--"], src)
+      lbc_out = S.build_with(H::C1Pool.shared(lbc), src)
       assert_equal "", lbc_out[0]
       assert_match(/error\[LUMA-V005\]: bytecode does not end with HALT/, lbc_out[1])
       assert_equal 2, lbc_out[2]
