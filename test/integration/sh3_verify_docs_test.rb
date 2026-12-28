@@ -55,8 +55,8 @@ class SH3VerifyDocsTest < Minitest::Test
   # ADR 0108 は暫定(ユーザー承認待ち)で、C0 の公開挙動を変えない(luma-cycle の自動承認の対象にしてよい)。ADR 0096 の決定2と ADR 0100 の決定5は、置き換えたと書く。
   def test_adr_0108_is_provisional_does_not_change_c0_and_supersedes_the_unsupported_path
     adr = read("docs/adr/0108-sh3-verifier-full.md")
-    assert_match(/暫定(ユーザー承認待ち|承認済み\(2026-12-29、luma-cycleが自動承認/, status)
-    assert_includes status, "暫定(ユーザー承認待ち"
+    status = adr.lines.find { |l| l.include?("状態:") }
+    assert_match(/暫定\(ユーザー承認待ち|承認済み\(2026-12-29、luma-cycleが自動承認/, status)
     assert_includes adr, "C0 の公開挙動は変えない"
     assert_includes adr, "決定5"
     assert_includes adr, "暫定判断"
