@@ -1,8 +1,8 @@
 # Serializer の読込み側(C0 の lib/luma/bytecode/serializer/decoder.rb・fields.rb に対応。SH3、Issue #81、ADR 0096)。
 # JSON の `.lbc` を VProg にする。形の検査(LUMA-B001〜B004)だけで、意味(範囲・型・スタック)は verify.lm が見る。検査の順序・文言は
 # C0 の Decoder と同じ: UTF-8 → JSON → 見出し(B002・B003)→ instructions → constants → spans → functions → top_locals → 型の表 → source。
-# 範囲(Int・Bool・Unit)の外の表(構造体・配列型・Map型・列挙型・ブロック型が空でない)と文字列の定数は、読込みは続けるが
-# `unsupported` に理由を溜める(成功を装わない。要素の形の検査は C0 と違い、行わない)。
+# 型の表(構造体・配列型・Map型・列挙型・ブロック型)と文字列の定数も、C0 の Decoder と同じ形の検査(B004)をして読む(ADR 0108。第1段の
+# 「未対応」は無くなった)。型名は識別子の形だけを許し、意味(既知の型か)は verify.lm が見る。
 # 制約: B001 の文言は C1 独自(C0 は Ruby の json のメッセージで、版で変わる)。JSON のコメント・対のないサロゲートは拒否する(jread.lm)。
 require "std/error"
 require "std/bytes"
@@ -46,7 +46,8 @@ module Luma::LbcRead
       program = try(build_program(members))
       source = try(decode_source(member_of(members, "source")))
       Ok(VProg.new(instrs: program.instrs, consts: program.consts, fns: program.fns, top_locals: program.top_locals,
-                   source: source, unsupported: program.unsupported))
+                   source: source, structs: program.structs, array_types: program.array_types, map_types: program.map_types,
+                   enums: program.enums, block_types: program.block_types))
     else
       Err(failure("LUMA-B002", "bytecode must be a JSON object"))
     end
@@ -211,8 +212,7 @@ module Luma::LbcRead
       instrs.push(try(decode_instruction(raw[i], i)))
       i = i + 1
     end
-    unsupported: Array[String] = []
-    consts = try(decode_constants(members, unsupported))
+    consts = try(decode_constants(members))
     i = 0
     while i < raw.len()
       span = try(decode_span(raw[i]))
@@ -221,8 +221,9 @@ module Luma::LbcRead
     end
     fns = try(decode_functions(members))
     top_locals = try(natural(members, "top_locals", "top_locals"))
-    try(decode_tables(members, unsupported))
-    Ok(VProg.new(instrs: instrs, consts: consts, fns: fns, top_locals: top_locals, source: None, unsupported: unsupported))
+    tables = try(decode_tables(members))
+    Ok(VProg.new(instrs: instrs, consts: consts, fns: fns, top_locals: top_locals, source: None, structs: tables.structs,
+                 array_types: tables.array_types, map_types: tables.map_types, enums: tables.enums, block_types: tables.block_types))
   end
 
   def decode_instruction(v: Jv, index: Int): Result[VInstr, Diagnostic]
@@ -265,18 +266,18 @@ module Luma::LbcRead
     end
   end
 
-  def decode_constants(members: Array[JvMember], unsupported: Array[String]): Result[Array[Const], Diagnostic]
+  def decode_constants(members: Array[JvMember]): Result[Array[Const], Diagnostic]
     raw = try(list(members, "constants"))
     consts: Array[Const] = []
     i = 0
     while i < raw.len()
-      consts.push(try(decode_constant(raw[i], i, unsupported)))
+      consts.push(try(decode_constant(raw[i], i)))
       i = i + 1
     end
     Ok(consts)
   end
 
-  def decode_constant(v: Jv, index: Int, unsupported: Array[String]): Result[Const, Diagnostic]
+  def decode_constant(v: Jv, index: Int): Result[Const, Diagnostic]
     entry = try(object(v, "constant #{index}"))
     kind = member_of(entry, "type")
     case kind
@@ -302,9 +303,7 @@ module Luma::LbcRead
       elsif Luma::Str.same(name, "unit")
         return Ok(ConstUnit)
       elsif Luma::Str.same(name, "string")
-        try(string(entry, "value", "constant #{index} value"))
-        unsupported.push("文字列の定数")
-        return Ok(ConstUnit)
+        return Ok(ConstStr(try(string(entry, "value", "constant #{index} value"))))
       end
     else
       ()
@@ -383,26 +382,119 @@ module Luma::LbcRead
     Ok(VFn.new(name: name, params: params, return_type: ret, locals: locals, entry: first))
   end
 
-  # 型の表。この単位の範囲では、すべて空であること。空でなければ読込みは続け、未対応の理由に足す。`structs` は必須、
-  # 他の4つ(array_types・map_types・enums・block_types)はキーが無ければ空の表(C0 の後から足した互換の項目)。
-  def decode_tables(members: Array[JvMember], unsupported: Array[String]): Result[Unit, Diagnostic]
-    try(table_size(members, "structs", true, unsupported, "構造体表"))
-    try(table_size(members, "array_types", false, unsupported, "配列型表"))
-    try(table_size(members, "map_types", false, unsupported, "Map型表"))
-    try(table_size(members, "enums", false, unsupported, "列挙型表"))
-    try(table_size(members, "block_types", false, unsupported, "ブロック型表"))
-    Ok(())
+  # 型の表(C0 の Serializer::Tables)。順序は構造体表・配列型表・Map型表・列挙型表・ブロック型表。`structs` は必須、他の4つ(array_types・
+  # map_types・enums・block_types)はキーが無ければ空の表(C0 の後から足した互換の項目)。
+  def decode_tables(members: Array[JvMember]): Result[VTables, Diagnostic]
+    structs = try(decode_structs(members))
+    array_types = try(decode_type_list(members, "array_types"))
+    map_types = try(decode_type_list(members, "map_types"))
+    enums = try(decode_enums(members))
+    block_types = try(decode_type_list(members, "block_types"))
+    Ok(VTables.new(structs: structs, array_types: array_types, map_types: map_types, enums: enums, block_types: block_types))
   end
 
-  def table_size(members: Array[JvMember], key: String, required: Bool, unsupported: Array[String], label: String): Result[Unit, Diagnostic]
-    if required == false && has_key(members, key) == false
-      return Ok(())
+  def decode_structs(members: Array[JvMember]): Result[Array[VStruct], Diagnostic]
+    raw = try(list(members, "structs"))
+    out: Array[VStruct] = []
+    i = 0
+    while i < raw.len()
+      out.push(try(decode_struct(raw[i], i)))
+      i = i + 1
     end
-    items = try(list(members, key))
-    if items.len() > 0
-      unsupported.push(label)
+    Ok(out)
+  end
+
+  # フィールド(名前と型)を先に読んでから、構造体の名前(C0 の decode_struct と同じ順序)。
+  def decode_struct(v: Jv, index: Int): Result[VStruct, Diagnostic]
+    entry = try(object(v, "struct #{index}"))
+    raw = try(list(entry, "fields"))
+    fields: Array[VStructField] = []
+    i = 0
+    while i < raw.len()
+      field = try(object(raw[i], "struct #{index} field"))
+      field_name = try(string(field, "name", "struct #{index} field name"))
+      type_text = try(string(field, "type", "struct #{index} field type"))
+      fields.push(VStructField.new(name: field_name, type_name: try(type_name(type_text))))
+      i = i + 1
     end
-    Ok(())
+    Ok(VStruct.new(name: try(string(entry, "name", "struct #{index} name")), fields: fields))
+  end
+
+  # 型名の表(配列型表・Map型表・ブロック型表)。キーが無ければ空。あれば、配列で、すべて文字列で、すべて識別子の形。
+  def decode_type_list(members: Array[JvMember], key: String): Result[Array[String], Diagnostic]
+    out: Array[String] = []
+    if has_key(members, key) == false
+      return Ok(out)
+    end
+    raw = try(list(members, key))
+    texts: Array[String] = []
+    i = 0
+    while i < raw.len()
+      case raw[i]
+      in JvStr(s)
+        texts.push(s)
+      else
+        return Err(malformed("#{key} must be strings"))
+      end
+      i = i + 1
+    end
+    i = 0
+    while i < texts.len()
+      out.push(try(type_name(texts[i])))
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  def decode_enums(members: Array[JvMember]): Result[Array[VEnum], Diagnostic]
+    out: Array[VEnum] = []
+    if has_key(members, "enums") == false
+      return Ok(out)
+    end
+    raw = try(list(members, "enums"))
+    i = 0
+    while i < raw.len()
+      out.push(try(decode_enum(raw[i], i)))
+      i = i + 1
+    end
+    Ok(out)
+  end
+
+  def decode_enum(v: Jv, index: Int): Result[VEnum, Diagnostic]
+    entry = try(object(v, "enum #{index}"))
+    raw = try(list(entry, "variants"))
+    variants: Array[VVariant] = []
+    i = 0
+    while i < raw.len()
+      variants.push(try(decode_variant(raw[i], index)))
+      i = i + 1
+    end
+    Ok(VEnum.new(name: try(string(entry, "name", "enum #{index} name")), variants: variants))
+  end
+
+  # 変種: 名前と、payload の型の名前の列(C0 の decode_enum。型が文字列でなければ先に拒否し、名前を読んでから型名の形を見る)。
+  def decode_variant(v: Jv, index: Int): Result[VVariant, Diagnostic]
+    variant = try(object(v, "enum #{index} variant"))
+    raw = try(list(variant, "fields"))
+    texts: Array[String] = []
+    i = 0
+    while i < raw.len()
+      case raw[i]
+      in JvStr(s)
+        texts.push(s)
+      else
+        return Err(malformed("enum #{index} variant fields must be strings"))
+      end
+      i = i + 1
+    end
+    variant_name = try(string(variant, "name", "enum #{index} variant name"))
+    types: Array[String] = []
+    i = 0
+    while i < texts.len()
+      types.push(try(type_name(texts[i])))
+      i = i + 1
+    end
+    Ok(VVariant.new(name: variant_name, fields: types))
   end
 
   def decode_source(v: Jv): Result[Option[VSource], Diagnostic]

@@ -2,10 +2,9 @@
 # ADR 0088・0093・0100)。
 # 順序は C0 と同じ: 字句(Lexer)→ 構文(Parser)→ [C1 だけ: 範囲の検査 subset.lm]→ 名前(resolver.lm)→ 型検査(typecheck.lm、main の
 # 検査を含む)→ コード生成(codegen.lm)→ `.lbc` の文字列(lbc.lm)。Verifier は通さない(生成したバイトコードは C0 の `exec` が読込み時に
-# 検証する)。**Issue #81(ADR 0096)から、`.lbc` の文字列を作る前に、C1 の Verifier(verify.lm)で同じ検証をする**(通らなければ診断を
-# 返し、`.lbc` は作らない。C0 の `build` は検証せず、`exec`・`verify` が読込み時に検証する)。**Verifier の範囲外の命令・表を含む
-# プログラムは、検証せずに書き出す**(ADR 0100 決定5。文字列・配列・Map・構造体・列挙型・case/in・try が該当する。範囲外を黙って通すのではなく、
-# C1 が書いた .lbc を C0 の Verifier が全件受理することを差分テストで検査する)。ファイルの読み書き・引数の処理は cli.lm。最初の診断で止め、`.lbc` は作らない。
+# 検証する)。**Issue #81(ADR 0096・0108)から、`.lbc` の文字列を作る前に、C1 の Verifier(verify.lm)で、全部の命令・表・型について同じ検証をする**
+# (通らなければ診断を返し、`.lbc` は作らない。C0 の `build` は検証せず、`exec`・`verify` が読込み時に検証する)。第1段(ADR 0096・0100 決定5)にあった
+# 「Verifier の範囲外のプログラムは検証せずに書き出す」経路は、ADR 0108 で無くなった。ファイルの読み書き・引数の処理は cli.lm。最初の診断で止め、`.lbc` は作らない。
 # 結果は、成功なら `.lbc` の文字列、失敗なら診断(C0 と同じ文面・終了コード2)か「未対応」(範囲外の構文。成功を装わない)。
 require "std/error"
 require "std/bytes"
@@ -94,15 +93,8 @@ module Luma::Build
       case Luma::Verify.verify(Luma::Vprog.of_bc(program, path, text))
       in Ok(_)
         Ok(Luma::Lbc.dump_with(program, sources.len() == 1, path, text))
-      in Err(fail)
-        case fail
-        in VerifyDiag(d)
-          Err(BuildDiagnostic(d))
-        in VerifyUnsupported(_)
-          # 文字列・配列・Map・構造体・列挙型の命令・表は Verifier(#81)の範囲外。検証できない範囲は検証せずに書き出す(C0 の build は元々検証しない。
-          # 書き出した .lbc は、C0 の `exec`・`verify` が読込み時に必ず検証する。この扱いは ADR 0100 決定5に記録した。検証の範囲は #78〜#80 で広げる)。
-          Ok(Luma::Lbc.dump_with(program, sources.len() == 1, path, text))
-        end
+      in Err(d)
+        Err(BuildDiagnostic(d))
       end
     in None
       Err(BuildDiagnostic(Luma::Diagnostic.make("C1-INTERNAL", "source is not valid UTF-8", None)))

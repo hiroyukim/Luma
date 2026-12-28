@@ -1,8 +1,9 @@
-# Verifier の命令の表(C0 の lib/luma/bytecode/verifier/structure.rb の SHAPES に対応。SH3、Issue #81、ADR 0096)。
-# `known_names` は C0 が知っている opcode の全部(test が C0 の SHAPES のキーと同じことを検査する)。そのうち、この単位の範囲
-# (Int・Bool・Unit)の命令が `in_range_names`、残りは C0 が受理するが C1 の検証が扱わない(未対応と表示する)。
-# 範囲外の命令を検証することは、`opcode` を足して verify.lm の flow に効果を書く別の単位(#77〜#80)。
-# 変種名はプログラム全体で1つの名前空間(T005)なので、命令の種類は Vx で始める。
+# Verifier の命令の表(C0 の lib/luma/bytecode/verifier/structure.rb の SHAPES と、*_effects.rb の表に対応。SH3、Issue #81、ADR 0096・0108)。
+# `known_names` は C0 が知っている opcode の全部66個(test が C0 の SHAPES のキーと同じことを検査する)。`table` は、名前 → 命令の種類 `Vx`。
+# 完全な検証(ADR 0108)で、66個すべてを検証する(第1段の「範囲外」の一覧は無くなった)。
+# 取り出す型・積む型が固定の命令(文字列/Bytes・資源・fd・Host)は、`VxFixed(引数の型(積む順), 結果の型, 先にスタックの深さを見るか)` にまとめる。
+# C0 の TEXT_SHAPES は引数1個で「取り出してから型を見る」(深さの検査なし)、BytesEffects・FdEffects は「先に深さを見る」(V003 の文言が違う)。
+# 変種名はプログラム全体で1つの名前空間(T005)なので、命令の種類は Vx、オペランドの種別は Vk で始める。
 require "strutil"
 
 enum Vx
@@ -18,7 +19,34 @@ enum Vx
   VxJumpIfFalse
   VxCall
   VxReturn
+  VxReturnUnwind
   VxHalt
+  VxToS
+  VxConcat
+  VxFixed(Array[String], String, Bool)
+  VxNewStruct
+  VxGetField
+  VxNewVariant
+  VxIsVariant
+  VxGetVariantField
+  VxNewArray
+  VxIndexGet
+  VxArrayPush
+  VxArraySet
+  VxArrayLen
+  VxArrayPop
+  VxStrFromBytes
+  VxNewMap
+  VxMapSet
+  VxMapGet
+  VxMapLookup
+  VxMapLen
+  VxMapKeys
+  VxDefer
+  VxDeferEnd
+  VxMakeBlock
+  VxBlockEnd
+  VxCallBlock
 end
 
 # オペランドの種別(C0 の SHAPES の第1要素)。
@@ -28,32 +56,52 @@ enum Vk
   VkSlot
   VkTarget
   VkCall
+  VkCount
+  VkStruct
+  VkField
+  VkArray
+  VkEnum
+  VkMap
+  VkVariant
+  VkVariantField
+  VkDefer
+  VkBlock
+  VkCallBlock
 end
 
 module Luma::VerifyOps
   # BEGIN OPCODES
-  # この単位で検証する(Int・Bool・Unit の範囲)。
-  def in_range_names: Array[String]
-    ["CONST", "NEG", "ADD", "SUB", "MUL", "DIV", "REM", "EQ", "NE", "LT", "LE", "GT", "GE", "LOAD_LOCAL", "STORE_LOCAL", "POP",
-     "JUMP", "JUMP_IF_FALSE", "CALL", "RETURN", "HALT"]
-  end
-
-  # C0 は知っているが、この単位では検証しない(文字列・構造体・列挙型・配列・Map・Bytes・fd・Host・defer・ブロック)。
-  def out_of_range_names: Array[String]
-    ["TO_S", "CONCAT", "STR_BYTESIZE", "STR_SCALARS", "STR_TO_BYTES", "BYTES_SIZE", "NEW_STRUCT", "GET_FIELD", "NEW_VARIANT",
-     "IS_VARIANT", "GET_VARIANT_FIELD", "NEW_ARRAY", "INDEX_GET", "ARRAY_PUSH", "ARRAY_SET", "RETURN_UNWIND", "DEFER",
-     "DEFER_END", "RES_OPEN", "RES_CLOSE", "BYTES_TO_ARRAY", "FD_OPEN", "FD_READ", "FD_WRITE", "FD_CLOSE", "HOST_ARGS",
-     "HOST_TAKE_ERROR", "HOST_TAKE_BYTES", "HOST_EXIT", "MAKE_BLOCK", "BLOCK_END", "CALL_BLOCK", "ARRAY_LEN", "ARRAY_POP",
-     "BYTES_GET", "BYTES_SLICE", "BYTES_CONCAT", "BYTES_FROM_ARRAY", "STR_FROM_BYTES", "NEW_MAP", "MAP_SET", "MAP_GET",
-     "MAP_HAS", "MAP_REMOVE", "MAP_LEN", "MAP_KEYS"]
+  # C0 の Verifier が知っている opcode の全部。
+  def known_names: Array[String]
+    ["CONST", "NEG", "ADD", "SUB", "MUL", "DIV", "REM", "EQ", "NE", "LT", "LE", "GT", "GE", "TO_S", "CONCAT", "STR_BYTESIZE",
+     "STR_SCALARS", "STR_TO_BYTES", "BYTES_SIZE", "NEW_STRUCT", "GET_FIELD", "NEW_VARIANT", "IS_VARIANT", "GET_VARIANT_FIELD",
+     "NEW_ARRAY", "INDEX_GET", "ARRAY_PUSH", "ARRAY_SET", "LOAD_LOCAL", "STORE_LOCAL", "POP", "JUMP", "JUMP_IF_FALSE", "CALL",
+     "RETURN", "RETURN_UNWIND", "HALT", "DEFER", "DEFER_END", "RES_OPEN", "RES_CLOSE", "BYTES_TO_ARRAY", "FD_OPEN", "FD_READ",
+     "FD_WRITE", "FD_CLOSE", "HOST_ARGS", "HOST_TAKE_ERROR", "HOST_TAKE_BYTES", "HOST_EXIT", "MAKE_BLOCK", "BLOCK_END",
+     "CALL_BLOCK", "ARRAY_LEN", "ARRAY_POP", "BYTES_GET", "BYTES_SLICE", "BYTES_CONCAT", "BYTES_FROM_ARRAY", "STR_FROM_BYTES",
+     "NEW_MAP", "MAP_SET", "MAP_GET", "MAP_HAS", "MAP_REMOVE", "MAP_LEN", "MAP_KEYS"]
   end
   # END OPCODES
 
-  def is_out_of_range(name: String): Bool
-    Luma::Str.contains(out_of_range_names(), name)
+  # 引数の型を並べた配列(積む順。`[]`・1個・2個・3個)。
+  def types0: Array[String]
+    none: Array[String] = []
+    none
   end
 
-  # 範囲内の opcode の名前 → 種類。無ければ None(C0 の LUMA-V001 `unknown opcode` か、範囲外)。
+  def types1(a: String): Array[String]
+    [a]
+  end
+
+  def types2(a: String, b: String): Array[String]
+    [a, b]
+  end
+
+  def types3(a: String, b: String, c: String): Array[String]
+    [a, b, c]
+  end
+
+  # opcode の名前 → 種類。無ければ None(C0 の LUMA-V001 `unknown opcode`)。
   def table: Map[String, Vx]
     m = Map[String, Vx]()
     m.set("CONST", VxConst)
@@ -69,6 +117,42 @@ module Luma::VerifyOps
     m.set("LE", VxCompare)
     m.set("GT", VxCompare)
     m.set("GE", VxCompare)
+    m.set("TO_S", VxToS)
+    m.set("CONCAT", VxConcat)
+    # 文字列・Bytes・資源(C0 の TextEffects::TEXT_SHAPES。取り出してから型を見る)
+    m.set("STR_BYTESIZE", VxFixed(types1("String"), "Int", false))
+    m.set("STR_SCALARS", VxFixed(types1("String"), "Int", false))
+    m.set("STR_TO_BYTES", VxFixed(types1("String"), "Bytes", false))
+    m.set("BYTES_SIZE", VxFixed(types1("Bytes"), "Int", false))
+    m.set("RES_OPEN", VxFixed(types1("String"), "Int", false))
+    m.set("RES_CLOSE", VxFixed(types1("Int"), "Unit", false))
+    m.set("BYTES_TO_ARRAY", VxFixed(types1("Bytes"), "Array[Int]", false))
+    # Bytes(C0 の BytesEffects::BYTES_SHAPES。先にスタックの深さを見る)
+    m.set("BYTES_GET", VxFixed(types2("Bytes", "Int"), "Int", true))
+    m.set("BYTES_SLICE", VxFixed(types3("Bytes", "Int", "Int"), "Bytes", true))
+    m.set("BYTES_CONCAT", VxFixed(types2("Bytes", "Bytes"), "Bytes", true))
+    m.set("BYTES_FROM_ARRAY", VxFixed(types1("Array[Int]"), "Bytes", true))
+    # fd・Host(C0 の FdEffects::FD_SHAPES)
+    m.set("FD_OPEN", VxFixed(types2("String", "Int"), "Int", true))
+    m.set("FD_READ", VxFixed(types2("Int", "Int"), "Int", true))
+    m.set("FD_WRITE", VxFixed(types2("Int", "Bytes"), "Int", true))
+    m.set("FD_CLOSE", VxFixed(types1("Int"), "Int", true))
+    m.set("HOST_ARGS", VxFixed(types0(), "Array[String]", true))
+    m.set("HOST_TAKE_ERROR", VxFixed(types0(), "String", true))
+    m.set("HOST_TAKE_BYTES", VxFixed(types0(), "Bytes", true))
+    m.set("HOST_EXIT", VxFixed(types1("Int"), "Unit", true))
+    m.set("NEW_STRUCT", VxNewStruct)
+    m.set("GET_FIELD", VxGetField)
+    m.set("NEW_VARIANT", VxNewVariant)
+    m.set("IS_VARIANT", VxIsVariant)
+    m.set("GET_VARIANT_FIELD", VxGetVariantField)
+    m.set("NEW_ARRAY", VxNewArray)
+    m.set("INDEX_GET", VxIndexGet)
+    m.set("ARRAY_PUSH", VxArrayPush)
+    m.set("ARRAY_SET", VxArraySet)
+    m.set("ARRAY_LEN", VxArrayLen)
+    m.set("ARRAY_POP", VxArrayPop)
+    m.set("STR_FROM_BYTES", VxStrFromBytes)
     m.set("LOAD_LOCAL", VxLoad)
     m.set("STORE_LOCAL", VxStore)
     m.set("POP", VxPop)
@@ -76,7 +160,20 @@ module Luma::VerifyOps
     m.set("JUMP_IF_FALSE", VxJumpIfFalse)
     m.set("CALL", VxCall)
     m.set("RETURN", VxReturn)
+    m.set("RETURN_UNWIND", VxReturnUnwind)
     m.set("HALT", VxHalt)
+    m.set("DEFER", VxDefer)
+    m.set("DEFER_END", VxDeferEnd)
+    m.set("MAKE_BLOCK", VxMakeBlock)
+    m.set("BLOCK_END", VxBlockEnd)
+    m.set("CALL_BLOCK", VxCallBlock)
+    m.set("NEW_MAP", VxNewMap)
+    m.set("MAP_SET", VxMapSet)
+    m.set("MAP_GET", VxMapGet)
+    m.set("MAP_HAS", VxMapLookup)
+    m.set("MAP_REMOVE", VxMapLookup)
+    m.set("MAP_LEN", VxMapLen)
+    m.set("MAP_KEYS", VxMapKeys)
     m
   end
 
@@ -94,6 +191,34 @@ module Luma::VerifyOps
       VkTarget
     in VxCall
       VkCall
+    in VxConcat
+      VkCount
+    in VxNewStruct
+      VkStruct
+    in VxGetField
+      VkField
+    in VxNewArray
+      VkArray
+    in VxArrayPop
+      VkEnum
+    in VxStrFromBytes
+      VkEnum
+    in VxMapGet
+      VkEnum
+    in VxNewMap
+      VkMap
+    in VxNewVariant
+      VkVariant
+    in VxIsVariant
+      VkVariant
+    in VxGetVariantField
+      VkVariantField
+    in VxDefer
+      VkDefer
+    in VxMakeBlock
+      VkBlock
+    in VxCallBlock
+      VkCallBlock
     else
       VkNone
     end

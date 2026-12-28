@@ -317,13 +317,8 @@ module Luma::Cli
         in Ok(_)
           Std::IO.puts("ok: verified #{prog.instrs.len()} instructions, #{prog.fns.len()} functions")
           0
-        in Err(fail)
-          case fail
-          in VerifyDiag(d)
-            report_verify_diagnostic(d, prog.source)
-          in VerifyUnsupported(why)
-            unsupported("verify", "#{why}。この単位の範囲は Int・Bool・Unit だけ")
-          end
+        in Err(d)
+          report_verify_diagnostic(d, prog.source)
         end
       end
     end

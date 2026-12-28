@@ -8,7 +8,7 @@ require "diff_sh3_verify_mutations"
 
 # Issue #81 受け入れ条件4: C0 の Verifier にわざと緩い変更を入れる/C1 の Verifier(と読込み・入口)をわざと壊すと、差分テスト(C0 の `verify` と
 # C1 の `verify` の比較)が全件を検出する。根拠: docs/spec/self_hosting.md 8節(変異テスト)、ADR 0076 決定8・ADR 0096。
-# 検出の定義は、変異前に手がかりの入力が全件一致していて、変異後に「不一致」が出ること(未対応・読込み失敗は検出とみなさない)。
+# 検出の定義は、変異前に手がかりの入力が全件一致していて、変異後に「不一致」が出ること(読込み失敗は検出とみなさない)。
 class SH3VerifyMutationTest < Minitest::Test
   H = DiffHarness
   S = SH3Helpers
@@ -93,11 +93,11 @@ class SH3VerifyMutationTest < Minitest::Test
   def test_baseline_matches_c0_on_every_input_used_by_the_catalog
     baseline = self.class.baseline
     assert_equal M.input_names.size, baseline.results.size
-    assert_equal baseline.results.size, baseline.count(:match) + baseline.count(:out_of_scope), baseline.to_s
+    assert_equal baseline.results.size, baseline.count(:match), baseline.to_s
     assert_predicate baseline, :ok?, baseline.to_s
   end
 
-  # 登録簿は、構造検査(分岐先・関数表・HALT/RETURN)、流れ検査(合流・型・初期化・CALL・RETURN)、読込み(B001〜B004)、入口(未対応・位置)を覆う。
+  # 登録簿は、構造検査(分岐先・関数表・HALT/RETURN)、流れ検査(合流・型・初期化・CALL・RETURN)、読込み(B001〜B004)、入口(位置)を覆う。
   def test_catalog_covers_the_required_kinds
     names = (M::LIST + M::C0_LIST).map { |m| m[:name] }
     assert_operator M::LIST.size, :>=, 35
@@ -107,7 +107,7 @@ class SH3VerifyMutationTest < Minitest::Test
     assert_equal %w[effects.rb flow.rb function_table.rb operands.rb structure.rb value_effects.rb],
                  M::C0_LIST.map { |m| m[:file] }.uniq.sort
     %w[merge-ignores-stack-mismatch jump-may-target-the-region-end nesting-limit-off-by-one
-       unsupported-reported-as-success c0-merge-ignores-stack-mismatch].each { |n| assert_includes names, n }
+       unknown-opcode-has-wrong-code c0-merge-ignores-stack-mismatch].each { |n| assert_includes names, n }
   end
 
   (M::LIST + M::C0_LIST).each do |mutation|

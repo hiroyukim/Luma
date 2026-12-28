@@ -20,7 +20,8 @@ class SH3CoreDocsTest < Minitest::Test
       refute_includes row, "移植済み", name
       assert_includes row, "ADR 0088", name
     end
-    assert_includes rows.find { |l| l.start_with?("| Verifier") }, "未移植"
+    # Verifier は Issue #81(ADR 0108)で全部を移したので、移植済み(sh3_verify_docs_test.rb が詳しく検査する)。
+    assert_includes rows.find { |l| l.start_with?("| Verifier") }, "移植済み"
   end
 
   def test_status_md_states_the_scope_and_limits_of_the_slice
