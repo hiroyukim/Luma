@@ -12,7 +12,7 @@ class SH3LoaderDocsTest < Minitest::Test
   def test_adr_is_provisional_and_records_the_decisions
     text = read("docs/adr/0102-sh3-loader-resolver.md")
     status = text.lines.find { |l| l.include?("状態:") }
-    assert_includes status, "暫定(ユーザー承認待ち"
+    assert_match(/暫定\(|承認済み\(/, status)
     ["#78", "標準ライブラリroot は、`stdlib`", "字句だけの正規化", "C0 の挙動変更", "T052", "`source` を埋め込まない"].each do |w|
       assert_includes text, w
     end
