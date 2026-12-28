@@ -26,13 +26,11 @@ module SH3Helpers # rubocop:disable Metrics/ModuleLength -- 行数の大半は�
 
   # C1 の .lbc(compiler/ から C0 が作る)。dir を変えると、変異を入れたコピーから作る。
   # 出力先の一時ディレクトリは、変異ごとに作られて漏れていた(全テストで数百件・数GB)。プロセス終了時にまとめて消す。
-  C1_TMPDIRS = Queue.new # 変異を並列に評価するスレッドから積むので、スレッド安全な Queue
   # at_exit は Minitest の実行より先に走る(後入れ先出し)ので、テストの後に走る after_run へ登録する。
-  Minitest.after_run { FileUtils.rm_rf(C1_TMPDIRS.pop) until C1_TMPDIRS.empty? }
+  Minitest.after_run { H::Scratch.cleanup }
 
   def build_c1(dir = COMPILER)
-    out_dir = Dir.mktmpdir("luma-c1")
-    C1_TMPDIRS << out_dir
+    out_dir = H::Scratch.dir("luma-c1")
     H::C1Build.build(dir, File.join(out_dir, "c1.lbc"))
   end
 

@@ -557,6 +557,23 @@ module DiffHarness
     end
   end
 
+  # 差分テストの一時ディレクトリ。作ったものを覚え、cleanup(または at_exit)で消す。例外・exit での終了でも残さない(Issue #88)。
+  # 並列の評価スレッドから積むので、スレッド安全な Queue。
+  module Scratch
+    DIRS = Queue.new
+    at_exit { cleanup }
+
+    module_function
+
+    def dir(prefix)
+      Dir.mktmpdir(prefix).tap { |d| DIRS << d }
+    end
+
+    def cleanup
+      FileUtils.rm_rf(DIRS.pop) until DIRS.empty?
+    end
+  end
+
   # compiler/ の main.lm から C1 の .lbc を作る(C0で build)。同じソースは1回だけ作る(BuildCache)。
   module C1Build
     module_function
