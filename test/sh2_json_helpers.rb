@@ -6,6 +6,27 @@ require "fileutils"
 require "json"
 require "open3"
 
+module LegacyJson
+  module_function
+
+  # json 2.6.x の pretty_generate と同じ書式の参照実装(2スペース、空配列は "[\n\n" + 字下げ + "]"、空オブジェクトは "{\n" + 字下げ + "}")。
+  def pretty(val, depth = 0)
+    ind = "  " * depth
+    case val
+    when Array
+      return "[\n\n#{ind}]" if val.empty?
+
+      "[\n#{val.map { |x| "#{ind}  #{pretty(x, depth + 1)}" }.join(",\n")}\n#{ind}]"
+    when Hash
+      return "{\n#{ind}}" if val.empty?
+
+      "{\n#{val.map { |k, x| "#{ind}  #{JSON.generate(k)}: #{pretty(x, depth + 1)}" }.join(",\n")}\n#{ind}}"
+    else
+      JSON.generate(val)
+    end
+  end
+end
+
 # Issue #63(SH2)のテストで共有する補助。Ruby の値を Luma の Json 値を作るプログラムに変え、compiler/json.lm で整形させる。
 # C0側の期待値(旧形式・新形式。ADR 0075)もここで作る。
 module SH2JsonHelpers
@@ -107,11 +128,17 @@ module SH2JsonHelpers
   end
 
   # C0 の旧形式(json 2.6.x)。ライブラリ無しの ruby で別プロセス実行する。
+  # Ruby 4.x 同梱の json は空コンテナを `[]`・`{}` と出す(旧形式を出す json が環境に無い)ので、その場合は
+  # 旧形式の規則(空配列は `[\n\n]`、空オブジェクトは `{\n}`)を書いた参照実装 legacy_pretty で期待値を作る。
   def c0_legacy(values)
     script = "require 'json'; JSON.parse(STDIN.read).each { |v| puts JSON.pretty_generate(v) }"
-    # bundle exec が入れる環境変数を外し、Ruby 同梱の json(2.6.x)を確実に読ませる。
+    # bundle exec が入れる環境変数を外し、Ruby 同梱の json を確実に読ませる。
     env = { "RUBYOPT" => nil, "RUBYLIB" => nil, "BUNDLE_GEMFILE" => nil, "BUNDLE_PATH" => nil, "GEM_HOME" => nil,
             "GEM_PATH" => nil }
+    probe, = Open3.capture2(env, RbConfig.ruby, "--disable-gems", "-e",
+                            "require 'json'; print JSON.pretty_generate([])")
+    return values.map { |v| "#{LegacyJson.pretty(v)}\n" }.join.b unless probe == "[\n\n]"
+
     out, err, st = Open3.capture3(env, RbConfig.ruby, "--disable-gems", "-e", script, stdin_data: JSON.generate(values))
     assert_equal "", err
     assert st.success?
