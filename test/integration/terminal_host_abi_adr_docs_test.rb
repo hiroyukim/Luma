@@ -10,10 +10,10 @@ class TerminalHostAbiAdrDocsTest < Minitest::Test
 
   def adr = File.read(File.join(ROOT, PATH), encoding: Encoding::UTF_8)
 
-  def test_status_is_a_proposal_awaiting_the_users_decision
+  def test_status_records_the_users_approval_of_candidate_a
     status = adr.lines.find { |l| l.include?("状態:") }
-    assert_includes status, "案(ユーザーの決定待ち)"
-    refute_match(/承認済み/, status)
+    assert_includes status, "承認済み(2026-12-29"
+    assert_includes status, "候補A"
   end
 
   def test_covers_every_stage1_criterion
