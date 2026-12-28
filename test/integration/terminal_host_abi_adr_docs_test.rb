@@ -6,7 +6,7 @@ require "test_helper"
 # Issue #89 段階1(端末制御の Host ABI の案)の ADR の検査。根拠: Issue #89 の受け入れ条件、ADR 0105。
 class TerminalHostAbiAdrDocsTest < Minitest::Test
   ROOT = LumaTestHelper::ROOT
-  PATH = "docs/adr/0105-terminal-host-abi-proposal.md"
+  PATH = "docs/adr/0107-terminal-host-abi-proposal.md"
 
   def adr = File.read(File.join(ROOT, PATH), encoding: Encoding::UTF_8)
 

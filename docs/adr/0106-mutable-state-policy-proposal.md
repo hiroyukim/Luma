@@ -1,4 +1,4 @@
-# ADR 0104: 可変状態の方針(構造体のフィールド書込みと `Ref[T]`)の案(Issue #91)
+# ADR 0106: 可変状態の方針(構造体のフィールド書込みと `Ref[T]`)の案(Issue #91)
 
 日付: 2026-12-28 / 状態: **案(ユーザーの決定待ち)**。承認されるまで、実装・`docs/spec/` の更新・実装 Issue の起票はしない。**案・比較・推奨だけ。実装は含まない。** 根拠: ADR 0079(構造体は不変。更新は `with`)・0080・0059(Array の `len`・`pop`)・0100・0103 決定10(C1 の「1要素の Array のセル」)、`docs/spec/self_hosting.md` 10節の未決1、`docs/spec/compiler_blueprint.md` 3.4節・250行(`may_trap / reads_state / writes_state / io`)・259行(Heap)・310行(タスクへ送れる値)、CLAUDE.md 第7節。関連 Issue: #33(`with` の構文)、#89・#91〜#99(vi 風エディタ)、#90(VM 高速化)。
 
