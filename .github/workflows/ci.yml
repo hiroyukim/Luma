@@ -11,7 +11,8 @@ permissions:
 jobs:
   # Gemfile.lockに基づく開発依存で、テストとRuboCopを実行する。
   quality:
-    # ubuntu-latest(26.04)ではRuby 3.2.3が提供されず、.ruby-versionの検証版を使えないため固定する
+    # ubuntu-latest(26.04)ではRuby 3.2.3が提供されなかったため固定した。.ruby-version は 4.1.0 に更新したが、
+    # ubuntu-24.04 の setup-ruby が 4.1.0 を提供するかは未確認(CI は未確認。push 後の結果で判断する)。
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
