@@ -44,7 +44,7 @@ Rubyで実装する教育用プログラミング言語。設計は [docs/spec/c
 
 ## 検証した環境
 
-- Ruby 3.2.3 (x86_64-linux) / Bundler 4.1.2。`.ruby-version` に記録。
+- Ruby 4.1.0 (x86_64-linux) / Bundler 4.1.2。`.ruby-version` に記録。テスト4332件・RuboCop・`--disable-gems` のCLIは4.1.0で確認した。3.2.3は従来の検証版で、この移行後は3.2.3で全体を確認し直していない(未確認)。
 - 言語本体はRuby標準ライブラリ(`json`)のみ。詳細は [docs/dependencies.md](docs/dependencies.md)。
 
 ## 実行方法
