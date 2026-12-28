@@ -249,7 +249,7 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- è¡Œæ
     { name: "subset-allows-host-builtins", file: "subset.lm",
       from: "Luma::Symbols.is_supported_builtin(name) == false",
       to: "false",
-      inputs: %w[host_builtin_args] },
+      inputs: %w[host_builtin_close_resource] },
     { name: "subset-skips-interpolation-parts", file: "subset.lm",
       from: "    in NInterp(parts, _)\n      scan_all(parts)",
       to: "    in NInterp(parts, _)\n      None",

@@ -51,17 +51,17 @@ cmp /tmp/c0.lbc /tmp/c1.lbc                                                 # �
 bundle exec ruby -Ilib:test test/integration/sh3_loader_diff_test.rb
 bundle exec ruby -Ilib:test test/integration/sh3_loader_mutation_test.rb
 ```
-標準ライブラリは、C1 を動かす作業ディレクトリの `stdlib/`(リポジトリのルートで動かす想定。ADR 0102)。`std/io`・`std/file` は `interface`・`impl` を使うので、C1 は「未対応」と表示して終了コード2(#79・#80 の後に広がる)。
+標準ライブラリは、C1 を動かす作業ディレクトリの `stdlib/`(リポジトリのルートで動かす想定。ADR 0102)。`std/io`・`std/file` は、#79・#80・#86(Host 組込み `host_*`。docs/lessons/sh3-host-builtins.md)の後は、C1 が C0 とバイト一致でコンパイルできる。
 
 ## 意図的な失敗例
 - `require "../x"`: `LUMA-T048`(パスの形)。`require "lib/missing"`: `LUMA-T049`。`a` と `b` が互いに `require`: `LUMA-T050`(`a -> b -> a`)。
 - ライブラリに式 `1 + 2`: `LUMA-T051`。診断は、そのファイルの名前(`lib/u.lm`)で出る。
 - `Nope::f()`: `LUMA-T046`。`M::zzz()`: `LUMA-T047`。同じ名前のモジュールを2回: `LUMA-T005`。
-- `require "std/io"`: 「未対応」(`std/io.lm:34:11: 組込み関数 host_write`)。成功を装わない。#79 との統合前は `interface Reader`(14:1)で止まっていたが、interface・impl が範囲内になり、止まる位置は Host の組込みに移った。
+- `open_resource("x")`: 「未対応」(組込み関数 open_resource)。成功を装わない。#78 単独では `require "std/io"` が、interface・impl(#79 の前)、Host の組込み `host_write`(#86 の前)で止まっていた。
 
 ## 実装の制約と、次に発展させる点
 - 標準ライブラリrootは `stdlib`(作業ディレクトリからの相対)に固定。C0 は「リポジトリの `stdlib/`」。ファイルの同一性は字句の正規化で、入口が `stdlib/` の中にあって絶対パスで指定されたとき、同じファイルを `std/...` でも読む入力は、C0 と判定が違いうる(ADR 0102)。シンボリックリンクは解決しない(C0 も同じ)。
 - 読み込んだファイルの名前は `lib/u.lm`・`std/io.lm`(C0 も ADR 0102 で絶対パスをやめた)。入口は、指定したパスのまま。
-- `interface`・`impl`・ジェネリック関数を含むファイルは未対応(#79。`defer`・`do` は #80 で範囲内)。C1 自身のソースは `std/file`(`impl`)を読むので、**C0→C1→C2→C3 の固定点はまだできない**。
+- `open_resource`・`close_resource`(資源の組込み)を含むファイルは未対応(#86、ADR 0104)。`interface`・`impl`・ジェネリック関数は #79、`defer`・`do` は #80、`host_*` は #86 で範囲内。**C0→C1→C2→C3 の固定点はまだできない**(#82)。
 - Resolver の T005・T046・T047 は、範囲外の構文(未対応)より後に報告される(ADR 0088 決定1と同じ扱い)。
 - 次: ジェネリクス・interface/impl(#79)、Verifier の対応命令の拡張(#81)、固定点(#82)。

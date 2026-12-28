@@ -1328,11 +1328,11 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
         0
       end
     LUMA
-    "host_builtin_inside_a_do_block" => [<<~LUMA, "組込み関数 host_args"],
+    "host_builtin_inside_a_do_block" => [<<~LUMA, "組込み関数 open_resource"],
       def main: Int
         xs = [1]
         xs.each do |x|
-          host_args()
+          open_resource("x")
           ()
         end
         0
@@ -1349,10 +1349,10 @@ module DiffSh3DeferInputs # rubocop:disable Metrics/ModuleLength -- 行数の大
         end
       end
     LUMA
-    "host_builtin_only_in_a_map_constructor_block" => [<<~LUMA, "組込み関数 host_args"],
+    "host_builtin_only_in_a_map_constructor_block" => [<<~LUMA, "組込み関数 open_resource"],
       def main: Int
         m = Map[Int, Int]() do
-          host_args()
+          open_resource("x")
           ()
         end
         0

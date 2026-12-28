@@ -1549,14 +1549,14 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         0
       end
     LUMA
-    "unsupported_inside_case_arm" => [<<~LUMA, "組込み関数 host_args"],
+    "unsupported_inside_case_arm" => [<<~LUMA, "組込み関数 open_resource"],
       enum E
         A
       end
       def main: Int
         case A
         in A
-          host_args()
+          open_resource("x")
           1
         end
       end
@@ -1569,9 +1569,9 @@ module DiffSh3StructEnumInputs # rubocop:disable Metrics/ModuleLength -- 行数�
         P.new(x: close_resource(1)).x
       end
     LUMA
-    "unsupported_in_try_operand" => [<<~LUMA, "組込み関数 host_args"]
+    "unsupported_in_try_operand" => [<<~LUMA, "組込み関数 open_resource"]
       def f: Result[Int, String]
-        Ok(try(Ok(host_args().len())))
+        Ok(try(Ok(open_resource("x"))))
       end
       def main: Int
         0
