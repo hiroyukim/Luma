@@ -7,7 +7,7 @@ require "diff_harness"
 H = DiffHarness
 COMPILER = File.join(H::ROOT, "compiler")
 
-def build_c1(dir = COMPILER) = H::C1Build.build(dir, File.join(Dir.mktmpdir("luma-c1"), "c1.lbc"))
+def build_c1(dir = COMPILER) = H::C1Build.build(dir, File.join(H::Scratch.dir("luma-c1"), "c1.lbc"))
 
 def run_corpus(inputs, lbc, base: H::Runners.c0, modes: H::MODES, stop_on_mismatch: false)
   H.compare(inputs, c0: base, c1: H::Runners.c1(lbc), modes: modes, stop_on_mismatch: stop_on_mismatch)
@@ -72,16 +72,19 @@ def hint_inputs(mutation, suite, base)
   end
 end
 
-kind = ARGV.first
-case kind
-when "short", "full"
-  corpus = kind == "short" ? H::Corpus.short(root: H::ROOT) : H::Corpus.full(root: H::ROOT)
-  report = run_corpus(corpus, build_c1)
-  puts report
-  exit(report.ok? ? 0 : 1)
-when "mutate" then exit(mutate)
-when "mutate-hints" then exit(mutation_hints)
-else
-  warn "usage: ruby -Itest test/diff_main.rb short|full|mutate|mutate-hints"
-  exit 2
+# テストが -e から load して補助関数だけを使えるよう、直接起動のときだけ実行する。
+if $PROGRAM_NAME == __FILE__
+  kind = ARGV.first
+  case kind
+  when "short", "full"
+    corpus = kind == "short" ? H::Corpus.short(root: H::ROOT) : H::Corpus.full(root: H::ROOT)
+    report = run_corpus(corpus, build_c1)
+    puts report
+    exit(report.ok? ? 0 : 1)
+  when "mutate" then exit(mutate)
+  when "mutate-hints" then exit(mutation_hints)
+  else
+    warn "usage: ruby -Itest test/diff_main.rb short|full|mutate|mutate-hints"
+    exit 2
+  end
 end
