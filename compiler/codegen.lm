@@ -27,6 +27,7 @@ end
 struct CgState
   instrs: Array[Instr]
   consts: Array[Const]
+  const_index: Map[String, Int]
   slots: Map[String, Int]
   nslots: Array[Int]
   fn_index: Map[String, Int]
@@ -48,7 +49,7 @@ module Luma::Compiler
   def new_function_state(base: CgState, ret: Ty): CgState
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
-    CgState.new(instrs: base.instrs, consts: base.consts, slots: slots, nslots: cell, fn_index: base.fn_index,
+    CgState.new(instrs: base.instrs, consts: base.consts, const_index: base.const_index, slots: slots, nslots: cell, fn_index: base.fn_index,
                 array_types: base.array_types, map_types: base.map_types, block_types: base.block_types, enums: base.enums, syms: base.syms, decls: base.decls, ret: ret)
   end
 
@@ -92,6 +93,7 @@ module Luma::Compiler
     items = Luma::AstAccess.items(program)
     instrs: Array[Instr] = []
     consts: Array[Const] = []
+    const_index = Map[String, Int]()
     fns: Array[FnEntry] = []
     array_types: Array[Ty] = []
     map_types: Array[Ty] = []
@@ -99,7 +101,7 @@ module Luma::Compiler
     index = Map[String, Int]()
     slots = Map[String, Int]()
     cell: Array[Int] = [0]
-    st = CgState.new(instrs: instrs, consts: consts, slots: slots, nslots: cell, fn_index: index,
+    st = CgState.new(instrs: instrs, consts: consts, const_index: const_index, slots: slots, nslots: cell, fn_index: index,
                      array_types: array_types, map_types: map_types, block_types: block_types, enums: tp.enums, syms: tp.syms, decls: tp.decls, ret: TyUnit)
     if Luma::AstAccess.all_defs(items)
       compile_definitions(st, program, items, tp, fns)
@@ -192,7 +194,7 @@ module Luma::Compiler
   end
 
   def emit_const(st: CgState, c: Const, s: Span): Unit
-    emit(st, "CONST", OperInt(Luma::Bc.add_const(st.consts, c)), s)
+    emit(st, "CONST", OperInt(Luma::Bc.add_const(st.consts, st.const_index, c)), s)
     ()
   end
 

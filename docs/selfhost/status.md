@@ -90,11 +90,17 @@
 ## SH3 の Host 組込みと stdlib の require(Issue #86、ADR 0104)
 
 - **できること(サブセット)**: Host の組込み関数 `host_open`・`host_read`・`host_write`・`host_close`・`host_args`・`host_take_error_message`・`host_take_bytes`・`host_exit` の8個を、C0 と同じ署名・命令(オペランドなし)で C1 に移した。`require "std/io"`・`require "std/file"`・`require "std/fs"`・`require "std/memio"` と、`examples/` のうちそれらを使う4件(`text`・`io_contract`・`file/main`・`lines/main`)が、C0 と**バイト一致する `.lbc`**・同じ診断・同じ終了コードになる。`exec` した結果(`puts` の標準出力、`host_exit` の終了コード)も C0 の `.lbc` と C1 の `.lbc` で同じ。`--disable-gems` で動き、C1 の `build` は Ruby 製の Lexer・Parser・Resolver・型検査・Compiler・Loader を読み込まない。
-- **#78 の受け入れ条件との対応**: 「stdlib の Luma ソースを require する入力で全件一致」(条件3)は、`std/io`・`std/file` を含めて満たした。「`compiler/main.lm` の require 木を C1 が読める」(条件4)は、**未達**。C1 は、前半の木(`lexer`・`parser`・`ast_print` と依存の10ファイル、112KB)を3分35秒・RSS 5.8GBで C0 とバイト一致にコンパイルするが、`compiler/main.lm` の木全体(34ファイル、401KB)は約11分後からメモリが急増し(15GBで中止)、完走しない(ADR 0104 決定6。原因は未診断。別Issueにする)。Loader が木を読み切るかは、メモリの推移からの推定で直接の確認はない。以前の「`std/io.lm` の interface で未対応」は、#79・#80・#86 で解消した。通常のテストでは、`compiler/` の2ファイルを複製した `require` の木(#78)と、`std/io`・`std/file`・`std/fs`・`std/memio` の木で確かめる
+- **#78 の受け入れ条件との対応**: 「stdlib の Luma ソースを require する入力で全件一致」(条件3)は、`std/io`・`std/file` を含めて満たした。「`compiler/main.lm` の require 木を C1 が読める」(条件4)は、当時は**未達**(Issue #104 で達成。下の「SH3 の大入力でのメモリ・時間」)。C1 は、前半の木(`lexer`・`parser`・`ast_print` と依存の10ファイル、112KB)を3分35秒・RSS 5.8GBで C0 とバイト一致にコンパイルするが、`compiler/main.lm` の木全体(34ファイル、401KB)は約11分後からメモリが急増し(15GBで中止)、完走しない(ADR 0104 決定6。原因は未診断。別Issueにする)。Loader が木を読み切るかは、メモリの推移からの推定で直接の確認はない。以前の「`std/io.lm` の interface で未対応」は、#79・#80・#86 で解消した。通常のテストでは、`compiler/` の2ファイルを複製した `require` の木(#78)と、`std/io`・`std/file`・`std/fs`・`std/memio` の木で確かめる
 - **範囲外(「未対応」と表示して終了コード2。成功を装わない)**: `open_resource`・`close_resource`(ADR 0020 の資源の窓口。ADR 0065 の最小 Host ABI の外で、`stdlib/` も使わない。`examples/defer.lm`・`examples/mir_defer.lm` が C1 で未対応なのはこのため)。
 - **Verifier**(ADR 0108 で、この「未対応」と「検証せずに書く」は無くなった。以下は当時の記録): 変えていない(ADR 0100 決定5)。`FD_*`・`HOST_*` の命令と、`host_args` の `Array[String]` が載る配列型表は、既に「未対応」の一覧にある(新しい項目は無い)。C1 の `build` はこれらを含む `.lbc` を検証せずに書き、C0 の `luma verify` が受理することをテストで確かめる。拡張は #81。
 - **全機能の自己コンパイルではない**: **C0→C1→C2→C3(固定点)はまだできない**(#82)。C1 自身のソースを C1 が最後までコンパイルできるかは、上のとおり、`compiler/main.lm` の木全体のコンパイルが未達(メモリの急増)。
 - **残る差・制約(隠さない)**: (1) 組込みの表が C0 の `Builtins::FUNCTIONS` と二重(C0 に増えたら追従が要る。ADR 0088)。(2) 範囲内の型エラーと、それより後ろの `open_resource` などの範囲外が両方ある入力では、C0 は型エラー、C1 は「未対応」(ADR 0088 決定1)。(3) 標準ライブラリroot は `stdlib`(作業ディレクトリからの相対。ADR 0102 決定2)。(4) C1 の `build` は遅い(Ruby 製 VM の上)。`std/io` を含む入力は、`std/error`・`std/io` を読むぶん、小さい入力より遅い。
+
+## SH3 の大入力でのメモリ・時間(Issue #104、ADR 0109、暫定)
+
+- **#78 の受け入れ条件4(`compiler/main.lm` の `require` 木を C1 が読める)は、満たした**: C1 が `compiler/main.lm` の木全体(41ファイル、475KB、`std/*` を含む)を `build` し、RSS 最大 2.4GB(上限 12GB の下)、585M 命令、約44分(機体の共有込み。壁時計は参考値)で完走し、`.lbc` が C0 とバイト一致した(8,494,077 バイト。`bench/c1_scale.rb --compare-c0`)。原因は、(1) `.lbc` の書出し(`compiler/json.lm`)の文字列の作り直し(確保バイトが二乗)、(2) 定数表の線形探索(codegen の命令数が二乗)の2つで、どちらも直した。診断と測定は [c1-scale.md](c1-scale.md)。
+- **残る(隠さない)**: codegen の `type_index` に命令数の二乗の項が残る(41ファイルで約 30M 命令)。時間は VM の速さ(#90)が支配的で、C1 の木全体の完走は通常のテスト・CI に入れない(重い比較は常駐 C1 の小さい入力)。
+- **#82(C0→C1→C2→C3 の固定点)は着手していない**。上の一致は、C0 が作る C1 と、C1 が作る C1(同じ `compiler/main.lm` の `.lbc`)が一致した、という観察で、C2・C3 の確認や固定点の判定(ADR 0065 の自己コンパイルの手順、`source` 埋込みの扱い、`std/*` の絶対パス)は #82 で扱う。
 
 ## 段階ごとの前提
 

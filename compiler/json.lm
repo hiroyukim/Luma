@@ -66,17 +66,18 @@ module Luma::Json
       end
     else
       inner = indent(depth + 1)
-      text = "["
+      parts: Array[String] = ["["]
       i = 0
       while i < items.len()
         sep = ",\n"
         if i == 0
           sep = "\n"
         end
-        text = "#{text}#{sep}#{inner}#{write(items[i], depth + 1, compact_empty)}"
+        parts.push("#{sep}#{inner}#{write(items[i], depth + 1, compact_empty)}")
         i = i + 1
       end
-      "#{text}\n#{indent(depth)}]"
+      parts.push("\n#{indent(depth)}]")
+      join(parts)
     end
   end
 
@@ -89,7 +90,7 @@ module Luma::Json
       end
     else
       inner = indent(depth + 1)
-      text = "{"
+      parts: Array[String] = ["{"]
       i = 0
       while i < members.len()
         sep = ",\n"
@@ -97,10 +98,31 @@ module Luma::Json
           sep = "\n"
         end
         mem = members[i]
-        text = "#{text}#{sep}#{inner}#{quote(mem.key)}: #{write(mem.value, depth + 1, compact_empty)}"
+        parts.push("#{sep}#{inner}#{quote(mem.key)}: #{write(mem.value, depth + 1, compact_empty)}")
         i = i + 1
       end
-      "#{text}\n#{indent(depth)}}"
+      parts.push("\n#{indent(depth)}}")
+      join(parts)
+    end
+  end
+
+  # 文字列の列を、順に1つへつなぐ。`text = "#{text}#{x}"` を繰り返すと、要素ごとに「それまでの全文」を作り直す(確保バイトが
+  # 要素数の二乗。Issue #104)。半分ずつつなぐので、各バイトのコピーは深さ(約 log2 n)回で済み、結果は同じ。
+  def join(parts: Array[String]): String
+    join_range(parts, 0, parts.len())
+  end
+
+  def join_range(parts: Array[String], lo: Int, hi: Int): String
+    n = hi - lo
+    if n <= 0
+      ""
+    elsif n == 1
+      parts[lo]
+    elsif n == 2
+      "#{parts[lo]}#{parts[lo + 1]}"
+    else
+      mid = lo + n / 2
+      "#{join_range(parts, lo, mid)}#{join_range(parts, mid, hi)}"
     end
   end
 
@@ -119,18 +141,19 @@ module Luma::Json
   def quote(t: String): String
     b = to_bytes(t)
     n = byte_length(b)
-    text = "\""
+    parts: Array[String] = ["\""]
     run_start = 0
     i = 0
     while i < n
       c = bytes_get(b, i)
       if c < 32 || c == 34 || c == 92
-        text = "#{text}#{plain(b, run_start, i)}#{escape(c)}"
+        parts.push("#{plain(b, run_start, i)}#{escape(c)}")
         run_start = i + 1
       end
       i = i + 1
     end
-    "#{text}#{plain(b, run_start, n)}\""
+    parts.push("#{plain(b, run_start, n)}\"")
+    join(parts)
   end
 
   # b[from, upto) をそのまま文字列にする(区間は有効なUTF-8。万一不正なら空にして成功を装わない代わりに目立つ印を出す)。

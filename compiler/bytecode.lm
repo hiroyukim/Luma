@@ -67,40 +67,6 @@ struct BcProgram
 end
 
 module Luma::Bc
-  # 同じ種類で等しい値か(C0 の `c.instance_of?(value.class) && c == value`。Int の 1 と Bool の true は別)。
-  def same_const(a: Const, b: Const): Bool
-    case a
-    in ConstInt(x)
-      case b
-      in ConstInt(y)
-        x == y
-      else
-        false
-      end
-    in ConstBool(x)
-      case b
-      in ConstBool(y)
-        x == y
-      else
-        false
-      end
-    in ConstUnit
-      case b
-      in ConstUnit
-        true
-      else
-        false
-      end
-    in ConstStr(x)
-      case b
-      in ConstStr(y)
-        Luma::Str.same(x, y)
-      else
-        false
-      end
-    end
-  end
-
   # 型の表(配列型表・Map型表・列挙型表)の中で、型 t の添字。無ければ -1。
   def type_index(table: Array[Ty], t: Ty): Int
     found = 0 - 1
@@ -125,20 +91,36 @@ module Luma::Bc
     end
   end
 
-  # 定数表に無ければ末尾に足し、その添字を返す(定数は最初に使われた順に並ぶ)。
-  def add_const(consts: Array[Const], c: Const): Int
-    found = 0 - 1
-    i = 0
-    while found < 0 && i < consts.len()
-      if same_const(consts[i], c)
-        found = i
+  # 同じ種類で等しい値(C0 の `c.instance_of?(value.class) && c == value`)を同じ鍵にする。鍵は 種類の頭文字 + 値。Int の 1 は "i1"、Bool の true は "b1"、Unit は "u"、String は "s" + 本文。
+  # 種類が違えば頭文字が違うので、Int の 1 と Bool の true は別の鍵になる。
+  def const_key(c: Const): String
+    case c
+    in ConstInt(n)
+      "i#{n}"
+    in ConstBool(b)
+      if b
+        "b1"
+      else
+        "b0"
       end
-      i = i + 1
+    in ConstUnit
+      "u"
+    in ConstStr(v)
+      "s#{v}"
     end
-    if found >= 0
+  end
+
+  # 定数表に無ければ末尾に足し、その添字を返す(定数は最初に使われた順に並ぶ)。index は、鍵(const_key)から添字への Map で、consts と
+  # 一緒に育てる(呼出し側が空で作る)。表を毎回先頭から走査すると、定数1個ごとに表の長さぶんの比較になり、命令数が定数の数の二乗になる
+  # (Issue #104、ADR 0109)。重複の判定と並び順は、走査していたときと同じ。
+  def add_const(consts: Array[Const], index: Map[String, Int], c: Const): Int
+    key = const_key(c)
+    case index.get(key)
+    in Some(found)
       found
-    else
+    in None
       consts.push(c)
+      index.set(key, consts.len() - 1)
       consts.len() - 1
     end
   end
