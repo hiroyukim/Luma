@@ -19,10 +19,10 @@ class AdrNativeBackendDraftTest < Minitest::Test
     File.read(ADR)
   end
 
-  def test_adr_exists_and_is_a_proposal_awaiting_decision
+  def test_adr_exists_with_a_status_line
     assert_path_exists ADR
-    assert_match(/状態: \*\*案(\(ユーザーの決定待ち\))?/, adr.lines.first(5).join)
-    refute_match(/状態: \*\*承認済み/, adr)
+    assert_match(/状態: \*\*(案|承認済み)/, adr.lines.first(5).join)
+    assert_match(/^## 決定\(2026-12-29、ユーザー\)/, adr)
   end
 
   def test_required_sections_are_present
