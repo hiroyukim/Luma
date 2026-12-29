@@ -12,6 +12,10 @@
 require "luma"
 require "stringio"
 
+# 長く生きるプロセスで、VM の命令の繰り返し(Luma 製の C1 の実行)を YJIT で速くする(Issue #105、ADR 0118。使えない構成では何もしない)。
+# 実行結果は変えない。lib/ の挙動も変えない。
+RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)
+
 # 検証済みの .lbc を使い回す CLI。`with_lbc` の読込み・検証を、最初の1回だけにする(2回目からは検証済みの同じ program を使う)。
 # program は実行で書き換えられない(VM は読むだけ)。検証に失敗した .lbc は、このクラスを通らず本物の経路で報告される。
 class CachedLbcCLI < Luma::CLI
