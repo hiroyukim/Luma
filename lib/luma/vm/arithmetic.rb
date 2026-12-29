@@ -6,10 +6,23 @@ module Luma
     module Arithmetic
       private
 
-      def binary(operation)
+      # 演算子名の表引きと public_send を避け、opcode ごとに直接演算する。
+      def binary(opcode)
         right = @stack.pop
         left = @stack.pop
-        push(left.public_send(operation, right))
+        push(
+          case opcode
+          when :ADD then left + right
+          when :SUB then left - right
+          when :MUL then left * right
+          when :EQ then left == right
+          when :NE then left != right
+          when :LT then left < right
+          when :LE then left <= right
+          when :GT then left > right
+          else left >= right # GE
+          end
+        )
       end
 
       def divide(opcode, span)

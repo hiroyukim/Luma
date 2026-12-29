@@ -1,0 +1,31 @@
+# VMの命令ディスパッチ測定用: 配列・構造体・文字列(ヒープ割当てを含む命令)。内容を変えると基準との比較が無効になる。
+struct Point
+  x: Int
+  y: Int
+end
+
+def sum_points(ps: Array[Point], n: Int): Int
+  i = 0
+  total = 0
+  while i < n
+    total = total + ps[i].x * 2 + ps[i].y
+    i = i + 1
+  end
+  total
+end
+
+def main: Int
+  ps = [Point.new(x: 1, y: 2)]
+  i = 0
+  while i < 15
+    ps.push(Point.new(x: i, y: i + 1))
+    i = i + 1
+  end
+  r = 0
+  k = 0
+  while k < 1500
+    r = r + sum_points(ps, 16)
+    k = k + 1
+  end
+  r
+end
