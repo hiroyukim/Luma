@@ -1,0 +1,401 @@
+# Std::Terminal(Issue #96、ADR 0107、ADR 0123 暫定): 端末の出力列(ANSI エスケープ)の生成と、入力列(キー)の解析。
+# Host の呼出しは増やさない。画面は host_write(1, ...) で書く Bytes を作るだけ(純粋関数)、キーは host_read(0, ...) が返す
+# Bytes を解析するだけ。xterm 系の CSI(ESC [)と SS3(ESC O)だけを扱う。マウス・ブラケットペーストは範囲外。
+# 失敗は値: 部分入力は KeyIncomplete(続きを待つ)、不正な列は KeyInvalid(読み飛ばす幅つき)で、両者は別のもの。
+# 列挙型の変種名はプログラム全体で1つの名前空間なので、Key 系は接頭辞 Key を付ける(ErrorKind の Invalid などと衝突しない)。
+require "std/error"
+require "std/io"
+require "std/bytes"
+
+enum Key
+  KeyChar(Int)
+  KeyEnter
+  KeyBackspace
+  KeyEsc
+  KeyUp
+  KeyDown
+  KeyRight
+  KeyLeft
+  KeyCtrl(Int)
+  KeyUnknown
+end
+
+# KeyParsed(キー, 消費バイト数) / KeyIncomplete(まだ足りない。続きの入力を待つ) / KeyInvalid(読み飛ばすバイト数)。
+enum KeyParse
+  KeyParsed(Key, Int)
+  KeyIncomplete
+  KeyInvalid(Int)
+end
+
+module Std::Terminal
+  # ---- 出力(純粋関数。Bytes を返す) ----
+
+  # CSI(ESC [)に本体を続けた列。
+  def csi(body: String): Bytes
+    bytes_concat(bytes_from_array([27, 91]), to_bytes(body))
+  end
+
+  def at_least_one(n: Int): Int
+    if n < 1
+      1
+    else
+      n
+    end
+  end
+
+  # 1始まりの行・列(CUP)。1 未満は 1 に丸める。
+  def cursor_to(row: Int, col: Int): Bytes
+    csi("#{at_least_one(row)};#{at_least_one(col)}H")
+  end
+
+  # n <= 0 は空(CSI 0 A は「1つ動く」になるので、動かさない意味では何も出さない)。
+  def move(n: Int, final: String): Bytes
+    if n <= 0
+      none: Array[Int] = []
+      bytes_from_array(none)
+    else
+      csi("#{n}#{final}")
+    end
+  end
+
+  def cursor_up(n: Int): Bytes
+    move(n, "A")
+  end
+
+  def cursor_down(n: Int): Bytes
+    move(n, "B")
+  end
+
+  def cursor_forward(n: Int): Bytes
+    move(n, "C")
+  end
+
+  def cursor_back(n: Int): Bytes
+    move(n, "D")
+  end
+
+  def clear_line: Bytes
+    csi("2K")
+  end
+
+  def clear_to_line_end: Bytes
+    csi("K")
+  end
+
+  def clear_screen: Bytes
+    csi("2J")
+  end
+
+  def reverse_on: Bytes
+    csi("7m")
+  end
+
+  def reset_style: Bytes
+    csi("0m")
+  end
+
+  def cursor_hide: Bytes
+    csi("?25l")
+  end
+
+  def cursor_show: Bytes
+    csi("?25h")
+  end
+
+  # ---- 入力の解析 ----
+
+  def is_cont(c: Int): Bool
+    c >= 128 && c <= 191
+  end
+
+  # b の pos から1つのキーを解析する。eof が真なら、これ以上バイトは来ない(時間切れまたは EOF)ので、
+  # 途中の列を確定させる(ESC 単独は KeyEsc、途中の ESC 列は全体を KeyUnknown、途中の UTF-8 は KeyInvalid)。
+  def parse_key(b: Bytes, pos: Int, eof: Bool): KeyParse
+    n = byte_length(b)
+    if pos < 0 || pos >= n
+      KeyIncomplete
+    else
+      c = bytes_get(b, pos)
+      if c == 27
+        parse_escape(b, pos, n, eof)
+      elsif c < 32 || c == 127
+        KeyParsed(control_key(c), 1)
+      elsif c < 127
+        KeyParsed(KeyChar(c), 1)
+      else
+        parse_utf8(b, pos, n, eof, c)
+      end
+    end
+  end
+
+  # 制御バイト: CR・LF は Enter、DEL・BS は Backspace、1〜26 は Ctrl+小文字(Tab=9 は Ctrl+I)、他は不明(ADR 0123)。
+  def control_key(c: Int): Key
+    if c == 13 || c == 10
+      KeyEnter
+    elsif c == 127 || c == 8
+      KeyBackspace
+    elsif c >= 1 && c <= 26
+      KeyCtrl(c + 96)
+    else
+      KeyUnknown
+    end
+  end
+
+  def arrow_key(final: Int): Key
+    if final == 65
+      KeyUp
+    elsif final == 66
+      KeyDown
+    elsif final == 67
+      KeyRight
+    elsif final == 68
+      KeyLeft
+    else
+      KeyUnknown
+    end
+  end
+
+  def parse_escape(b: Bytes, pos: Int, n: Int, eof: Bool): KeyParse
+    if pos + 1 >= n
+      if eof
+        KeyParsed(KeyEsc, 1)
+      else
+        KeyIncomplete
+      end
+    else
+      c1 = bytes_get(b, pos + 1)
+      if c1 == 91
+        parse_csi(b, pos, n, eof)
+      elsif c1 == 79
+        parse_ss3(b, pos, n, eof)
+      elsif c1 >= 32 && c1 <= 126
+        KeyParsed(KeyUnknown, 2)
+      else
+        KeyParsed(KeyEsc, 1)
+      end
+    end
+  end
+
+  # ESC O 最終バイト。最終バイトは 0x40〜0x7E(A〜D は矢印、他は不明)。それ以外は不正(ESC O の幅 2)。
+  def parse_ss3(b: Bytes, pos: Int, n: Int, eof: Bool): KeyParse
+    if pos + 2 >= n
+      if eof
+        KeyParsed(KeyUnknown, n - pos)
+      else
+        KeyIncomplete
+      end
+    else
+      f = bytes_get(b, pos + 2)
+      if f >= 64 && f <= 126
+        KeyParsed(arrow_key(f), 3)
+      else
+        KeyInvalid(2)
+      end
+    end
+  end
+
+  # ESC [ 引数・中間バイト(0x20〜0x3F)* 最終バイト(0x40〜0x7E)。引数なしの A〜D だけが矢印、他は幅つきの不明。
+  def parse_csi(b: Bytes, pos: Int, n: Int, eof: Bool): KeyParse
+    i = pos + 2
+    while i < n && bytes_get(b, i) >= 32 && bytes_get(b, i) <= 63
+      i = i + 1
+    end
+    if i >= n
+      if eof
+        KeyParsed(KeyUnknown, n - pos)
+      else
+        KeyIncomplete
+      end
+    else
+      f = bytes_get(b, i)
+      if f >= 64 && f <= 126
+        if i == pos + 2
+          KeyParsed(arrow_key(f), 3)
+        else
+          KeyParsed(KeyUnknown, i - pos + 1)
+        end
+      else
+        KeyInvalid(i - pos)
+      end
+    end
+  end
+
+  # UTF-8。先頭バイトで長さと2バイト目の範囲を決める(過長・サロゲート・U+10FFFF 超を弾く。Std::Text.decode_scalar と同じ規則)。
+  # 範囲外の先頭・継続バイトの誤りは KeyInvalid(1)。有効な接頭辞で入力が尽きたら KeyIncomplete(eof なら尽きた幅の KeyInvalid)。
+  def parse_utf8(b: Bytes, pos: Int, n: Int, eof: Bool, c: Int): KeyParse
+    need = 0
+    lo = 128
+    hi = 191
+    if c >= 194 && c <= 223
+      need = 2
+    elsif c >= 224 && c <= 239
+      need = 3
+      if c == 224
+        lo = 160
+      elsif c == 237
+        hi = 159
+      end
+    elsif c >= 240 && c <= 244
+      need = 4
+      if c == 240
+        lo = 144
+      elsif c == 244
+        hi = 143
+      end
+    end
+    if need == 0
+      KeyInvalid(1)
+    else
+      utf8_rest(b, pos, n, eof, c, need, lo, hi)
+    end
+  end
+
+  def utf8_rest(b: Bytes, pos: Int, n: Int, eof: Bool, c: Int, need: Int, lo: Int, hi: Int): KeyParse
+    value = c
+    if need == 2
+      value = c - 192
+    elsif need == 3
+      value = c - 224
+    else
+      value = c - 240
+    end
+    i = 1
+    bad = false
+    short = false
+    while i < need && bad == false && short == false
+      if pos + i >= n
+        short = true
+      else
+        x = bytes_get(b, pos + i)
+        if i == 1 && (x < lo || x > hi)
+          bad = true
+        elsif i > 1 && is_cont(x) == false
+          bad = true
+        else
+          value = (value * 64) + (x - 128)
+          i = i + 1
+        end
+      end
+    end
+    if bad
+      KeyInvalid(1)
+    elsif short
+      if eof
+        KeyInvalid(n - pos)
+      else
+        KeyIncomplete
+      end
+    else
+      KeyParsed(KeyChar(value), need)
+    end
+  end
+
+  # ---- Reader / Writer 越しの入出力 ----
+
+  # pending(未消費バイト)の先頭 count バイトを捨てる。配列は共有されるので、前へ詰めて末尾を pop する。
+  def drop_front(pending: Array[Int], count: Int): Unit
+    keep = pending.len() - count
+    i = 0
+    while i < keep
+      pending.set(i, pending[i + count])
+      i = i + 1
+    end
+    i = 0
+    while i < count
+      pending.pop()
+      i = i + 1
+    end
+  end
+
+  def invalid_error(first: Int): IoError
+    if first == 27
+      IoError.new(kind: InvalidData, message: "malformed escape sequence in key input")
+    else
+      IoError.new(kind: InvalidData, message: "invalid UTF-8 in key input")
+    end
+  end
+
+  # pending の先頭から1キーを確定させる(これ以上バイトが来ないとき。host_poll が時間切れ、または EOF)。
+  # 空なら Ok(None)。不正な列は、読み飛ばしたうえで Err(InvalidData)。
+  def take_timeout(pending: Array[Int]): Result[Option[Key], IoError]
+    if pending.len() == 0
+      Ok(None)
+    else
+      first = pending[0]
+      case parse_key(bytes_from_array(pending), 0, true)
+      in KeyParsed(k, w)
+        drop_front(pending, w)
+        Ok(Some(k))
+      in KeyInvalid(w)
+        drop_front(pending, w)
+        Err(invalid_error(first))
+      in KeyIncomplete
+        Ok(None)
+      end
+    end
+  end
+
+  # r から1キーを読む。pending は呼出し側が持つ未消費バイト(最初は空の Array[Int])。部分入力は続きを読んで組み立てる。
+  # Ok(None) は EOF(pending も空)。ESC 単独の確定は、呼出し側が host_poll で時間切れを見て take_timeout を呼ぶ(ADR 0123)。
+  def read_key[R: Reader](r: R, pending: Array[Int]): Result[Option[Key], IoError]
+    out: Result[Option[Key], IoError] = Ok(None)
+    done = false
+    while done == false
+      first = 0
+      if pending.len() > 0
+        first = pending[0]
+      end
+      case parse_key(bytes_from_array(pending), 0, false)
+      in KeyParsed(k, w)
+        drop_front(pending, w)
+        out = Ok(Some(k))
+        done = true
+      in KeyInvalid(w)
+        drop_front(pending, w)
+        out = Err(invalid_error(first))
+        done = true
+      in KeyIncomplete
+        case r.read(64)
+        in Ok(got)
+          case got
+          in Some(chunk)
+            i = 0
+            while i < byte_length(chunk)
+              pending.push(bytes_get(chunk, i))
+              i = i + 1
+            end
+          in None
+            out = take_timeout(pending)
+            done = true
+          end
+        in Err(e)
+          out = Err(e)
+          done = true
+        end
+      end
+    end
+    out
+  end
+
+  # 全バイトを書く。部分書込みは残りを反復し、進捗0は Err(WriteZero)、失敗は値で返す。
+  def write_all[W: Writer](w: W, bytes: Bytes): Result[Unit, IoError]
+    rest = bytes
+    out: Result[Unit, IoError] = Ok(())
+    done = false
+    while done == false && byte_length(rest) > 0
+      case w.write(rest)
+      in Ok(n)
+        if n <= 0
+          out = Err(IoError.new(kind: WriteZero, message: "write made no progress"))
+          done = true
+        else
+          rest = bytes_slice(rest, n, byte_length(rest) - n)
+        end
+      in Err(e)
+        out = Err(e)
+        done = true
+      end
+    end
+    out
+  end
+end
