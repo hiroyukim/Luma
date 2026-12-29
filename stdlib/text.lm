@@ -1,4 +1,8 @@
-# Std::Text(ADR 0057 決定2・3、ADR 0063)。UTF-8の復号、バイト位置から(行、列)への変換、整数の解析。
+# Std::Text(ADR 0057 決定2・3、ADR 0063、ADR 0131)。UTF-8の復号、バイト位置から(行、列)への変換、整数の解析、
+# String のスカラー値単位の操作(scalar_count・byte_offset_of・substring・char_at・split・join)、ASCII の文字種判定。
+require "std/bytes"
+
+
 # String は不変UTF-8、バイト列は Bytes と分ける。ここの関数は Bytes を読む(String からは to_bytes で渡す)。
 # 失敗は trap ではなく値(None): 不正なUTF-8や位置の誤りは、呼出し側が IoError(InvalidData) などに変える。
 struct DecodedScalar
@@ -141,5 +145,207 @@ module Std::Text
         None
       end
     end
+  end
+
+  # ---- ADR 0131(Issue #93): String のスカラー値単位の操作。位置・長さはスカラー値の数(バイトではない)。
+  # String は常に正しい UTF-8 なので、String 版は不正な列を扱わない。不正な列は Bytes 版(…_bytes)で None になる。
+  # 範囲外は trap ではなく None(Std::Array・Std::Bytes.slice と同じ規則)。
+
+  # 正しいバイト列から String を作る(呼出し側が正しいと確かめた範囲だけに使う。失敗は空文字列)。
+  def text_of(b: Bytes): String
+    case string_from_utf8(b)
+    in Some(s)
+      s
+    in None
+      ""
+    end
+  end
+
+  # スカラー値の個数。不正な UTF-8 が1つでもあれば None。
+  def scalar_count_bytes(b: Bytes): Option[Int]
+    n = byte_length(b)
+    pos = 0
+    count = 0
+    ok = true
+    while ok && pos < n
+      case decode_scalar(b, pos)
+      in Some(d)
+        pos = pos + d.width
+        count = count + 1
+      in None
+        ok = false
+      end
+    end
+    if ok
+      Some(count)
+    else
+      None
+    end
+  end
+
+  # scalar_index 個目のスカラー値の先頭のバイト位置。0 <= scalar_index <= スカラー値の数
+  # (等しいときは全体のバイト長)。範囲外、または先頭からそこまでに不正な UTF-8 があれば None(それより後ろは見ない)。
+  def byte_offset_of_bytes(b: Bytes, scalar_index: Int): Option[Int]
+    if scalar_index < 0
+      None
+    else
+      pos = 0
+      i = 0
+      ok = true
+      while ok && i < scalar_index
+        case decode_scalar(b, pos)
+        in Some(d)
+          pos = pos + d.width
+          i = i + 1
+        in None
+          ok = false
+        end
+      end
+      if ok
+        Some(pos)
+      else
+        None
+      end
+    end
+  end
+
+  def scalar_count(s: String): Int
+    case scalar_count_bytes(to_bytes(s))
+    in Some(n)
+      n
+    in None
+      0
+    end
+  end
+
+  def byte_offset_of(s: String, scalar_index: Int): Option[Int]
+    byte_offset_of_bytes(to_bytes(s), scalar_index)
+  end
+
+  # start 個目から len 個のスカラー値。0 <= start、0 <= len、start + len <= スカラー値の数。範囲外は None。
+  def substring(s: String, start: Int, len: Int): Option[String]
+    if len < 0
+      None
+    else
+      b = to_bytes(s)
+      case byte_offset_of_bytes(b, start)
+      in Some(from)
+        case byte_offset_of_bytes(b, start + len)
+        in Some(to)
+          string_from_utf8(bytes_slice(b, from, to - from))
+        in None
+          None
+        end
+      in None
+        None
+      end
+    end
+  end
+
+  # i 個目のスカラー値(0 <= i < スカラー値の数)。値は scalar_at、1文字の String は char_at。範囲外は None。
+  def scalar_at(s: String, i: Int): Option[Int]
+    b = to_bytes(s)
+    case byte_offset_of_bytes(b, i)
+    in Some(pos)
+      case decode_scalar(b, pos)
+      in Some(d)
+        Some(d.value)
+      in None
+        None
+      end
+    in None
+      None
+    end
+  end
+
+  def char_at(s: String, i: Int): Option[String]
+    b = to_bytes(s)
+    case byte_offset_of_bytes(b, i)
+    in Some(pos)
+      case decode_scalar(b, pos)
+      in Some(d)
+        string_from_utf8(bytes_slice(b, pos, d.width))
+      in None
+        None
+      end
+    in None
+      None
+    end
+  end
+
+  # sep で区切る。連続・先頭・末尾の sep は空文字列の要素になる(split("a,,b,", ",") は ["a", "", "b", ""])。
+  # 空の s は [""]。空の sep は1スカラー値ごと(空の s なら [])。重ならない最左一致。
+  def split(s: String, sep: String): Array[String]
+    out: Array[String] = []
+    b = to_bytes(s)
+    sb = to_bytes(sep)
+    n = byte_length(b)
+    m = byte_length(sb)
+    if m == 0
+      pos = 0
+      while pos < n
+        case decode_scalar(b, pos)
+        in Some(d)
+          out.push(text_of(bytes_slice(b, pos, d.width)))
+          pos = pos + d.width
+        in None
+          pos = n
+        end
+      end
+    else
+      pos = 0
+      start = 0
+      while pos <= n - m
+        if Std::Bytes.match_at(b, pos, sb)
+          out.push(text_of(bytes_slice(b, start, pos - start)))
+          pos = pos + m
+          start = pos
+        else
+          pos = pos + 1
+        end
+      end
+      out.push(text_of(bytes_slice(b, start, n - start)))
+    end
+    out
+  end
+
+  # parts を sep で連結する。空の配列は ""。
+  def join(parts: Array[String], sep: String): String
+    out = ""
+    i = 0
+    while i < parts.len()
+      if i == 0
+        out = parts[i]
+      else
+        out = "#{out}#{sep}#{parts[i]}"
+      end
+      i = i + 1
+    end
+    out
+  end
+
+  # ---- 文字種判定(ADR 0131 決定7)。引数はスカラー値(scalar_at の結果など)。ASCII だけ。
+  # Unicode の厳密な分類(U+00A0・全角空白・非 ASCII の文字や数字)は範囲外で、すべて false。
+
+  # 空白: SP・HT・LF・VT・FF・CR。
+  def is_space(c: Int): Bool
+    c == 32 || (c >= 9 && c <= 13)
+  end
+
+  def is_digit(c: Int): Bool
+    c >= 48 && c <= 57
+  end
+
+  def is_alpha(c: Int): Bool
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+  end
+
+  def is_alnum(c: Int): Bool
+    is_digit(c) || is_alpha(c)
+  end
+
+  # 単語構成文字(w・b 移動用): ASCII の英数字と `_`。
+  def is_word(c: Int): Bool
+    is_alnum(c) || c == 95
   end
 end
