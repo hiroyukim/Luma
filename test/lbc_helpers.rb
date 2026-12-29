@@ -49,8 +49,8 @@ module LbcHelpers
     host_fd: HostFdPrograms::LBC_SOURCE, # FD_*・HOST_ARGS・HOST_TAKE_ERROR・HOST_TAKE_BYTES(ADR 0066)
     host_exit: "def main: Int\n  host_exit(2)\n  0\nend\n", # HOST_EXIT(ADR 0073・0074)
     # TERM_RAW・TERM_SIZE・POLL(ADR 0107・0113。Issue #102)。直列化の検査はコンパイルだけで、実行しない。
-    host_term: "def main: Int\n  a = host_term_raw(0, 1)\n  b = host_term_size(1)\n  c = host_poll(0, 50)\n" \
-      "  a + b + c\nend\n",
+    host_term: "def main: Int\n  a = host_term_raw(0, 1)\n  b = host_term_size(1)\n  c = host_poll(0, 50)\n  " \
+               "a + b + c\nend\n",
     result_try: File.read(File.join(LumaTestHelper::ROOT, "examples/result.lm")), # RETURN_UNWIND(ADR 0019)
     defer: File.read(File.join(LumaTestHelper::ROOT, "examples/defer.lm")), # DEFER・DEFER_END・RES_*(ADR 0020)
     blocks: File.read(File.join(LumaTestHelper::ROOT, "examples/blocks.lm")), # ブロックの命令(ADR 0021)
