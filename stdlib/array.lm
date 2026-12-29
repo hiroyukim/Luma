@@ -1,0 +1,98 @@
+# Std::Array(ADR 0128、Issue #95)。組込みは len・pop・push・set・添字だけ(ADR 0059)。挿入・削除・部分列・連結は、
+# 組込みを増やさず Luma で書く。すべて非破壊: 入力は変えず、新しい配列を返す(O(n) のコピー。要素は浅いコピーで、
+# 要素が配列や構造体なら参照を共有する)。範囲外は trap にせず Option の None(エディタが範囲を確かめてから使える)。
+# ジェネリック関数なので型引数は明示する(例: Std::Array.insert[Int](xs, 1, 9))。Luma に == の境界(Eq)が無いので、
+# 等価比較が要る index_of は Int と String の具体型だけ(index_of_int・index_of_string)。String は == が使えない(T で Int 限定)
+# ので、UTF-8 の Bytes に直して Std::Bytes.equals で比べる。
+require "std/bytes"
+
+module Std::Array
+  # xs の [from, to) を、新しい配列 out の末尾へ足す(内部用。範囲は呼出し側が確かめる)。
+  def append_range[T](out: Array[T], xs: Array[T], from: Int, to: Int): Unit
+    i = from
+    while i < to
+      out.push(xs[i])
+      i = i + 1
+    end
+  end
+
+  # i の位置へ v を挿入する。0 <= i <= 長さ(i == 長さ は末尾への追加)。範囲外は None。
+  def insert[T](xs: Array[T], i: Int, v: T): Option[Array[T]]
+    n = xs.len()
+    if i < 0 || i > n
+      None
+    else
+      out: Array[T] = []
+      append_range[T](out, xs, 0, i)
+      out.push(v)
+      append_range[T](out, xs, i, n)
+      Some(out)
+    end
+  end
+
+  # i の要素を除く。0 <= i < 長さ。範囲外(空配列を含む)は None。
+  def remove_at[T](xs: Array[T], i: Int): Option[Array[T]]
+    n = xs.len()
+    if i < 0 || i >= n
+      None
+    else
+      out: Array[T] = []
+      append_range[T](out, xs, 0, i)
+      append_range[T](out, xs, i + 1, n)
+      Some(out)
+    end
+  end
+
+  # start から len 個(開始位置と長さ。終了位置ではない)。0 <= start、0 <= len、start + len <= 長さ。違えば None。
+  def slice[T](xs: Array[T], start: Int, len: Int): Option[Array[T]]
+    if start < 0 || len < 0 || start + len > xs.len()
+      None
+    else
+      out: Array[T] = []
+      append_range[T](out, xs, start, start + len)
+      Some(out)
+    end
+  end
+
+  # a の後に b を並べた新しい配列。失敗しない。
+  def concat[T](a: Array[T], b: Array[T]): Array[T]
+    out: Array[T] = []
+    append_range[T](out, a, 0, a.len())
+    append_range[T](out, b, 0, b.len())
+    out
+  end
+
+  # 最初に v と等しい位置。見つからなければ None。
+  def index_of_int(xs: Array[Int], v: Int): Option[Int]
+    i = 0
+    at = 0 - 1
+    while at < 0 && i < xs.len()
+      if xs[i] == v
+        at = i
+      end
+      i = i + 1
+    end
+    if at < 0
+      None
+    else
+      Some(at)
+    end
+  end
+
+  def index_of_string(xs: Array[String], v: String): Option[Int]
+    want = to_bytes(v)
+    i = 0
+    at = 0 - 1
+    while at < 0 && i < xs.len()
+      if Std::Bytes.equals(to_bytes(xs[i]), want)
+        at = i
+      end
+      i = i + 1
+    end
+    if at < 0
+      None
+    else
+      Some(at)
+    end
+  end
+end
