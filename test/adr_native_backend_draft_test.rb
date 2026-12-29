@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-# ADR 0109(N1 ネイティブバックエンドの案、Issue #100 段階1)が、案として必須の節を持つことの検査。
+# ADR 0121(N1 ネイティブバックエンドの案、Issue #100 段階1)が、案として必須の節を持つことの検査。
 # 根拠: Issue #100 の段階1の受け入れ条件(13項目)、CLAUDE.md 1節・9節。案を承認済みと誤って書かないための検査でもある。
 class AdrNativeBackendDraftTest < Minitest::Test
   ROOT = File.expand_path("..", __dir__)
-  ADR = File.join(ROOT, "docs/adr/0109-native-backend-proposal.md")
+  ADR = File.join(ROOT, "docs/adr/0121-native-backend-proposal.md")
   CARD = File.join(ROOT, "docs/research/N101-native-backend-survey.md")
 
   REQUIRED = [
