@@ -129,6 +129,7 @@ module DiffSh3VerifyFullInputs # rubocop:disable Metrics/ModuleLength -- 行数�
     BYTES_FROM_ARRAY: [[:"Array[Int]"], :Bytes], FD_OPEN: [%i[String Int], :Int], FD_READ: [%i[Int Int], :Int],
     FD_WRITE: [%i[Int Bytes], :Int], FD_CLOSE: [%i[Int], :Int], HOST_ARGS: [[], :"Array[String]"],
     HOST_TAKE_ERROR: [[], :String], HOST_TAKE_BYTES: [[], :Bytes], HOST_EXIT: [%i[Int], :Unit],
+    TERM_RAW: [%i[Int Int], :Int], TERM_SIZE: [%i[Int], :Int], POLL: [%i[Int Int], :Int], # ADR 0107・0113・0114
     ARRAY_LEN: [[:"Array[Int]"], :Int], MAP_LEN: [[:"Map[String,Int]"], :Int],
     MAP_KEYS: [[:"Map[String,Int]"], :"Array[String]"]
   }.freeze

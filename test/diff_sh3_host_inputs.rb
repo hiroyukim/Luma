@@ -29,6 +29,11 @@ module DiffSh3HostInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
     "module_function_named_like_a_host_builtin_is_allowed" => { "main.lm" => "module M\n  def host_args: Int\n    1\n  end\nend\ndef main: Int\n  M::host_args() + host_args().len()\nend\n" },
     "byte_array_still_emits_bytes_to_array" => { "main.lm" => "def main: Int\n  byte_array(to_bytes(\"ab\")).len()\nend\n" },
     "host_calls_nested_in_arguments" => { "main.lm" => "def main: Int\n  host_write(host_open(\"/nonexistent/luma\", 1) + 2, bytes_concat(to_bytes(\"a\"), host_take_bytes()))\nend\n" },
+    # --- 端末制御の3個(Issue #102、ADR 0107・0113・0114。型は builtins.rb の表) ---
+    "host_term_raw_returns_int" => { "main.lm" => "def main: Int\n  host_term_raw(0, 0)\nend\n" },
+    "host_term_size_returns_int" => { "main.lm" => "def main: Int\n  host_term_size(1)\nend\n" },
+    "host_poll_returns_int" => { "main.lm" => "def main: Int\n  host_poll(0, 50)\nend\n" },
+    "host_term_calls_in_one_program" => { "main.lm" => "def main: Int\n  a = host_term_raw(0, 1)\n  defer do\n    b = host_term_raw(0, 0)\n    ()\n  end\n  s = host_term_size(1)\n  host_poll(0, 10) + s + a\nend\n" },
     "host_all_eight_in_one_program" => { "main.lm" => <<~LUMA },
       def main: Int
         fd = host_open("/nonexistent/luma", 0)
@@ -97,6 +102,12 @@ module DiffSh3HostInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
     "t009_host_args_takes_no_argument" => [{ "main.lm" => "def main: Int\n  host_args(1).len()\nend\n" }, "LUMA-T009"],
     "t009_host_take_bytes_takes_no_argument" => [{ "main.lm" => "def main: Int\n  byte_length(host_take_bytes(2))\nend\n" }, "LUMA-T009"],
     "t009_host_read_with_three_arguments" => [{ "main.lm" => "def main: Int\n  host_read(0, 1, 2)\nend\n" }, "LUMA-T009"],
+    "t001_host_term_raw_flag_must_be_an_int" => [{ "main.lm" => "def main: Int\n  host_term_raw(0, true)\nend\n" }, "LUMA-T001"],
+    "t001_host_poll_timeout_must_be_an_int" => [{ "main.lm" => "def main: Int\n  host_poll(0, \"1\")\nend\n" }, "LUMA-T001"],
+    "t009_host_term_size_without_argument" => [{ "main.lm" => "def main: Int\n  host_term_size()\nend\n" }, "LUMA-T009"],
+    "t009_host_poll_with_one_argument" => [{ "main.lm" => "def main: Int\n  host_poll(0)\nend\n" }, "LUMA-T009"],
+    "t007_host_term_size_is_not_a_string" => [{ "main.lm" => "def main: String\n  host_term_size(0)\nend\n" }, "LUMA-T007"],
+    "t005_user_function_named_host_poll" => [{ "main.lm" => "def host_poll(x: Int, y: Int): Int\n  x\nend\n#{MAIN_INT}" }, "LUMA-T005"],
     "t007_host_args_is_not_an_int" => [{ "main.lm" => "def main: Int\n  host_args()\nend\n" }, "LUMA-T007"],
     "t007_host_exit_is_unit_not_int" => [{ "main.lm" => "def main: Int\n  host_exit(1)\nend\n" }, "LUMA-T007"],
     "t007_host_take_error_message_is_a_string" => [{ "main.lm" => "def main: Int\n  host_take_error_message()\nend\n" }, "LUMA-T007"],
