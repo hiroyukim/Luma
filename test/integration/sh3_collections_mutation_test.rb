@@ -71,7 +71,7 @@ class SH3CollectionsMutationTest < Minitest::Test
       assert_includes files, f
     end
     %w[interpolation-converts-strings-too index-compiled-as-length map-keys-compiled-as-len pop-without-option-operand
-       option-instances-not-deduplicated string-constants-never-shared array-types-written-empty
+       option-instances-not-deduplicated string-constants-keyed-by-length-only array-types-written-empty
        map-get-option-instantiated-after-arguments].each { |n| assert_includes names, n }
   end
 

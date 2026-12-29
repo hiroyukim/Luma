@@ -1,0 +1,537 @@
+[
+ {
+  "entry": "diagnostic",
+  "files": 6,
+  "source_bytes": 14246,
+  "status": "exit nil",
+  "instructions": 12092072,
+  "allocations": 423243,
+  "collections": 61,
+  "gc_scanned": 440342,
+  "peak_live_objects": 76462,
+  "final_live_objects": 57139,
+  "seconds": 53.16,
+  "rss_peak_mb": 70,
+  "peak_stack": 29,
+  "peak_frames": 144,
+  "stages": {
+   "load": {
+    "instructions": 5008389,
+    "allocations": 102626,
+    "collections": 42,
+    "time": 21.31175742484629,
+    "live_after": 12653,
+    "rss_after_mb": 54,
+    "rss_peak_mb": 66
+   },
+   "subset": {
+    "instructions": 187185,
+    "allocations": 6037,
+    "collections": 1,
+    "time": 0.7997799273580313,
+    "live_after": 8385,
+    "rss_after_mb": 54,
+    "rss_peak_mb": 54
+   },
+   "resolve": {
+    "instructions": 164316,
+    "allocations": 5202,
+    "collections": 2,
+    "time": 0.7214938253164291,
+    "live_after": 5592,
+    "rss_after_mb": 54,
+    "rss_peak_mb": 54
+   },
+   "typecheck": {
+    "instructions": 698665,
+    "allocations": 28036,
+    "collections": 4,
+    "time": 3.1310321297496557,
+    "live_after": 11241,
+    "rss_after_mb": 55,
+    "rss_peak_mb": 55
+   },
+   "check_entry": {
+    "instructions": 6645,
+    "allocations": 237,
+    "collections": 0,
+    "time": 0.032276345416903496,
+    "live_after": 11478,
+    "rss_after_mb": 55,
+    "rss_peak_mb": 55
+   },
+   "codegen": {
+    "instructions": 369621,
+    "allocations": 17667,
+    "collections": 2,
+    "time": 1.6610808912664652,
+    "live_after": 15748,
+    "rss_after_mb": 55,
+    "rss_peak_mb": 55
+   },
+   "verify": {
+    "instructions": 1855841,
+    "allocations": 65453,
+    "collections": 4,
+    "time": 8.219059687107801,
+    "live_after": 23814,
+    "rss_after_mb": 59,
+    "rss_peak_mb": 59
+   },
+   "serialize": {
+    "instructions": 3797471,
+    "allocations": 197944,
+    "collections": 6,
+    "time": 16.99073550105095,
+    "live_after": 57139,
+    "rss_after_mb": 70,
+    "rss_peak_mb": 70
+   }
+  },
+  "out_bytes": 193471,
+  "by_module": {
+   "Luma::Json": 3651330,
+   "Luma::Token": 1617081,
+   "Luma::Lexer": 1398816,
+   "Luma::Verify": 1277121,
+   "Luma::Parser": 1220133,
+   "Std::Bytes": 1028671,
+   "Luma::Str": 298569,
+   "Luma::Source": 287628,
+   "Std::File": 270842,
+   "Luma::TypeChecker": 212881,
+   "Luma::Lbc": 142383,
+   "Luma::Resolver": 119846
+  },
+  "stderr": "",
+  "identical_to_c0": true
+ },
+ {
+  "entry": "lbc",
+  "files": 10,
+  "source_bytes": 37666,
+  "status": "exit nil",
+  "instructions": 32524391,
+  "allocations": 1141595,
+  "collections": 68,
+  "gc_scanned": 1228730,
+  "peak_live_objects": 189422,
+  "final_live_objects": 100875,
+  "seconds": 141.84,
+  "rss_peak_mb": 174,
+  "peak_stack": 29,
+  "peak_frames": 111,
+  "stages": {
+   "load": {
+    "instructions": 12792248,
+    "allocations": 275777,
+    "collections": 46,
+    "time": 53.560411455109715,
+    "live_after": 24890,
+    "rss_after_mb": 67,
+    "rss_peak_mb": 67
+   },
+   "subset": {
+    "instructions": 500048,
+    "allocations": 18096,
+    "collections": 1,
+    "time": 2.1567339170724154,
+    "live_after": 22212,
+    "rss_after_mb": 67,
+    "rss_peak_mb": 67
+   },
+   "resolve": {
+    "instructions": 633772,
+    "allocations": 23891,
+    "collections": 2,
+    "time": 2.7773557621985674,
+    "live_after": 22504,
+    "rss_after_mb": 69,
+    "rss_peak_mb": 69
+   },
+   "typecheck": {
+    "instructions": 1795809,
+    "allocations": 74069,
+    "collections": 5,
+    "time": 8.09890454635024,
+    "live_after": 27390,
+    "rss_after_mb": 70,
+    "rss_peak_mb": 70
+   },
+   "check_entry": {
+    "instructions": 12476,
+    "allocations": 458,
+    "collections": 0,
+    "time": 0.05668773874640465,
+    "live_after": 27848,
+    "rss_after_mb": 70,
+    "rss_peak_mb": 70
+   },
+   "codegen": {
+    "instructions": 1104289,
+    "allocations": 46801,
+    "collections": 2,
+    "time": 5.019101483747363,
+    "live_after": 39890,
+    "rss_after_mb": 72,
+    "rss_peak_mb": 72
+   },
+   "verify": {
+    "instructions": 6110347,
+    "allocations": 204324,
+    "collections": 5,
+    "time": 27.775368578732014,
+    "live_after": 71087,
+    "rss_after_mb": 84,
+    "rss_peak_mb": 84
+   },
+   "serialize": {
+    "instructions": 9571722,
+    "allocations": 498138,
+    "collections": 7,
+    "time": 42.13563179410994,
+    "live_after": 100875,
+    "rss_after_mb": 168,
+    "rss_peak_mb": 174
+   }
+  },
+  "out_bytes": 489546,
+  "by_module": {
+   "Luma::Json": 9198990,
+   "Luma::Verify": 4088463,
+   "Luma::Token": 3912165,
+   "Luma::Lexer": 3779189,
+   "Luma::Parser": 3113490,
+   "Std::Bytes": 3100741,
+   "Luma::Str": 1158032,
+   "Luma::Source": 736587,
+   "Std::File": 692942,
+   "Luma::TypeChecker": 538072,
+   "Luma::Lbc": 356850,
+   "Luma::Compiler": 291218
+  },
+  "stderr": "",
+  "identical_to_c0": true
+ },
+ {
+  "entry": "codegen",
+  "files": 15,
+  "source_bytes": 80869,
+  "status": "exit nil",
+  "instructions": 72293398,
+  "allocations": 2515539,
+  "collections": 74,
+  "gc_scanned": 2659687,
+  "peak_live_objects": 407488,
+  "final_live_objects": 263650,
+  "seconds": 317.22,
+  "rss_peak_mb": 349,
+  "peak_stack": 29,
+  "peak_frames": 148,
+  "stages": {
+   "load": {
+    "instructions": 29217187,
+    "allocations": 625112,
+    "collections": 51,
+    "time": 123.9867126531899,
+    "live_after": 46941,
+    "rss_after_mb": 97,
+    "rss_peak_mb": 129
+   },
+   "subset": {
+    "instructions": 1106747,
+    "allocations": 40475,
+    "collections": 2,
+    "time": 4.915468644350767,
+    "live_after": 33433,
+    "rss_after_mb": 97,
+    "rss_peak_mb": 97
+   },
+   "resolve": {
+    "instructions": 1410413,
+    "allocations": 51148,
+    "collections": 2,
+    "time": 6.318337809294462,
+    "live_after": 37921,
+    "rss_after_mb": 97,
+    "rss_peak_mb": 97
+   },
+   "typecheck": {
+    "instructions": 4204523,
+    "allocations": 168576,
+    "collections": 5,
+    "time": 19.373900590464473,
+    "live_after": 50451,
+    "rss_after_mb": 102,
+    "rss_peak_mb": 102
+   },
+   "check_entry": {
+    "instructions": 24584,
+    "allocations": 936,
+    "collections": 0,
+    "time": 0.10573621653020382,
+    "live_after": 51387,
+    "rss_after_mb": 102,
+    "rss_peak_mb": 102
+   },
+   "codegen": {
+    "instructions": 2901979,
+    "allocations": 123673,
+    "collections": 2,
+    "time": 13.381069445982575,
+    "live_after": 96811,
+    "rss_after_mb": 105,
+    "rss_peak_mb": 105
+   },
+   "verify": {
+    "instructions": 12807289,
+    "allocations": 433278,
+    "collections": 5,
+    "time": 57.99160524085164,
+    "live_after": 161506,
+    "rss_after_mb": 128,
+    "rss_peak_mb": 128
+   },
+   "serialize": {
+    "instructions": 20616848,
+    "allocations": 1072300,
+    "collections": 7,
+    "time": 90.88772725127637,
+    "live_after": 263650,
+    "rss_after_mb": 331,
+    "rss_peak_mb": 349
+   }
+  },
+  "out_bytes": 1060711,
+  "by_module": {
+   "Luma::Json": 19820577,
+   "Luma::Token": 9290464,
+   "Luma::Verify": 8616768,
+   "Luma::Lexer": 8294533,
+   "Luma::Parser": 7326838,
+   "Std::Bytes": 6819957,
+   "Luma::Str": 2642426,
+   "Luma::Source": 1563789,
+   "Std::File": 1471407,
+   "Luma::TypeChecker": 1218684,
+   "Luma::Ty": 841822,
+   "Luma::Lbc": 766815
+  },
+  "stderr": "",
+  "identical_to_c0": true
+ },
+ {
+  "entry": "verify",
+  "files": 19,
+  "source_bytes": 131911,
+  "status": "exit nil",
+  "instructions": 148962842,
+  "allocations": 5328264,
+  "collections": 74,
+  "gc_scanned": 5637129,
+  "peak_live_objects": 881956,
+  "final_live_objects": 576685,
+  "seconds": 671.99,
+  "rss_peak_mb": 718,
+  "peak_stack": 29,
+  "peak_frames": 146,
+  "stages": {
+   "load": {
+    "instructions": 54159908,
+    "allocations": 1152593,
+    "collections": 50,
+    "time": 234.96296059712768,
+    "live_after": 67968,
+    "rss_after_mb": 127,
+    "rss_peak_mb": 237
+   },
+   "subset": {
+    "instructions": 2067121,
+    "allocations": 76248,
+    "collections": 1,
+    "time": 9.288900626823306,
+    "live_after": 85598,
+    "rss_after_mb": 127,
+    "rss_peak_mb": 127
+   },
+   "resolve": {
+    "instructions": 3192980,
+    "allocations": 122351,
+    "collections": 3,
+    "time": 14.4676393866539,
+    "live_after": 72550,
+    "rss_after_mb": 127,
+    "rss_peak_mb": 127
+   },
+   "typecheck": {
+    "instructions": 7976465,
+    "allocations": 313022,
+    "collections": 4,
+    "time": 38.12272005714476,
+    "live_after": 158304,
+    "rss_after_mb": 141,
+    "rss_peak_mb": 141
+   },
+   "check_entry": {
+    "instructions": 38223,
+    "allocations": 1497,
+    "collections": 0,
+    "time": 0.18840684927999973,
+    "live_after": 159801,
+    "rss_after_mb": 141,
+    "rss_peak_mb": 141
+   },
+   "codegen": {
+    "instructions": 9339580,
+    "allocations": 391275,
+    "collections": 4,
+    "time": 44.90562517568469,
+    "live_after": 205762,
+    "rss_after_mb": 137,
+    "rss_peak_mb": 157
+   },
+   "verify": {
+    "instructions": 26895988,
+    "allocations": 917329,
+    "collections": 6,
+    "time": 127.41424514725804,
+    "live_after": 174855,
+    "rss_after_mb": 225,
+    "rss_peak_mb": 258
+   },
+   "serialize": {
+    "instructions": 45288786,
+    "allocations": 2353908,
+    "collections": 6,
+    "time": 202.38059870153666,
+    "live_after": 576685,
+    "rss_after_mb": 634,
+    "rss_peak_mb": 718
+   }
+  },
+  "out_bytes": 2339869,
+  "by_module": {
+   "Luma::Json": 43557654,
+   "Luma::Token": 18429704,
+   "Luma::Verify": 17982446,
+   "Luma::Lexer": 14474585,
+   "Luma::Parser": 14259549,
+   "Std::Bytes": 14091318,
+   "Luma::Str": 5353557,
+   "Luma::Ty": 4422533,
+   "Luma::Source": 2527998,
+   "Std::File": 2377252,
+   "Luma::TypeChecker": 2289923,
+   "Luma::Lbc": 1684837
+  },
+  "stderr": "",
+  "identical_to_c0": true
+ },
+ {
+  "entry": "main",
+  "files": 41,
+  "source_bytes": 474646,
+  "status": "exit nil",
+  "instructions": 584939889,
+  "allocations": 20931270,
+  "collections": 127,
+  "gc_scanned": 21798556,
+  "peak_live_objects": 3146572,
+  "final_live_objects": 2297414,
+  "seconds": 2668.46,
+  "rss_peak_mb": 2413,
+  "peak_stack": 29,
+  "peak_frames": 157,
+  "stages": {
+   "load": {
+    "instructions": 194859885,
+    "allocations": 4121556,
+    "collections": 98,
+    "time": 863.3044201247394,
+    "live_after": 216904,
+    "rss_after_mb": 242,
+    "rss_peak_mb": 452
+   },
+   "subset": {
+    "instructions": 8188983,
+    "allocations": 340853,
+    "collections": 2,
+    "time": 37.74460625834763,
+    "live_after": 201185,
+    "rss_after_mb": 247,
+    "rss_peak_mb": 290
+   },
+   "resolve": {
+    "instructions": 13947315,
+    "allocations": 555602,
+    "collections": 3,
+    "time": 64.11560563370585,
+    "live_after": 278717,
+    "rss_after_mb": 247,
+    "rss_peak_mb": 247
+   },
+   "typecheck": {
+    "instructions": 29299085,
+    "allocations": 1159694,
+    "collections": 5,
+    "time": 145.3656540159136,
+    "live_after": 401125,
+    "rss_after_mb": 294,
+    "rss_peak_mb": 323
+   },
+   "check_entry": {
+    "instructions": 126619,
+    "allocations": 5161,
+    "collections": 0,
+    "time": 0.606219531968236,
+    "live_after": 406286,
+    "rss_after_mb": 294,
+    "rss_peak_mb": 294
+   },
+   "codegen": {
+    "instructions": 60519127,
+    "allocations": 2346755,
+    "collections": 6,
+    "time": 284.52288935147226,
+    "live_after": 735015,
+    "rss_after_mb": 404,
+    "rss_peak_mb": 493
+   },
+   "verify": {
+    "instructions": 114668718,
+    "allocations": 3921596,
+    "collections": 7,
+    "time": 539.6268135085702,
+    "live_after": 687427,
+    "rss_after_mb": 520,
+    "rss_peak_mb": 583
+   },
+   "serialize": {
+    "instructions": 163299861,
+    "allocations": 8480012,
+    "collections": 6,
+    "time": 732.816751550883,
+    "live_after": 2297414,
+    "rss_after_mb": 2215,
+    "rss_peak_mb": 2413
+   }
+  },
+  "out_bytes": 8494077,
+  "by_module": {
+   "Luma::Json": 157099718,
+   "Luma::Verify": 76537832,
+   "Luma::Token": 66484148,
+   "Std::Bytes": 58963107,
+   "Luma::Lexer": 51900306,
+   "Luma::Parser": 50908987,
+   "Luma::Ty": 36362414,
+   "Luma::Str": 24591655,
+   "Luma::Source": 9092585,
+   "Std::File": 8551186,
+   "Luma::TypeChecker": 8416086,
+   "Luma::Lbc": 6042571
+  },
+  "stderr": "",
+  "identical_to_c0": true
+ }
+]
