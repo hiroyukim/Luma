@@ -42,6 +42,11 @@ module Luma
       "host_args" => Spec.new(params: [], return_type: :"Array[String]", opcode: :HOST_ARGS),
       "host_take_error_message" => Spec.new(params: [], return_type: :String, opcode: :HOST_TAKE_ERROR),
       "host_take_bytes" => Spec.new(params: [], return_type: :Bytes, opcode: :HOST_TAKE_BYTES),
+      # 端末制御(ADR 0107 候補A、ADR 0113。名前は暫定)。raw: on=1 で raw、on=0 で開始前の状態へ(冪等。TTYでない fd の on=1 は InvalidInput)。
+      # size: 行×65536+列(不明は0)。poll: 1=読める(EOF を含む)・0=時間切れ。
+      "host_term_raw" => Spec.new(params: %i[Int Int], return_type: :Int, opcode: :TERM_RAW),
+      "host_term_size" => Spec.new(params: [:Int], return_type: :Int, opcode: :TERM_SIZE),
+      "host_poll" => Spec.new(params: %i[Int Int], return_type: :Int, opcode: :POLL),
       # その場でプログラムを終了し、code を終了コードにする(0〜255。範囲外は trap)。戻らない(ADR 0073)。
       "host_exit" => Spec.new(params: [:Int], return_type: :Unit, opcode: :HOST_EXIT)
     }.freeze
@@ -53,11 +58,12 @@ module Luma
     BYTES_OPCODES = ByteFunctions::OPCODES
 
     # fd操作・引数・取り出し(Host::Fds、ADR 0066)。引数は0〜2個。引数の列で Host::Fds#call に渡す。
-    FD_OPCODES = %i[FD_OPEN FD_READ FD_WRITE FD_CLOSE HOST_ARGS HOST_TAKE_ERROR HOST_TAKE_BYTES].freeze
+    FD_OPCODES = %i[FD_OPEN FD_READ FD_WRITE FD_CLOSE HOST_ARGS HOST_TAKE_ERROR HOST_TAKE_BYTES
+                    TERM_RAW TERM_SIZE POLL].freeze
 
     # 各命令が取るオペランド(値スタックから取り出す個数)。
     FD_ARITY = { FD_OPEN: 2, FD_READ: 2, FD_WRITE: 2, FD_CLOSE: 1, HOST_ARGS: 0,
-                 HOST_TAKE_ERROR: 0, HOST_TAKE_BYTES: 0 }.freeze
+                 HOST_TAKE_ERROR: 0, HOST_TAKE_BYTES: 0, TERM_RAW: 2, TERM_SIZE: 1, POLL: 2 }.freeze
 
     # `host_exit`(ADR 0073)。Hostの状態は使わず、呼出し境界へ終了を伝える。範囲外のcodeは対象言語のtrap。
     EXIT_OPCODE = :HOST_EXIT

@@ -2,6 +2,8 @@
 
 require_relative "resources"
 require_relative "fd_errors"
+require_relative "fd_pending"
+require_relative "fd_terminal"
 
 module Luma
   module Host
@@ -14,6 +16,8 @@ module Luma
     # (0・1・2 は台帳の外。閉じ忘れは `open_handles` で検出できる)。
     class Fds
       include FdErrors
+      include FdPending
+      include FdTerminal
 
       MODES = { 0 => :read, 1 => :write, 2 => :append }.freeze
       # 1回のreadで受け取る上限。部分readは許されているので、巨大な max でもメモリを使い切らない(ADR 0066)。
@@ -30,6 +34,8 @@ module Luma
         @entries = {
           0 => Entry.new(stdin, :read, true), 1 => Entry.new(stdout, :write, true), 2 => Entry.new(stderr, :write, true)
         }
+        @stderr = stderr # fd 2 を閉じた後でも、安全網の警告を出せるように、注入された実体を持つ
+        @terminals = {} # fd => Terminal(host_term_raw・host_term_size を使ったfdだけ)
         clear_pending
       end
 
@@ -47,7 +53,7 @@ module Luma
         when :HOST_ARGS then @args
         when :HOST_TAKE_ERROR then take_error_message
         when :HOST_TAKE_BYTES then take_bytes
-        else raise ArgumentError, "unknown fd opcode: #{opcode}"
+        else terminal_call(opcode, args)
         end
       end
 
@@ -103,24 +109,12 @@ module Luma
         entry = @entries.delete(handle)
         return failure(:closed, "fd #{handle} is not open") unless entry
 
+        restore_terminal_of(handle) # 閉じた IO は戻せないので、閉じる前に戻す
         @ledger.close(handle) unless entry.standard # 標準入出力の実体は閉じない(注入されたIOは呼び出し側のもの)
         entry.io.close unless entry.standard
         0
       rescue SystemCallError, IOError => e
         failure(:other, "cannot close fd #{handle}: #{system_message(e)}")
-      end
-
-      # 取り出す対象が無いときは空(trapにしない。ADR 0066 暫定判断)。
-      def take_error_message
-        message = @message
-        @message = ""
-        message
-      end
-
-      def take_bytes
-        bytes = @bytes
-        @bytes = "".b.freeze
-        bytes
       end
 
       # fdの状態と向きを確かめる。使えるなら Entry、使えなければ負のコード(Integer)を返す。
@@ -130,17 +124,6 @@ module Luma
         return entry if entry.direction == direction
 
         failure(:invalid_input, "fd #{handle} is not open for #{direction == :read ? 'reading' : 'writing'}")
-      end
-
-      def failure(kind, message)
-        @message = message.dup.force_encoding(Encoding::UTF_8).freeze
-        -KIND_CODES.fetch(kind)
-      end
-
-      # fd操作(open/read/write/close)の開始で、取り出されなかった保留中の値を捨てる(ADR 0065 決定1)。
-      def clear_pending
-        @message = ""
-        @bytes = "".b.freeze
       end
     end
   end

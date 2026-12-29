@@ -55,6 +55,7 @@ module Luma
           BYTES_TO_ARRAY: [nil, 1, 1],
           FD_OPEN: [nil, 2, 1], FD_READ: [nil, 2, 1], FD_WRITE: [nil, 2, 1], FD_CLOSE: [nil, 1, 1],
           HOST_ARGS: [nil, 0, 1], HOST_TAKE_ERROR: [nil, 0, 1], HOST_TAKE_BYTES: [nil, 0, 1], HOST_EXIT: [nil, 1, 1],
+          TERM_RAW: [nil, 2, 1], TERM_SIZE: [nil, 1, 1], POLL: [nil, 2, 1],
           MAKE_BLOCK: [:block, 0, 1], BLOCK_END: [nil, 0, 0], CALL_BLOCK: [:call_block, nil, 1], ARRAY_LEN: [nil, 1, 1],
           ARRAY_POP: [:enum, 1, 1],
           BYTES_GET: [nil, 2, 1], BYTES_SLICE: [nil, 3, 1], BYTES_CONCAT: [nil, 2, 1], BYTES_FROM_ARRAY: [nil, 1, 1],

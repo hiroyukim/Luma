@@ -89,7 +89,8 @@ module HostFdHelpers
     fs = FakeFS.new(files, **rest.slice(*FS_OPTIONS))
     out = StringIO.new
     err = StringIO.new
-    fds = Luma::Host::Fds.new(stdin: StringIO.new(stdin), stdout: out, stderr: err, file_system: fs, args: args)
+    stdin = StringIO.new(stdin) if stdin.is_a?(String) # 文字列以外(偽の端末など)はそのまま注入する
+    fds = Luma::Host::Fds.new(stdin: stdin, stdout: out, stderr: err, file_system: fs, args: args)
     [fds, fs, out, err]
   end
 

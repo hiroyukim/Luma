@@ -22,7 +22,7 @@ module Luma::Symbols
   def builtin_names: Array[String]
     ["bytesize", "scalar_count", "to_bytes", "byte_length", "bytes_get", "bytes_slice", "bytes_concat", "bytes_from_array",
      "string_from_utf8", "open_resource", "close_resource", "byte_array", "host_open", "host_read", "host_write", "host_close",
-     "host_args", "host_take_error_message", "host_take_bytes", "host_exit"]
+     "host_args", "host_take_error_message", "host_take_bytes", "host_exit", "host_term_raw", "host_term_size", "host_poll"]
   end
 
   # C1 が扱う組込み関数: [名前, 引数の型, 結果の型, 命令]。C0 の Builtins::FUNCTIONS のうち、文字列と Bytes の純粋な10個(#76。ADR 0012・
@@ -32,7 +32,7 @@ module Luma::Symbols
   def supported_builtins: Array[String]
     ["bytesize", "scalar_count", "to_bytes", "byte_length", "bytes_get", "bytes_slice", "bytes_concat", "bytes_from_array",
      "string_from_utf8", "byte_array", "host_open", "host_read", "host_write", "host_close", "host_args", "host_take_error_message",
-     "host_take_bytes", "host_exit"]
+     "host_take_bytes", "host_exit", "host_term_raw", "host_term_size", "host_poll"]
   end
 
   def is_supported_builtin(name: String): Bool
@@ -84,6 +84,19 @@ module Luma::Symbols
     elsif Luma::Str.same(name, "host_exit")
       Some(FnSig.new(name: name, params: [TyInt], ret: TyUnit))
     else
+      term_sig(name)
+    end
+  end
+
+  # 端末制御の組込み(Issue #102、ADR 0107・0113。C0 の Builtins::FUNCTIONS の host_term_*・host_poll)。
+  def term_sig(name: String): Option[FnSig]
+    if Luma::Str.same(name, "host_term_raw")
+      Some(FnSig.new(name: name, params: [TyInt, TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "host_term_size")
+      Some(FnSig.new(name: name, params: [TyInt], ret: TyInt))
+    elsif Luma::Str.same(name, "host_poll")
+      Some(FnSig.new(name: name, params: [TyInt, TyInt], ret: TyInt))
+    else
       None
     end
   end
@@ -131,6 +144,12 @@ module Luma::Symbols
       "HOST_TAKE_ERROR"
     elsif Luma::Str.same(name, "host_take_bytes")
       "HOST_TAKE_BYTES"
+    elsif Luma::Str.same(name, "host_term_raw")
+      "TERM_RAW"
+    elsif Luma::Str.same(name, "host_term_size")
+      "TERM_SIZE"
+    elsif Luma::Str.same(name, "host_poll")
+      "POLL"
     else
       "HOST_EXIT"
     end

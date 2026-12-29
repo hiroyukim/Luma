@@ -59,10 +59,12 @@ module Luma
       def main_return_type(program) = program.functions.find { |function| function.name == "main" }&.return_type
 
       def execute(program, trace, gc_stress)
-        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress),
-                    fds: Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs,
-                                       args: @program_args))
+        fds = Host::Fds.new(stdin: @stdin, stdout: @stdout, stderr: @stderr, file_system: @fs, args: @program_args)
+        vm = VM.new(trace: trace ? @stderr : nil, heap: Heap.new(stress: gc_stress), fds: fds)
         [vm.run(program), vm.heap]
+      ensure
+        # Host の終了処理(安全網。ADR 0107・0113)。正常・Err・trap・`host_exit`・Host の例外のどの経路でも、raw のままなら戻す。
+        fds&.restore_terminals
       end
 
       def print_gc_stats(heap)
