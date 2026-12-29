@@ -19,6 +19,7 @@ module Luma
   autoload :Compiler, File.join(__dir__, "luma/compiler")
   autoload :HIR, File.join(__dir__, "luma/hir")
   autoload :MIR, File.join(__dir__, "luma/mir")
+  autoload :Native, File.join(__dir__, "luma/native")
 end
 
 # 実行(exec・disasm)に必要な部品だけを先に読み込む。コンパイラ部品(Lexer・Parser・Resolver・型検査・Compiler と、

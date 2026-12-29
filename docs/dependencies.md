@@ -15,6 +15,8 @@
 
 `--disable-gems` で `tokens`、`tokens --json`、`ast`、`run`、`build`/`exec`/`disasm`/`verify` が動くことを確認した(Ruby 4.1.0)。`--disable-gems` で `io/console`・`open3`・`digest/sha2`・`json`・`tmpdir`・`set` がrequireできることも4.1.0で確認した(本体が読むのは `json` のみ。他はテストと道具)。4.1.0同梱のjsonは `JSON.pretty_generate([])` が `[]` を返す(3.2.3同梱の2.6系は `[\n\n]`)。本体は開発gem、`bundler/setup`、`Bundler.require` を読み込まない。
 
+`luma native` / `luma native-asm`(Issue #108、ADR 0121・0122)は、新しい標準ライブラリの依存を足さない。命令エンコーダ・ELF 書出しは `Array#pack` と `File.binwrite`(Ruby 本体)だけで書き、外部のアセンブラ・リンカ・libc・LLVM・FFI・逆アセンブラを使わない(`readelf`・`objdump` は開発者が手元で照合に使っただけで、テストの前提ではない)。生成した実行ファイルの起動は OS の `execve` で、テストは `open3`(テスト側)で行う。`--disable-gems` で生成できることをテストで検査する。
+
 ## 開発gem(Gemfile の `group :development, :test`)
 
 | gem | 用途 | 指定 | Gemfile.lockで解決した版 |

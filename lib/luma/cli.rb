@@ -5,6 +5,7 @@ require_relative "cli/lbc_commands"
 require_relative "cli/execution"
 require_relative "cli/ir_commands"
 require_relative "cli/compilation"
+require_relative "cli/native_commands"
 
 module Luma
   # 終了コード: 成功0、プログラムtrap1、コンパイル・CLI不正2(設計書10節)。
@@ -13,7 +14,9 @@ module Luma
     include Execution
     include IrCommands
     include Compilation
+    include NativeCommands
 
+    # native / native-asm(Issue #108)は、C1(compiler/cli.lm)が同じ文言の USAGE を持ち差分テストで一致を見るため、ここには載せない(ADR 0122)。
     USAGE = <<~TEXT
       usage: luma tokens <source.lm> [--json]
              luma ast <source.lm> [--json]
@@ -43,6 +46,7 @@ module Luma
       when "hir", "ir" then ir_command(command)
       when "run" then run_command
       when "build", "exec", "disasm", "verify" then lbc_command(command)
+      when "native", "native-asm" then native_command(command)
       else usage_error(command ? "unknown command: #{command}" : "no command given")
       end
     end

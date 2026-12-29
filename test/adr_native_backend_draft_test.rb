@@ -38,7 +38,7 @@ class AdrNativeBackendDraftTest < Minitest::Test
     assert_match(/ユーザー/, section)
   end
 
-  def test_unsupported_input_exits_with_code_2
+  def test_unsupported_input_exits_with_code_two
     assert_match(/未対応.*終了コード2|終了コード2.*未対応/m, adr)
   end
 
