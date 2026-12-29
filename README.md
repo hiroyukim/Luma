@@ -122,6 +122,8 @@ ruby bench/run.rb --skip-tests --runs 5    # テストを省き、5回測る
 ruby bench/run.rb --baseline-ref HEAD~1 --gate-tests   # テストの所要時間も判定に含める
 ```
 
+`luma run`/`exec` は、既定では YJIT を有効にしない(短いプログラムでは起動費用で遅くなる)。長く動くプログラムでは `LUMA_YJIT=1 ruby -Ilib bin/luma run FILE` で有効にできる(VM の実行が約2.7〜4倍、[docs/vm-performance.md](docs/vm-performance.md))。YJIT なしの Ruby では何もしない。
+
 判定の対象は次の2つ。基準のrefにも、現在の同じ入力を与える。
 - `bench/workloads/*.lm`: 固定のCPUワークロード(再帰呼出し、while)。内容を変えると基準との比較が無効になる。
 - `examples/*.lm`: 基準と現在で共通のファイルだけを比べる。
