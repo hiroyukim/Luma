@@ -29,7 +29,7 @@ module Luma
       end
 
       def finish_run(source, program, trace: false, gc_stress: false, gc_stats: false)
-        Host::Jit.activate # 実行の直前。コンパイル・読込みの短い処理には使わない(Issue #90、ADR 0125)
+        Host::Jit.activate # 既定は無効。LUMA_YJIT=1 のときだけ(Issue #90、ADR 0125)
         result, heap = execute(program, trace, gc_stress)
         print_gc_stats(heap) if gc_stats
         return trap_exit(source, result.trap) if result.trapped?

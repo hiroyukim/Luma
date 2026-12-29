@@ -20,7 +20,7 @@
 | loop.lm | 570,011 | 0.6552〜0.6665 | 約0.86M | 0.1861〜0.1882 | 約3.05M | 約3.5倍 |
 | array_struct.lm | 640,807 | 0.8345〜0.8490 | 約0.76M | 0.2478〜0.2487 | 約2.58M | 約3.4倍 |
 
-YJIT を有効にした同じ測定(`ruby --yjit`。`luma run`/`exec` は、段階2の変更で自動的に有効にする):
+YJIT を有効にした同じ測定(`ruby --yjit`。`luma run`/`exec` では、環境変数 `LUMA_YJIT=1` のときだけ有効。既定は無効):
 
 | ワークロード | 前 seconds(YJIT) | 前 instr/s | 後 seconds(YJIT) | 後 instr/s | 倍率 |
 |---|---|---|---|---|---|
@@ -28,14 +28,16 @@ YJIT を有効にした同じ測定(`ruby --yjit`。`luma run`/`exec` は、段�
 | loop.lm | 0.4473〜0.4485 | 約1.27M | 0.0700〜0.0707 | 約8.1M | 約6.4倍 |
 | array_struct.lm | 0.5524〜0.5626 | 約1.16M | 0.0924〜0.0930 | 約6.9M | 約6.0倍 |
 
-CLI 全体(起動・コンパイル・実行・YJIT の有効化を含む `luma run` の実時間。5回の最小。`/usr/bin/time`、0.01秒の粒度):
+CLI 全体(`LUMA_YJIT=1` で YJIT を有効にした `luma run` の実時間。fib・loop・array_struct の「後」は YJIT あり。5回の最小。`/usr/bin/time`、0.01秒の粒度):
 
 | ファイル | 前 | 後 |
 |---|---|---|
 | fib.lm | 0.39秒 | 0.10秒 |
 | loop.lm | 0.72秒 | 0.11秒 |
 | array_struct.lm | 0.90秒 | 0.18秒 |
-| examples/arithmetic.lm(短い) | 0.04秒 | 0.04秒(YJIT の有効化で遅くならない) |
+| examples/arithmetic.lm(短い) | 0.04秒 | 0.04秒(YJIT なしの既定の場合) |
+
+注意(追修正): 起動の費用(短いプログラムで1回あたり約 +0.05〜0.1秒)が、短い examples の全体を悪化させ、`bench/run.rb` の基準(1.5倍)を超えた。そのため YJIT は既定で無効にした。長く動くプログラムでだけ `LUMA_YJIT=1 luma run FILE` で有効にする。
 
 ## 支配的だった費用(測定と実験から)
 プロファイラ(StackProf 等)はこの環境に無い(開発 gem にも入れていない)ので、1箇所ずつ変えて測る実験で求めた。
@@ -51,7 +53,7 @@ CLI 全体(起動・コンパイル・実行・YJIT の有効化を含む `luma 
 | 二項演算を `public_send` から、opcode ごとの直接の演算にする | `lib/luma/vm/arithmetic.rb` | array 0.325→0.309(約5%)、fib 0.162→0.152(約6%)、loop 0.214→0.201(約6%) |
 | 配列・構造体・列挙型の命令を、`rare_data` のリテラルの `case` で直接分ける | `lib/luma/vm.rb` | array 0.309→0.268(約13%)。fib・loop は変化なし |
 | `record_history_entry`・`trace_line` を、有効なときだけ呼ぶ | `lib/luma/vm.rb` | array 0.268→0.240、fib 0.153→0.135、loop 0.201→0.176(約10%) |
-| `luma run`/`exec` で、実行の直前に YJIT を有効にする(`Host::Jit`) | `lib/luma/host/jit.rb`、`lib/luma/cli/execution.rb` | VM の実行 約2.7〜4倍(上の YJIT の表)。CLI 全体では fib 0.18秒 → 0.12秒(YJIT のみ、変更前の VM) |
+| `LUMA_YJIT=1` のとき、`luma run`/`exec` が実行の直前に YJIT を有効にする(`Host::Jit`。既定は無効) | `lib/luma/host/jit.rb`、`lib/luma/cli/execution.rb` | VM の実行 約2.7〜4倍(上の YJIT の表)。CLI 全体では fib 0.18秒 → 0.12秒(YJIT のみ、変更前の VM) |
 
 ## 効かなかった(入れなかった)案
 - **`ADD` だけを専用のメソッドに分ける**(`binary_add`): fib 0.1621→0.1616、array 0.3252→0.3180(約2%。ノイズの範囲)。後の「opcode ごとの直接の演算」に置き換えた。
