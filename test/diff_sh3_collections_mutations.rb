@@ -159,13 +159,14 @@ module DiffSh3CollectionMutations # rubocop:disable Metrics/ModuleLength -- 行�
       to: "      \"STR_BYTESIZE\"",
       inputs: %w[str_unicode_sizes] },
     # --- bytecode.lm: 定数表 ---
-    { name: "string-constants-never-shared", file: "bytecode.lm",
-      from: "        Luma::Str.same(x, y)",
-      to: "        false",
+    # ADR 0109: 定数表の索引(const_key)の鍵。文字列の鍵が本文でなく長さだけなら、違う文字列("x" と "1")が1つにまとまる。
+    { name: "string-constants-keyed-by-length-only", file: "bytecode.lm",
+      from: "    in ConstStr(v)\n      \"s\#{v}\"",
+      to: "    in ConstStr(v)\n      \"s\#{bytesize(v)}\"",
       inputs: %w[str_constants_shared] },
     { name: "string-and-int-constants-confused", file: "bytecode.lm",
-      from: "      in ConstStr(y)\n        Luma::Str.same(x, y)\n      else\n        false",
-      to: "      in ConstStr(y)\n        Luma::Str.same(x, y)\n      else\n        true",
+      from: "    in ConstStr(v)\n      \"s\#{v}\"",
+      to: "    in ConstStr(v)\n      \"i\#{v}\"",
       inputs: %w[str_constants_shared] },
     # --- codegen.lm ---
     { name: "interpolation-converts-strings-too", file: "codegen.lm",
