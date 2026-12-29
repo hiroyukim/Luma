@@ -44,7 +44,7 @@ class NativeAsmTest < Minitest::Test
     path = File.join(LumaTestHelper::ROOT, "docs/adr/0122-native-n1-0-runtime-choices.md")
     assert_path_exists path
     text = File.read(path)
-    assert_match(/状態: \*\*暫定/, text.lines.first(5).join)
+    assert_match(/状態: \*\*(暫定|承認済み)/, text.lines.first(5).join)
     %w[システムコール ヒープ アラインメント PT_LOAD 環境非対応].each { |w| assert_includes text, w }
   end
 end
