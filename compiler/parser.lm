@@ -1075,6 +1075,10 @@ module Luma::Parser
   def parse_struct(st: PState): Result[Node, Diagnostic]
     keyword = advance(st)
     name = try(expect(st, TkIdentifier, "struct name"))
+    if raw_is(st, 0, TkLBracket)
+      # ジェネリックな構造体 `struct Name[T]`(Issue #92、ADR 0130)は C0 だけ。C1 への移植は別 Issue。成功を装わず未対応にする。
+      return Err(error_at("C1-UNSUPPORTED", "ジェネリックな構造体 struct #{name.lexeme}[...]", name.span))
+    end
     try(require_separator(st, "after the struct name"))
     fields = try(parse_fields_isolated(st))
     last = try(expect_end(st, "'struct'", keyword))

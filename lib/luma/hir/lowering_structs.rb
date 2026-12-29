@@ -8,16 +8,16 @@ module Luma
       module Structs
         private
 
-        # 宣言した構造体を型表の元になる形({名前 => [[フィールド名, 型の名前], ...]})にする。
-        def struct_declarations(program)
-          program.items.grep(AST::StructDef).to_h do |definition|
-            [definition.name.to_sym, definition.fields.map { |f| [f.name, TypeChecker.type_symbol(f.type)] }]
-          end
+        # 型検査が単相化した具体的な構造体の表を、型表の元になる形({名前 => [[フィールド名, 型の名前], ...]})にする。
+        # ジェネリックな構造体は、使われた具体化(`Pair[Int,String]`)だけが入る(ADR 0130)。
+        def struct_declarations(typed)
+          (typed.structs || []).to_h { |name, fields| [name.to_sym, fields] }
         end
 
         # 宣言した構造体を、宣言順に型表へ載せる。フィールドの型が範囲外(Bytes・列挙型など)・自己参照なら H001。
         def intern_structs(program)
           program.items.grep(AST::StructDef).each do |definition|
+            next unless definition.params.empty? # 雛形は載せない。使われた具体化は使用位置で載る(ADR 0130)
             next if @types.id_of(definition.name)
 
             bad = definition.fields.find { |field| @types.id_of(TypeChecker.type_symbol(field.type)).nil? }

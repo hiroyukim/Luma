@@ -37,7 +37,7 @@ module Luma
     def self.struct_children(node)
       case node
       when AST::StructDef then node.fields
-      when AST::StructNew then node.inits
+      when AST::StructNew then [*node.type_args, *node.inits]
       when AST::FieldDecl then [node.type]
       when AST::FieldGet then [node.object]
       else enum_children(node)
@@ -108,6 +108,7 @@ module Luma
       when AST::Bool, AST::Str then { value: node.value }
       when AST::Require then { value: node.path }
       when AST::EnumDef then { params: node.params }
+      when AST::StructDef then node.params.empty? ? {} : { params: node.params } # 既存の出力を変えない(ADR 0130)
       when AST::Def then bounds_field(node)
       when AST::ImplDef then { interface: node.interface }
       else {}

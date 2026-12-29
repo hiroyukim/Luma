@@ -6,11 +6,6 @@ module Luma
     module Structs
       private
 
-      def struct_type(definition)
-        fields = definition.fields.map { |f| [f.name, TypeChecker.type_symbol(f.type)] }
-        Bytecode::StructType.new(name: definition.name, fields: fields)
-      end
-
       def struct_index(name) = @struct_types.index { |t| t.name == name }
 
       # 生成: 初期値をソース順(=宣言順。検査済み)に積んでから NEW_STRUCT。参照: 対象を積んでから GET_FIELD。

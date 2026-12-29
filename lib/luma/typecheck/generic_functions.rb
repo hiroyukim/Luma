@@ -71,7 +71,7 @@ module Luma
       end
 
       def type_name_taken?(name)
-        Structs::RESERVED_TYPE_NAMES.include?(name) || @structs.key?(name) || @templates.key?(name)
+        Structs::RESERVED_TYPE_NAMES.include?(name) || declared_type_name?(name)
       end
 
       # 型パラメータを不透明な型として、仮引数と戻り型の型名を解決する(未定義の型名はT002)。
@@ -109,16 +109,17 @@ module Luma
         @opaque_bounds = saved
       end
 
-      # 検査の副作用(特殊化・列挙型の具体化・関数表)を、ブロックの後に元へ戻す。警告だけは残す。
+      # 検査の副作用(特殊化・列挙型と構造体の具体化・関数表)を、ブロックの後に元へ戻す。警告だけは残す。
       def sandboxed
-        saved = [@enums, @instance_count, @fn_instances, @fn_queue, @functions, @current_instance]
+        saved = [@enums, @instance_count, @fn_instances, @fn_queue, @functions, @current_instance, @structs]
         @enums = @enums.dup
+        @structs = @structs.dup
         @fn_instances = {}
         @fn_queue = []
         @functions = @functions.dup
         yield
       ensure
-        @enums, @instance_count, @fn_instances, @fn_queue, @functions, @current_instance = saved
+        @enums, @instance_count, @fn_instances, @fn_queue, @functions, @current_instance, @structs = saved
       end
     end
   end

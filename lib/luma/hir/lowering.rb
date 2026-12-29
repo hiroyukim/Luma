@@ -27,7 +27,7 @@ module Luma
       }.freeze
 
       def lower(typed)
-        @types = TypeTable.new(struct_declarations(typed.node), typed.enums || [])
+        @types = TypeTable.new(struct_declarations(typed), typed.enums || [])
         @next_symbol = 0
         definitions = typed.children.select { |child| child.node.is_a?(AST::Def) }
         if Entry.definitions?(typed.node)

@@ -114,9 +114,14 @@ class HIRGenericM8Test < Minitest::Test
     assert_equal 10, run_mir_vm(text).value
   end
 
-  def test_generic_struct_is_not_accepted_by_the_front_end
-    text = "struct Box[T]\n  v: T\nend\ndef main: Int\n  1\nend\n"
-    assert_equal "LUMA-P005", diagnostic_of { hir(text) }.code
+  # #92(ADR 0130)で、ジェネリックな構造体は受け付ける。HIRの型表には、雛形ではなく使われた具体化だけが載る。
+  def test_generic_struct_is_accepted_and_only_used_instances_are_in_the_type_table
+    text = "struct Box[T]\n  v: T\nend\ndef main: Int\n  b = Box[Int].new(v: 1)\n  b.v\nend\n"
+    names = hir(text).types.entries.map { |_id, name| name }
+    assert_equal %i[Int Bool Unit Never String Box[Int]], names
+    unused = hir("struct Box[T]\n  v: T\nend\ndef main: Int\n  1\nend\n")
+    names = unused.types.entries.map { |_id, name| name }
+    assert_equal %i[Int Bool Unit Never String], names
   end
 
   # #42(ADR 0050)で、interfaceの宣言は通る(型パラメータ制約・既定メソッド・継承は前段が拒否する)。

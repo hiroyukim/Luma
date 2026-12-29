@@ -28,7 +28,7 @@ module Luma
 
       def register_interface(definition)
         name = definition.name
-        if Structs::RESERVED_TYPE_NAMES.include?(name) || @structs.key?(name) || @templates.key?(name) ||
+        if Structs::RESERVED_TYPE_NAMES.include?(name) || declared_type_name?(name) ||
            @interfaces.key?(name)
           fail_at("LUMA-T005", "interface '#{name}' is already defined or is the name of a type", definition.span)
         end
@@ -90,7 +90,8 @@ module Luma
         if @interface_names.include?(name)
           fail_at("LUMA-T067", "interface '#{name}' cannot be used as a type", ref.span)
         end
-        known = name && (Structs::RESERVED_TYPE_NAMES.include?(name) || @templates.key?(name) || @structs.key?(name))
+        known = name && (Structs::RESERVED_TYPE_NAMES.include?(name) || @templates.key?(name) || @structs.key?(name) ||
+                          @struct_templates.key?(name))
         fail_at("LUMA-T002", "undefined type '#{name || ref}'", ref.span) unless known
         fail_at("LUMA-T061", "cannot implement an interface for '#{ref}': only structs and non-generic enums " \
                              "declared in the program can implement interfaces", ref.span)

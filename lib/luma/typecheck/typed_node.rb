@@ -6,9 +6,10 @@ module Luma
   # typeは :Int :Bool :Unit :String :Bytes のいずれか。:Never は return で終わる(値を生まない)ブロック専用の内部型。
   # Defの子は本体Blockだけ(引数・型注釈は型検査の入力であり、値を持つ式ではない)。
   # enumsはプログラム全体の根だけが持つ、単相化済みの列挙型表([[型名, [[コンストラクタ名, 引数の型の列], ...]], ...])。
-  TypedNode = Struct.new(:node, :type, :children, :enums) do
-    def initialize(node, type, children = [], enums = nil)
-      super(node, type, children.freeze, enums&.freeze)
+  # structsも根だけが持つ、具体的な構造体の表([[型名, [[フィールド名, 型], ...]], ...]。ジェネリックな構造体は単相化した名前、ADR 0130)。
+  TypedNode = Struct.new(:node, :type, :children, :enums, :structs) do
+    def initialize(node, type, children = [], enums = nil, structs = nil)
+      super(node, type, children.freeze, enums&.freeze, structs&.freeze)
       freeze
     end
 

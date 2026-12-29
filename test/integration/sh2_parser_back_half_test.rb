@@ -367,8 +367,12 @@ class SH2ParserBackHalfTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
     end
   end
 
-  def test_parser_has_no_unsupported_marker_left
+  # 未対応の目印は、ジェネリックな構造体 `struct Name[T]`(Issue #92、ADR 0130 決定7。C1 への移植は別 Issue)の1か所だけ。
+  # 後半の構文はすべて読める(ほかに目印が増えたら、このテストが落ちる)。
+  def test_parser_has_only_the_generic_struct_unsupported_marker_left
     text = File.read(File.join(COMPILER, "parser.lm"))
-    refute_match(/C1-UNSUPPORTED|unsupported\(/, text)
+    refute_match(/\bunsupported\(/, text)
+    assert_equal 1, text.scan("C1-UNSUPPORTED").size
+    assert_match(/def parse_struct\b.*?C1-UNSUPPORTED.*?\n  end\n/m, text)
   end
 end

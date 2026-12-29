@@ -41,7 +41,7 @@ module Luma
       @array_types = []
       @map_types = []
       @block_types = []
-      @struct_types = typed.node.items.grep(AST::StructDef).map { |d| struct_type(d) }
+      @struct_types = (typed.structs || []).map { |name, fields| Bytecode::StructType.new(name: name, fields: fields) }
       @enum_types = enum_types(typed.enums || [])
       @variants = variant_table(@enum_types)
       if Entry.definitions?(typed.node)

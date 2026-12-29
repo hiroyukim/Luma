@@ -217,7 +217,11 @@ module Luma::Cli
   def report_build_error(src: Source, sources: Array[Source], e: BuildError): Int
     case e
     in BuildDiagnostic(d)
-      report_diagnostic(d, Luma::Loader.source_for(sources, d.primary_span, src))
+      if same(d.code, "C1-UNSUPPORTED")
+        unsupported("build", d.message)
+      else
+        report_diagnostic(d, Luma::Loader.source_for(sources, d.primary_span, src))
+      end
     in BuildUnsupported(s, what)
       report_unsupported_build(Luma::Loader.source_for(sources, Some(s), src), s, what)
     end

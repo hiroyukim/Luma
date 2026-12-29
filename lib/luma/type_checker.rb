@@ -4,6 +4,7 @@ require_relative "typecheck/typed_node"
 require_relative "typecheck/statements"
 require_relative "typecheck/expressions"
 require_relative "typecheck/structs"
+require_relative "typecheck/generic_structs"
 require_relative "typecheck/arrays"
 require_relative "typecheck/maps"
 require_relative "typecheck/generics"
@@ -30,6 +31,7 @@ module Luma
     TYPES = { "Int" => :Int, "Bool" => :Bool, "Unit" => :Unit, "String" => :String, "Bytes" => :Bytes }.freeze
 
     include Structs
+    include GenericStructs
     include Arrays
     include Maps
     include Enums
@@ -65,11 +67,11 @@ module Luma
       collect_declarations(program)
       plain = collect_functions(program)
       if Entry.definitions?(program)
-        TypedNode.new(program, :Unit, check_definitions(plain), enum_table)
+        TypedNode.new(program, :Unit, check_definitions(plain), enum_table, struct_table)
       else
         start_scope(nil)
         child = check_expr(program.expression)
-        TypedNode.new(program, child.type, [child], enum_table)
+        TypedNode.new(program, child.type, [child], enum_table, struct_table)
       end
     end
 
