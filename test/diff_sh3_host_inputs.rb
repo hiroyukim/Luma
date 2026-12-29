@@ -140,8 +140,8 @@ module DiffSh3HostInputs # rubocop:disable Metrics/ModuleLength -- 行数の大�
   # `examples/` のうち、std/io・std/file・std/fs・std/memio を require する入口(リポジトリ直下からの相対パス)。C0 と全件バイト一致する。
   IN_SCOPE_FILES = %w[examples/text.lm examples/io_contract.lm examples/file/main.lm examples/lines/main.lm].freeze
 
-  # `stdlib/` の Host 組込みを使う Luma ソースを入口にしたもの。`main` が無く T012(診断が C0 と一致する)。
-  STDLIB_ENTRIES = %w[stdlib/io.lm stdlib/file.lm stdlib/fs.lm stdlib/memio.lm].freeze
+  # `stdlib/` の Host 組込みを使う Luma ソース(と、C1 が全部読める array.lm)を入口にしたもの。`main` が無く T012(診断が C0 と一致する)。
+  STDLIB_ENTRIES = %w[stdlib/io.lm stdlib/file.lm stdlib/fs.lm stdlib/memio.lm stdlib/array.lm].freeze
 
   # rubocop:enable Layout/LineLength
 end
