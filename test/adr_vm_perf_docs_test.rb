@@ -17,7 +17,7 @@ class AdrVmPerfDocsTest < Minitest::Test
 
   def test_adr_has_status_line_and_basis
     assert_path_exists ADR
-    assert_match(/状態: (暫定|承認済み)/, adr.lines.first(5).join)
+    assert_match(/状態: \*{0,2}(暫定|承認済み)/, adr.lines.first(5).join)
     assert_match(/Issue #90/, adr)
   end
 

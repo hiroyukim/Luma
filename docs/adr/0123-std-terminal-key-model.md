@@ -1,6 +1,6 @@
 # ADR 0123: Std::Terminal のキーの型と解析規則(Issue #96、暫定判断)
 
-日付: 2026-12-29 / 状態: **暫定**(`luma-cycle` による自動承認の対象外。下の「ユーザーの確認が要る点」を、ユーザーが確認してから承認する)。`docs/spec/` は編集しない。根拠: ADR 0107(端末の Host ABI。キー入力は `Bytes`、画面出力は `host_write` + ANSI、`host_poll` は ESC 単独の判別の足場)、ADR 0080(境界つき型パラメータ)、ADR 0064(Reader/Writer)、Issue #96。
+日付: 2026-12-29 / 状態: **承認済み**(2026-12-29。ユーザーが、本文の暫定判断(LF→Enter・BS→Backspace の畳み込み、不正入力は `Err(InvalidData)`、Alt+文字は `KeyUnknown`)のまま承認。覆せる。下の「ユーザーの確認が要る点」は、`luma-cycle` による自動承認の対象外としていた項目で、この承認で確認済み)。`docs/spec/` は編集しない。根拠: ADR 0107(端末の Host ABI。キー入力は `Bytes`、画面出力は `host_write` + ANSI、`host_poll` は ESC 単独の判別の足場)、ADR 0080(境界つき型パラメータ)、ADR 0064(Reader/Writer)、Issue #96。
 
 ## 決めたこと(暫定。後から覆せる)
 1. **ファイルと名前**: `stdlib/terminal.lm`(`require "std/terminal"`)、モジュール `Std::Terminal`。Host の呼出しは増やさない。
