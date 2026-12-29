@@ -1,6 +1,6 @@
 # ADR 0113: 端末制御の Host ABI の実装(host_term_raw・host_term_size・host_poll)(Issue #102、暫定)
 
-日付: 2026-12-29 / 状態: **暫定(ユーザー承認待ち。luma-cycle・Issue #102 の実装担当が、ADR 0107 の「推奨のまま暫定で進めてよい」に従って置いた判断。後から覆せる)**。根拠: ADR 0107(承認済み。候補A、決定1〜6)、ADR 0065 決定1(戻り値は `Int`、負が失敗で `-r` が種別コード)、ADR 0066(fd 操作と偽I/O、命令の互換追加)、ADR 0073(`host_exit` は `defer` を走らせない)、`docs/spec/self_hosting.md` 5節・6節・8節、CLAUDE.md 1節・5節・7節。`docs/spec/` は編集しない(承認後に別の作業で `self_hosting.md` 6節へ反映する。この ADR が、仕様に未反映の差の記録)。
+日付: 2026-12-29 / 状態: **承認済み(2026-12-29、luma-cycleが自動承認。ユーザー委任。全テスト4553 runs 0 failures、RuboCop、性能比1.03/1.01を確認。luma-cycle・Issue #102 の実装担当が、ADR 0107 の「推奨のまま暫定で進めてよい」に従って置いた判断。後から覆せる)**。根拠: ADR 0107(承認済み。候補A、決定1〜6)、ADR 0065 決定1(戻り値は `Int`、負が失敗で `-r` が種別コード)、ADR 0066(fd 操作と偽I/O、命令の互換追加)、ADR 0073(`host_exit` は `defer` を走らせない)、`docs/spec/self_hosting.md` 5節・6節・8節、CLAUDE.md 1節・5節・7節。`docs/spec/` は編集しない(承認後に別の作業で `self_hosting.md` 6節へ反映する。この ADR が、仕様に未反映の差の記録)。
 
 ## 実装したもの
 | 項目 | 内容 |

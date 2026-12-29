@@ -139,7 +139,7 @@ SH3 の各スライス(単独。CPU時間。前 → 後。差分 + 変異): core
 - **CI の実測**: 変更後の最初の CI の所要時間を、この表の「CI は未計測」へ書き足す。
 
 ## Issue #105: 変異ごとの C0 ビルドの短縮(ADR 0116・0117)
-根拠: Issue #105、[ADR 0116](adr/0116-resident-c0-build-for-mutation-tests.md)(暫定。ユーザー承認待ち)、[ADR 0117](adr/0117-incremental-build-proposal.md)(提案のみ)。`lib/`・`compiler/`・`docs/spec/` は変えない。
+根拠: Issue #105、[ADR 0116](adr/0116-resident-c0-build-for-mutation-tests.md)(承認済み。2026-12-29、luma-cycleが自動承認)、[ADR 0117](adr/0117-incremental-build-proposal.md)(提案のみ)。`lib/`・`compiler/`・`docs/spec/` は変えない。
 
 ### 測定(段階1)
 - 日付: 2026-12-29。Ruby 4.1.0、機体は12スレッド。**全テストの前後の測定は、他のエージェントが同じ機体で動いていたため(load average 約6〜18)、実時間の差は目安**。CPU時間(user+sys)を併記する。
@@ -178,7 +178,7 @@ ADR 0117: 直列化(0.75秒)の差分化、型検査・コード生成の関数�
 `test/integration/c1_scale_test.rb`(C1 の増え方の回帰テスト)は、C0 の VM で、compiler/ の Json 整形器と定数表を小さく動かす3件(各1秒未満)と、C1 の `build` を関数8個・16個で動かす1件(約10秒。C1 の .lbc は `S.build_c1` のキャッシュを使う)。壁時計ではなく、命令数と確保した文字列のバイト数で検査する。C1 の `compiler/main.lm` の木全体(約585M 命令、約44分)は通常のテストに入れない(`bench/c1_scale.rb` で測る。`docs/selfhost/c1-scale.md`)。
 
 ## Issue #105(追加範囲): Verifier の差分・変異テストの短縮(ADR 0118)
-根拠: Issue #105 の範囲の追加(#81 のマージで増えた約5分)、[ADR 0118](adr/0118-yjit-in-resident-c1-worker.md)(暫定、ユーザー承認待ち)、ADR 0105・0116。
+根拠: Issue #105 の範囲の追加(#81 のマージで増えた約5分)、[ADR 0118](adr/0118-yjit-in-resident-c1-worker.md)(承認済み。2026-12-29、luma-cycleが自動承認)、ADR 0105・0116。
 
 ### 計測の条件
 - 日付: 2026-12-29。基準: `main` の `037a80a`(ADR 0116 まで)に、`test/unit/sh3_verify_time_invariants_test.rb`(新規)だけを足した木。機体: 12スレッド(6コア)、Ruby 4.1.0。計測の前に `uptime` と `ps` で、無関係の重い処理が無いことを確認した(開始時の load average 約1)。実時間と、CPU時間(user+sys)を併記する。単独の値は `LUMA_TEST_JOBS=1 LUMA_TEST_FILES=<絶対パス> ruby -Ilib:test test/run.rb`。

@@ -1,6 +1,6 @@
 # ADR 0114: 端末制御の3命令を C1 にも入れる(Issue #102、暫定)
 
-日付: 2026-12-29 / 状態: **暫定(ユーザー承認待ち。Issue #102 の実装担当の判断。後から覆せる)**。根拠: ADR 0113(`TERM_RAW`・`TERM_SIZE`・`POLL` の追加)、ADR 0108(C1 の Verifier は C0 の命令表と一致させる。命令の表の名前は C0 の `Verifier::Structure::SHAPES` と同じ)、ADR 0104(C1 の `host_*` 8個、名前・型・命令は C0 と同じ)、`docs/spec/self_hosting.md` 4節・8節。
+日付: 2026-12-29 / 状態: **承認済み(2026-12-29、luma-cycleが自動承認。ユーザー委任。全テスト4553 runs 0 failures、RuboCop、性能比1.03/1.01を確認。Issue #102 の実装担当の判断。後から覆せる)**。根拠: ADR 0113(`TERM_RAW`・`TERM_SIZE`・`POLL` の追加)、ADR 0108(C1 の Verifier は C0 の命令表と一致させる。命令の表の名前は C0 の `Verifier::Structure::SHAPES` と同じ)、ADR 0104(C1 の `host_*` 8個、名前・型・命令は C0 と同じ)、`docs/spec/self_hosting.md` 4節・8節。
 
 ## 決定
 C0 の Verifier に命令を3つ足したので、C1 の Verifier(`compiler/verify_ops.lm`)も同じ3つを持つ。これをしないと、C1 の `verify` が C0 の `.lbc` を `LUMA-V001`(未知の命令)で拒否し、差分テスト(命令の網羅、`test_opcode_names_in_c1_match_c0_shapes`)が壊れる。あわせて C1 の組込みの表(`compiler/symbols.lm`)にも3つの `host_*` を足し、C1 の `build` が C0 とバイト一致する `.lbc` を出す範囲に入れる(ADR 0104 の `host_*` 8個の延長)。

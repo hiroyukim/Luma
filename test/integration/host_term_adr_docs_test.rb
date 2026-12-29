@@ -11,13 +11,13 @@ class HostTermAdrDocsTest < Minitest::Test
 
   def test_adrs_are_provisional_and_record_the_decisions_and_unverified_items
     adr = read("docs/adr/0113-terminal-host-abi-impl.md")
-    assert_includes adr.lines.find { |l| l.include?("状態:") }, "暫定(ユーザー承認待ち"
+    assert_match(/暫定\(ユーザー承認待ち|承認済み\(2026-12-29、luma-cycleが自動承認/, adr.lines.find { |l| l.include?("状態:") })
     ["未決1", "未決2", "未決3", "未決4", "未決5", "InvalidInput", "not a terminal", "host_exit", "未検証", "SIGWINCH",
      "SIGTSTP", "SIGHUP", "他の OS", "docs/spec/", "TERM_RAW", "TERM_SIZE", "POLL", "format_version"].each do |word|
       assert_includes adr, word
     end
     c1 = read("docs/adr/0114-term-instructions-in-c1.md")
-    assert_includes c1.lines.find { |l| l.include?("状態:") }, "暫定(ユーザー承認待ち"
+    assert_match(/暫定\(ユーザー承認待ち|承認済み\(2026-12-29、luma-cycleが自動承認/, c1.lines.find { |l| l.include?("状態:") })
     ["verify_ops.lm", "symbols.lm", "69"].each { |w| assert_includes c1, w }
     io = read("docs/adr/0115-io-console-and-mode-restore.md")
     ["default gem", "standard_library_md.html", "console_mode", "未検証", "未確認"].each { |w| assert_includes io, w }

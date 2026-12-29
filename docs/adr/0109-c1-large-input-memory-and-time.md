@@ -1,6 +1,6 @@
 # ADR 0109: C1 の大入力でのメモリ・時間の診断と削減(Issue #104、暫定)
 
-日付: 2026-12-29 / 状態: **暫定(ユーザー承認待ち)**。根拠: Issue #104、`docs/spec/self_hosting.md` 7節 SH3・8節、ADR 0088・0100・0102・0104・0105。仕様(`docs/spec/`)は変えない。**C1 の出力(`.lbc` のバイト列)・診断・終了コードは変えない**(C0 との差分テストが全て通る。`compiler/main.lm` の木全体も C0 とバイト一致を確かめた)。測定の詳細は [docs/selfhost/c1-scale.md](../selfhost/c1-scale.md)。
+日付: 2026-12-29 / 状態: **承認済み(2026-12-29、luma-cycleが自動承認。ユーザー委任。全テスト4553 runs 0 failures、RuboCop、性能比1.03/1.01を確認)**。根拠: Issue #104、`docs/spec/self_hosting.md` 7節 SH3・8節、ADR 0088・0100・0102・0104・0105。仕様(`docs/spec/`)は変えない。**C1 の出力(`.lbc` のバイト列)・診断・終了コードは変えない**(C0 との差分テストが全て通る。`compiler/main.lm` の木全体も C0 とバイト一致を確かめた)。測定の詳細は [docs/selfhost/c1-scale.md](../selfhost/c1-scale.md)。
 
 ## 問題
 `compiler/main.lm` の `require` 木(41ファイル・約475KB。`std/*` を含む)を C1 が `build` すると、前半の木(112KB)で RSS 5.8GB、全体は15GBでも完走しなかった(ADR 0104 決定6、原因は未診断)。

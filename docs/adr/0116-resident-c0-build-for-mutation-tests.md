@@ -1,6 +1,6 @@
 # ADR 0116: 変異テストの C1 のビルドを、常駐の C0 と構文解析の使い回しで縮める(Issue #105、暫定)
 
-日付: 2026-12-29 / 状態: 暫定(ユーザー承認待ち。常駐の C0 ビルダ `C0BuildPool` と、その中だけの `Loader#parse` の結果の使い回し)。根拠: Issue #105、ADR 0105(常駐 C1)、ADR 0090(テスト時間の短縮)、ADR 0076(C0/C1 差分テスト基盤)、ADR 0068(決定的な .lbc)、CLAUDE.md 4節(必須テストを削らない・固定seed・一時ディレクトリ)。仕様(`docs/spec/`)・`lib/`・`compiler/` は変えない。測定は [docs/test-time.md](../test-time.md)。
+日付: 2026-12-29 / 状態: 承認済み(2026-12-29、luma-cycleが自動承認。ユーザー委任。全テスト4553 runs 0 failures、RuboCop、性能比1.03/1.01を確認。常駐の C0 ビルダ `C0BuildPool` と、その中だけの `Loader#parse` の結果の使い回し)。根拠: Issue #105、ADR 0105(常駐 C1)、ADR 0090(テスト時間の短縮)、ADR 0076(C0/C1 差分テスト基盤)、ADR 0068(決定的な .lbc)、CLAUDE.md 4節(必須テストを削らない・固定seed・一時ディレクトリ)。仕様(`docs/spec/`)・`lib/`・`compiler/` は変えない。測定は [docs/test-time.md](../test-time.md)。
 
 ## 問題
 変異テストは、変異ごとに compiler/(約14000行・約36ファイル)を C0 の `luma build` で .lbc にして C1 を作る。SH3 の変異は約570件、Lexer・Parser の変異と合わせて約620件で、1件約1.75秒(ADR 0105 の後は、これが変異1件の時間の約半分)。

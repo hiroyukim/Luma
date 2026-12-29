@@ -1,6 +1,6 @@
-# ADR 0115: `io/console` の配布区分の確認と、端末の元の状態への復帰(Issue #102、暫定)
+# ADR 0115: `io/console` の配布区分の確認と、端末の元の状態への復帰(Issue #102)
 
-日付: 2026-12-29 / 状態: **暫定(ユーザー承認待ち。Issue #102 の実装担当の判断。後から覆せる)**。根拠: CLAUDE.md 3節(標準ライブラリの認定は、配布形態だけで行わない)、ADR 0107「候補の比較」・未決6、ADR 0113。
+日付: 2026-12-29 / 状態: **承認済み(2026-12-29、luma-cycleが自動承認。ユーザー委任。全テスト4553 runs 0 failures、RuboCop、性能比1.03/1.01を確認。Issue #102 の実装担当の判断。後から覆せる)**。根拠: CLAUDE.md 3節(標準ライブラリの認定は、配布形態だけで行わない)、ADR 0107「候補の比較」・未決6、ADR 0113。
 
 ## 配布区分の確認(ADR 0107 未決6)
 - 公式情報: Ruby 公式ドキュメントの標準ライブラリ一覧 `https://docs.ruby-lang.org/en/4.1/standard_library_md.html`(2026-12-29 に WebFetch で取得)の "Default gems" の "Extensions" に、`IO.console`(`ruby/io-console`)が載っている。bundled gem ではない。参考(公式ではない一覧)として、`stdgems.org` は Ruby 4.1.0 の default gem に `io-console 0.9.6` を載せている。
