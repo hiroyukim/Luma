@@ -8,8 +8,6 @@ module Luma
       include MapOps
       include BytesOps
 
-      ENUM_OPCODES = %i[NEW_VARIANT IS_VARIANT GET_VARIANT_FIELD].freeze
-
       private
 
       # 文字列・Bytes定数は実行時にヒープへ割り当てる(定数表自体はRubyの値のまま)。
@@ -43,14 +41,6 @@ module Luma
 
       def allocate_text(text)
         text.encoding == Encoding::BINARY ? @heap.allocate_bytes(text) : @heap.allocate_string(text)
-      end
-
-      def compound_op(program, ins, index)
-        return struct_op(program, ins) if %i[NEW_STRUCT GET_FIELD].include?(ins.opcode)
-        return enum_op(program, ins, program.spans[index]) if ENUM_OPCODES.include?(ins.opcode)
-        return map_op(program, ins) if MapOps::OPCODES.include?(ins.opcode)
-
-        array_op(program, ins, program.spans[index])
       end
 
       # 列挙型命令(ADR 0018)。生成は引数の値をn個取り出し、判定と引数の読み出しは値を1個取り出す。
