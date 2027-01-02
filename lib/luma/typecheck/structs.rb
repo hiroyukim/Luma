@@ -13,27 +13,35 @@ module Luma
       private
 
       # 構造体名を先に全部登録するので、宣言順に関係なく前方参照できる。フィールドの型は後で解決する。
+      # ジェネリックな構造体は雛形(@struct_templates)に置き、`Pair[Int, String]` が現れた時点で具体的な構造体(@structs の
+      # 1項目。名前は型の記号 "Pair[Int,String]" と同じ)を作る。コード生成以降はジェネリクスを知らない(ADR 0130)。
       def register_struct_names(definitions)
         names = {}
+        @struct_templates = {}
         definitions.each do |definition|
           if RESERVED_TYPE_NAMES.include?(definition.name) || names.key?(definition.name)
             fail_at("LUMA-T005", "struct '#{definition.name}' is already defined or is a built-in type name",
                     definition.span)
           end
           names[definition.name] = definition
+          register_struct_template(definition)
         end
-        @structs = names.transform_values { StructInfo.new({}) }
+        @structs = names.reject { |name, _| @struct_templates.key?(name) }.transform_values { StructInfo.new({}) }
       end
 
       def resolve_struct_fields(definitions)
-        definitions.each { |definition| @structs.fetch(definition.name).fields.merge!(resolve_fields(definition)) }
+        definitions.each do |definition|
+          next if @struct_templates.key?(definition.name)
+
+          @structs.fetch(definition.name).fields.merge!(resolve_fields(definition.name, definition.fields))
+        end
         @structs.each_value { |info| info.fields.freeze }
       end
 
-      def resolve_fields(definition)
-        definition.fields.each_with_object({}) do |field, fields|
+      def resolve_fields(struct_name, field_decls)
+        field_decls.each_with_object({}) do |field, fields|
           if fields.key?(field.name) || RESERVED_FIELD_NAMES.include?(field.name)
-            fail_at("LUMA-T013", "field '#{field.name}' is duplicated or reserved in struct '#{definition.name}'",
+            fail_at("LUMA-T013", "field '#{field.name}' is duplicated or reserved in struct '#{struct_name}'",
                     field.span)
           end
           fields[field.name] = resolve_type(field.type)
@@ -49,13 +57,13 @@ module Luma
       end
 
       def check_struct_new(node)
-        info = @structs[node.name]
-        fail_at("LUMA-T002", "undefined struct '#{node.name}'", node.span) unless info
+        type = struct_new_type(node)
+        info = @structs[type.to_s]
         check_init_names(node, info.fields.keys)
-        values = node.inits.zip(info.fields.values).map do |init, type|
-          expect_type(check_expr(init.value, type), type, "field '#{init.name}' of #{node.name}")
+        values = node.inits.zip(info.fields.values).map do |init, field_type|
+          expect_type(check_expr(init.value, field_type), field_type, "field '#{init.name}' of #{type}")
         end
-        TypedNode.new(node, node.name.to_sym, values)
+        TypedNode.new(concrete_struct_new(node, type), type, values)
       end
 
       # 名前の検査は型検査より先。初期版はソース順=評価順を保つため、宣言順での指定を要求する(ADR 0013)。

@@ -35,7 +35,7 @@ module Luma
         case object.kind
         when :array then elements
         when :enum then EnumValue.new(object.payload[0].split("[").first, object.payload[1], elements)
-        else StructValue.new(object.payload, elements)
+        else StructValue.new(object.payload.split("[").first, elements) # 型引数は実行時の値に持たない(ADR 0130)
         end
       end
     end

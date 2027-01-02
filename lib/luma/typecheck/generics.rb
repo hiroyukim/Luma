@@ -56,10 +56,10 @@ module Luma
                 definition.span)
       end
 
-      def check_type_params(definition)
+      def check_type_params(definition, kind = "enum")
         params = definition.params
         if params.length > MAX_PARAMS
-          fail_at("LUMA-T023", "enum '#{definition.name}' has #{params.length} type parameters; " \
+          fail_at("LUMA-T023", "#{kind} '#{definition.name}' has #{params.length} type parameters; " \
                                "the limit is #{MAX_PARAMS}", definition.span)
         end
         duplicate = params.find { |name| params.count(name) > 1 }
@@ -87,6 +87,7 @@ module Luma
       # ジェネリックな雛形は、使われなくても宣言として検査する(未定義の型名など)。型パラメータは自分の名前の
       # 仮の型として扱い、具体的な型は作らない。
       def validate_generic_templates
+        validate_struct_templates
         @templates.each_value do |template|
           next if template.params.empty?
 
@@ -94,6 +95,18 @@ module Luma
           @validating = true
           with_type_params(template.params.to_h { |name| [name, name.to_sym] }) do
             template.variants.each { |variant| variant.types.each { |type| resolve_type(type) } }
+          end
+        ensure
+          @validating = false
+        end
+      end
+
+      # ジェネリックな構造体の雛形も同じく、使われなくてもフィールドの型を検査する(ADR 0130)。
+      def validate_struct_templates
+        @struct_templates.each_value do |template|
+          @validating = true
+          with_type_params(template.params.to_h { |name| [name, name.to_sym] }) do
+            resolve_fields(template.name, template.fields)
           end
         ensure
           @validating = false

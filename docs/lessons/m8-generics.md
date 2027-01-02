@@ -34,9 +34,9 @@ ruby -Ilib bin/luma hir examples/mir_generic.lm
 意図的な失敗例:
 - 多相再帰 `def grow[T](x: T): Int` が `grow[Array[T]]([x])` を呼ぶと、型の特殊化が増え続けるので、`LUMA-T022`(型検査。`--via mir` でも同じcodeで止まる)。
 - ジェネリックな関数の本体の `try(...)` は、#38 のマージ後は単相化した実体ごとにMIR化される。
-- `struct Box[T]` は `LUMA-P005`(ジェネリックな構造体は仕様に無い)。
+- `struct Box[T]` は #92 で対応した([ADR 0130](../adr/0130-generic-structs.md)、[教材](m12-generic-structs.md))。
 
 ## 制約と次に発展させる点
 - 型パラメータ制約(`T: Show`)・interfaceは #36 の決定待ちで、H001のまま。
-- ジェネリックな構造体は、Parser・型検査から先に決める必要がある(ADR 0044 暫定判断1)。
+- ジェネリックな構造体は #92 で対応した(ADR 0130)。MIR への下げ方は、列挙型 `Box[Int]` と同じく、使われた具体化(`Pair[Int,String]`)を型表へ載せる。
 - 特殊化の数だけ関数とバイトコードが増える。コードサイズの上限は未設定(実測していない)。
